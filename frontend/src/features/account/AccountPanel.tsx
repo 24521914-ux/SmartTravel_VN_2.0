@@ -362,17 +362,32 @@ export function AccountPanel() {
                       setBusinessLicenseFile(null);
                       setTaxCodeInput('');
                       setShowPassword(false);
-                      setNotice(
-                        text(
-                          'Đăng ký tài khoản Doanh nghiệp thành công! Hồ sơ pháp lý (KYB/KYC) của bạn đang chờ Admin hệ thống phê duyệt. Hãy đăng nhập để theo dõi trạng thái hồ sơ.',
-                          'Business registration submitted! Your KYB/KYC profile is pending Admin approval. Sign in to track your verification status.',
-                        ),
-                      );
-                      showToast(
-                        text('Đã gửi hồ sơ đăng ký doanh nghiệp chờ Admin phê duyệt!', 'Business KYB/KYC registration submitted for review!'),
-                        'success',
-                      );
-                      setMode('login');
+                      const verifyRequired = String(import.meta.env.VITE_EMAIL_VERIFICATION_REQUIRED ?? '').trim().toLowerCase() === 'true';
+                      if (verifyRequired) {
+                        setNotice(
+                          text(
+                            'Đăng ký tài khoản Doanh nghiệp thành công! Mã xác minh đã được gửi tới email của bạn (kiểm tra hộp thư đến hoặc thư rác) — nhập mã bên dưới để kích hoạt tài khoản. Hồ sơ pháp lý (KYB/KYC) sẽ chờ Admin phê duyệt.',
+                            'Business registration submitted! A verification code has been sent to your email (check inbox or spam) — enter it below to activate your account. Your KYB/KYC profile is pending Admin approval.',
+                          ),
+                        );
+                        showToast(
+                          text('Đã gửi mã xác minh email và hồ sơ doanh nghiệp!', 'Verification email sent and business KYB/KYC submitted!'),
+                          'success',
+                        );
+                        setMode('verify-email');
+                      } else {
+                        setNotice(
+                          text(
+                            'Đăng ký tài khoản Doanh nghiệp thành công! Hồ sơ pháp lý (KYB/KYC) của bạn đang chờ Admin hệ thống phê duyệt. Hãy đăng nhập để theo dõi trạng thái hồ sơ.',
+                            'Business registration submitted! Your KYB/KYC profile is pending Admin approval. Sign in to track your verification status.',
+                          ),
+                        );
+                        showToast(
+                          text('Đã gửi hồ sơ đăng ký doanh nghiệp chờ Admin phê duyệt!', 'Business KYB/KYC registration submitted for review!'),
+                          'success',
+                        );
+                        setMode('login');
+                      }
                       return;
                     }
                   }
@@ -391,8 +406,17 @@ export function AccountPanel() {
                   if (mode === 'register') {
                     setEmail(fieldValue(data, 'email'));
                     setShowPassword(false);
-                    setNotice(text('Đăng ký thành công. Nhập mật khẩu để đăng nhập.', 'Registration successful. Enter your password to sign in.'));
-                    setMode('login');
+                    const verifyRequired = String(import.meta.env.VITE_EMAIL_VERIFICATION_REQUIRED ?? '').trim().toLowerCase() === 'true';
+                    if (verifyRequired) {
+                      setNotice(text(
+                        'Đăng ký thành công. Mã xác minh đã được gửi tới email của bạn (kiểm tra hộp thư đến hoặc thư rác) — nhập mã bên dưới để kích hoạt tài khoản.',
+                        'Registration successful. A verification code has been sent to your email (check inbox or spam) — enter the code below to activate your account.',
+                      ));
+                      setMode('verify-email');
+                    } else {
+                      setNotice(text('Đăng ký thành công. Nhập mật khẩu để đăng nhập.', 'Registration successful. Enter your password to sign in.'));
+                      setMode('login');
+                    }
                   } else if (mode === 'resend-verification') {
                     setNotice(text('Đã nhận yêu cầu. Nếu email đủ điều kiện, mã xác minh sẽ được gửi. Chưa nhận được thư? Kiểm tra thư rác hoặc yêu cầu gửi lại mã.', 'Request accepted. Eligible accounts will receive a verification code. Check spam or request another code if needed.'));
                     setMode('verify-email');
