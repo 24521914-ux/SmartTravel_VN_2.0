@@ -6,9 +6,10 @@ FROM eclipse-temurin:21-jdk AS build
 WORKDIR /workspace
 COPY --from=backend mvnw ./
 COPY --from=backend .mvn .mvn
+RUN for i in 1 2 3; do sh mvnw -B -q --version >/dev/null && exit 0; sleep 2; done; exit 1
 COPY pom.xml ./
 COPY src src
-RUN --mount=type=cache,target=/root/.m2 \
+RUN --mount=type=cache,target=/root/.m2/repository \
     sh mvnw -B -q -Dmaven.test.skip=true package
 
 FROM eclipse-temurin:21-jre-alpine AS base
