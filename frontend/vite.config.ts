@@ -1,9 +1,33 @@
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 
+function gatewayTargetFromPublish(raw?: string): string | undefined {
+  const trimmed = raw?.trim();
+  if (!trimmed) return undefined;
+  if (/^https?:\/\//i.test(trimmed)) return trimmed.replace(/\/+$/, '');
+  const match = /^(?:(\[[^\]]+\]|[^:]+):)?(\d+)$/.exec(trimmed);
+  if (!match) return undefined;
+  const rawHost = match[1] || '127.0.0.1';
+  const host = rawHost === '0.0.0.0' || rawHost === '::' || rawHost === '[::]' ? '127.0.0.1' : rawHost;
+  return `http://${host}:${match[2]}`;
+}
+
 export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, process.cwd(), '');
-  const target = process.env.P02_GATEWAY_TARGET ?? env.P02_GATEWAY_TARGET ?? process.env.P00_STUB_TARGET ?? 'http://127.0.0.1:58080';
+  const frontendDir = fileURLToPath(new URL('.', import.meta.url));
+  const repoRootDir = resolve(frontendDir, '..');
+  const frontendEnv = loadEnv(mode, frontendDir, '');
+  const rootEnv = loadEnv(mode, repoRootDir, ['P02_GATEWAY_TARGET', 'GATEWAY_PUBLISH']);
+  const target = (
+    process.env.P02_GATEWAY_TARGET ||
+    frontendEnv.P02_GATEWAY_TARGET ||
+    rootEnv.P02_GATEWAY_TARGET ||
+    process.env.P00_STUB_TARGET ||
+    gatewayTargetFromPublish(process.env.GATEWAY_PUBLISH || rootEnv.GATEWAY_PUBLISH) ||
+    'http://127.0.0.1:58080'
+  ).replace(/\/+$/, '');
+
   return {
     plugins: [react()],
     server: {
@@ -11,7 +35,27 @@ export default defineConfig(({ mode }) => {
       port: 5173,
       strictPort: true,
       // The application uses the real integration Gateway. P00 fixtures are opt-in.
-      proxy: { '/api': { target, changeOrigin: true } },
+      proxy: {
+        '/api': {
+          target,
+          changeOrigin: true,
+          configure(proxy) {
+            proxy.on('error', (_err, _req, res) => {
+              if (res && 'writeHead' in res && !res.headersSent) {
+                res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8' });
+                res.end(
+                  JSON.stringify({
+                    code: 'GATEWAY_UNAVAILABLE',
+                    message: `Unable to connect to API Gateway at ${target}. Ensure backend containers are running.`,
+                    traceId: 'vite-proxy',
+                    fieldErrors: [],
+                  }),
+                );
+              }
+            });
+          },
+        },
+      },
     },
   };
 });

@@ -12,7 +12,7 @@ public class ScopeInterceptor implements HandlerInterceptor {
     public ScopeInterceptor(vn.smarttravel.catalog.infrastructure.events.service.EventService events){this.events=events;}
     @Override public boolean preHandle(jakarta.servlet.http.HttpServletRequest request,jakarta.servlet.http.HttpServletResponse response,Object handler){
         String path=request.getRequestURI();if(path.startsWith("/actuator")||path.equals("/error"))return true;
-        if(request.getMethod().equals("GET")&&!path.startsWith("/api/v1/admin")&&!path.startsWith("/internal")&&!path.startsWith("/api/v1/businesses")&&!path.startsWith("/api/v1/claims"))return true;
+        if(request.getMethod().equals("GET")&&!path.startsWith("/api/v1/admin")&&!path.startsWith("/internal")&&!path.startsWith("/api/v1/businesses")&&!path.startsWith("/api/v1/claims")&&!path.startsWith("/api/v1/me/")&&!path.startsWith("/api/v1/places/contribute/")&&!path.startsWith("/api/v1/contribute-licenses"))return true;
         var auth=SecurityContextHolder.getContext().getAuthentication();if(!(auth instanceof JwtAuthenticationToken token))throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
         var jwt=token.getToken();String account=jwt.getClaimAsString("status");if(account!=null&&!account.equals("ACTIVE"))throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Account inactive");
         try{if(!events.userAllowed(UUID.fromString(jwt.getSubject())))throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Account inactive");}catch(IllegalArgumentException error){if(!path.startsWith("/internal/"))throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"Invalid user principal");}

@@ -15,8 +15,18 @@ import org.springframework.web.filter.OncePerRequestFilter;
 @Order(Ordered.HIGHEST_PRECEDENCE+20)
 public class RequestSizeFilter extends OncePerRequestFilter {
     public static final int MAX_BYTES=262144;
+    public static final long MAX_MULTIPART_BYTES=11L * 1024 * 1024;
     @Override protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain) throws ServletException,IOException {
         if(!java.util.Set.of("POST","PUT","PATCH").contains(request.getMethod())) { chain.doFilter(request,response); return; }
+        boolean kycMultipart = "POST".equals(request.getMethod())
+                && "/api/v1/auth/kyc-documents".equals(request.getRequestURI())
+                && request.getContentType() != null
+                && request.getContentType().toLowerCase(java.util.Locale.ROOT).startsWith("multipart/form-data");
+        if (kycMultipart) {
+            if (request.getContentLengthLong() > MAX_MULTIPART_BYTES) { reject(response); return; }
+            chain.doFilter(request, response);
+            return;
+        }
         if(request.getContentLengthLong()>MAX_BYTES) { reject(response); return; }
         byte[] bytes=request.getInputStream().readNBytes(MAX_BYTES+1);
         if(bytes.length>MAX_BYTES) { reject(response); return; }
