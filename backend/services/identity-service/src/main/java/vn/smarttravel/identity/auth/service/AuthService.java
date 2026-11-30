@@ -45,28 +45,118 @@ public class AuthService {
     public static String canonical(String email) { return email.trim().toLowerCase(Locale.ROOT); }
     private UUID id(Map<String, Object> row, String column) { return (UUID) row.get(column); }
 
+    private static final java.util.regex.Pattern TAX_CODE_PATTERN = java.util.regex.Pattern.compile("^\\d{10}(\\d{3})?$");
+    private static final java.util.regex.Pattern PHONE_PATTERN = java.util.regex.Pattern.compile("^[0-9+()\\-\\s]{8,20}$");
+
     public Map<String, Object> register(String email, String password, String displayName, String key) {
-        String canonicalEmail = canonical(email);
+        return register(new vn.smarttravel.identity.auth.dto.RegisterRequest(email, password, displayName), key);
+    }
+
+    public Map<String, Object> register(vn.smarttravel.identity.auth.dto.RegisterRequest req, String key) {
+        vn.smarttravel.identity.auth.domain.AccountType accountType;
+        try {
+            accountType = vn.smarttravel.identity.auth.domain.AccountType.fromNullable(req.accountType());
+        } catch (IllegalArgumentException error) {
+            throw new IdentityException(400, "INVALID_ACCOUNT_TYPE", "Loại tài khoản không hợp lệ (chỉ hỗ trợ USER hoặc BUSINESS).");
+        }
+
+        if (accountType == vn.smarttravel.identity.auth.domain.AccountType.USER) {
+            String displayName = req.displayName() == null ? "" : req.displayName().trim();
+            if (displayName.isEmpty() || displayName.length() > 120) {
+                throw new IdentityException(400, "INVALID_INPUT", "Họ tên / tên hiển thị là bắt buộc (1..120 ký tự).");
+            }
+            String canonicalEmail = canonical(req.email());
+            String actor = Tokens.hash(canonicalEmail);
+            String bodyHash = mail.digest(mutations.encode(new java.util.TreeMap<>(Map.of(
+                    "email", canonicalEmail, "password", req.password(), "display_name", displayName, "account_type", "USER"))));
+            // Equal password hashing work on the new and duplicate paths.
+            String passwordHash = passwords.encode(req.password());
+            return tx.execute(status -> {
+                repository.lockRegistration(actor);
+                var replay = mutations.idempotent("register", actor, key, bodyHash);
+                if (replay != null) return replay;
+                if (repository.findUserByEmail(canonicalEmail) == null) {
+                    UUID user = UUID.randomUUID();
+                    repository.createUser(user, canonicalEmail, passwordHash, displayName);
+                    if (emailVerificationRequired) accountToken(user, "VERIFY_EMAIL", Duration.ofHours(24));
+                    else repository.activateWithoutVerification(user);
+                    mutations.event(user, 1, "identity.user.registered.v1", Map.of("user_id", user, "display_name", displayName));
+                    mutations.audit(user, user, "REGISTER");
+                }
+                var response = ApiResponses.accepted();
+                mutations.remember("register", actor, key, bodyHash, response);
+                return response;
+            });
+        }
+
+        String companyName = requireField(req.companyName(), "Tên doanh nghiệp là bắt buộc.");
+        String taxCode = requireField(req.taxCode(), "Mã số thuế doanh nghiệp là bắt buộc.").replaceAll("[\\s\\-]", "");
+        if (!TAX_CODE_PATTERN.matcher(taxCode).matches()) {
+            throw new IdentityException(400, "INVALID_TAX_CODE", "Mã số thuế phải gồm đúng 10 hoặc 13 chữ số.");
+        }
+        String phone = requireField(req.phoneNumber(), "Số điện thoại liên hệ doanh nghiệp là bắt buộc.");
+        if (!PHONE_PATTERN.matcher(phone).matches()) {
+            throw new IdentityException(400, "INVALID_PHONE", "Số điện thoại liên hệ không hợp lệ.");
+        }
+        String headquartersAddress = requireField(req.headquartersAddress(), "Địa chỉ trụ sở chính là bắt buộc.");
+        String businessLicenseUrl = requireField(req.businessLicenseUrl(), "Giấy chứng nhận đăng ký doanh nghiệp là bắt buộc.");
+        String bankName = requireField(req.bankName(), "Tên ngân hàng là bắt buộc.");
+        String bankBranch = requireField(req.bankBranch(), "Chi nhánh ngân hàng là bắt buộc.");
+        String bankAccountNumber = requireField(req.bankAccountNumber(), "Số tài khoản ngân hàng là bắt buộc.");
+        String bankAccountHolder = requireField(req.bankAccountHolder(), "Tên chủ tài khoản ngân hàng là bắt buộc.");
+        String rawDisplay = (req.displayName() != null && !req.displayName().isBlank()) ? req.displayName().trim() : companyName;
+        String displayName = rawDisplay.length() > 120 ? rawDisplay.substring(0, 120) : rawDisplay;
+
+        String canonicalEmail = canonical(req.email());
         String actor = Tokens.hash(canonicalEmail);
-        String bodyHash = mail.digest(mutations.encode(new java.util.TreeMap<>(Map.of("email", canonicalEmail, "password", password, "display_name", displayName))));
-        // Equal password hashing work on the new and duplicate paths.
-        String passwordHash = passwords.encode(password);
+        var hashInput = new java.util.TreeMap<String, Object>();
+        hashInput.put("account_type", "BUSINESS");
+        hashInput.put("email", canonicalEmail);
+        hashInput.put("password", req.password());
+        hashInput.put("phone_number", phone);
+        hashInput.put("company_name", companyName);
+        hashInput.put("tax_code", taxCode);
+        hashInput.put("headquarters_address", headquartersAddress);
+        hashInput.put("business_license_url", businessLicenseUrl);
+        hashInput.put("bank_name", bankName);
+        hashInput.put("bank_branch", bankBranch);
+        hashInput.put("bank_account_number", bankAccountNumber);
+        hashInput.put("bank_account_holder", bankAccountHolder);
+        String bodyHash = mail.digest(mutations.encode(hashInput));
+        String passwordHash = passwords.encode(req.password());
+
         return tx.execute(status -> {
             repository.lockRegistration(actor);
+            repository.lockRegistration("tax:" + taxCode);
             var replay = mutations.idempotent("register", actor, key, bodyHash);
             if (replay != null) return replay;
-            if (repository.findUserByEmail(canonicalEmail) == null) {
-                UUID user = UUID.randomUUID();
-                repository.createUser(user, canonicalEmail, passwordHash, displayName);
-                if (emailVerificationRequired) accountToken(user, "VERIFY_EMAIL", Duration.ofHours(24));
-                else repository.activateWithoutVerification(user);
-                mutations.event(user, 1, "identity.user.registered.v1", Map.of("user_id", user, "display_name", displayName));
-                mutations.audit(user, user, "REGISTER");
+            if (repository.existsByTaxCode(taxCode)) {
+                throw new IdentityException(409, "TAX_CODE_ALREADY_EXISTS", "Mã số thuế doanh nghiệp đã được đăng ký trên hệ thống.");
             }
+            if (repository.findUserByEmail(canonicalEmail) != null) {
+                throw new IdentityException(409, "EMAIL_ALREADY_REGISTERED", "Email này đã được sử dụng cho một tài khoản khác.");
+            }
+            UUID user = UUID.randomUUID();
+            repository.createBusinessUser(
+                    user, canonicalEmail, passwordHash, displayName, phone,
+                    companyName, taxCode, headquartersAddress, businessLicenseUrl,
+                    bankName, bankBranch, bankAccountNumber, bankAccountHolder);
+            repository.attachKycDocumentIfPresent(businessLicenseUrl, user);
+            if (emailVerificationRequired) accountToken(user, "VERIFY_EMAIL", Duration.ofHours(24));
+            else repository.activateWithoutVerification(user);
+            mutations.event(user, 1, "identity.user.registered.v1", Map.of("user_id", user, "display_name", displayName));
+            mutations.audit(user, user, "REGISTER_BUSINESS");
             var response = ApiResponses.accepted();
             mutations.remember("register", actor, key, bodyHash, response);
             return response;
         });
+    }
+
+    private static String requireField(String raw, String message) {
+        if (raw == null || raw.trim().isEmpty()) {
+            throw new IdentityException(400, "INVALID_INPUT", message);
+        }
+        return raw.trim();
     }
 
     private void accountToken(UUID user, String purpose, Duration ttl) {
@@ -103,7 +193,21 @@ public class AuthService {
         Instant expiry = Instant.now().plus(Duration.ofDays(7));
         if (absoluteExpiry.isBefore(expiry)) expiry = absoluteExpiry;
         repository.createRefreshToken(session, Tokens.hash(refresh), parent, expiry);
-        return Map.of("access_token", issuer.issue(user, session, roles(user)), "refresh_token", refresh,
+        var roles = roles(user);
+        var meta = repository.accountSecurityMeta(user);
+        String accessToken = null;
+        if (meta != null && !meta.isEmpty()) {
+            var accountType = vn.smarttravel.identity.auth.domain.AccountType.fromNullable((String) meta.get("account_type"));
+            if (roles.contains("BUSINESS") && accountType == vn.smarttravel.identity.auth.domain.AccountType.USER) {
+                accountType = vn.smarttravel.identity.auth.domain.AccountType.BUSINESS;
+            }
+            var kycStatus = vn.smarttravel.identity.auth.domain.KycStatus.fromNullable((String) meta.get("kyc_status"));
+            accessToken = issuer.issue(user, session, roles, accountType, kycStatus);
+        }
+        if (accessToken == null) {
+            accessToken = issuer.issue(user, session, roles);
+        }
+        return Map.of("access_token", accessToken, "refresh_token", refresh,
                 "token_type", "Bearer", "expires_in", IssuerKeys.ACCESS_TTL_SECONDS);
     }
 

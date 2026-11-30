@@ -73,16 +73,37 @@ public class IssuerKeys {
     public RSAKey verificationKey() { return active.toPublicJWK(); }
 
     public String issue(UUID user, UUID session, List<String> roles) {
-        return sign(user, session, roles, audiences, roles.contains("ADMIN") ? "identity:read identity:write identity:admin" : "identity:read identity:write", Instant.now().plusSeconds(ACCESS_TTL_SECONDS));
+        return issue(user, session, roles,
+                roles != null && roles.contains("BUSINESS") ? vn.smarttravel.identity.auth.domain.AccountType.BUSINESS : vn.smarttravel.identity.auth.domain.AccountType.USER,
+                vn.smarttravel.identity.auth.domain.KycStatus.NONE);
+    }
+
+    public String issue(UUID user, UUID session, List<String> roles,
+                        vn.smarttravel.identity.auth.domain.AccountType accountType,
+                        vn.smarttravel.identity.auth.domain.KycStatus kycStatus) {
+        return sign(user, session, roles, accountType, kycStatus, audiences,
+                roles.contains("ADMIN") ? "identity:read identity:write identity:admin" : "identity:read identity:write",
+                Instant.now().plusSeconds(ACCESS_TTL_SECONDS));
     }
 
     /** A short, destination-bound token preserves the original principal and session. */
     public String exchange(UUID user, UUID session, List<String> roles, String destination, Instant expires) {
+        return exchange(user, session, roles,
+                roles != null && roles.contains("BUSINESS") ? vn.smarttravel.identity.auth.domain.AccountType.BUSINESS : vn.smarttravel.identity.auth.domain.AccountType.USER,
+                vn.smarttravel.identity.auth.domain.KycStatus.NONE,
+                destination, expires);
+    }
+
+    public String exchange(UUID user, UUID session, List<String> roles,
+                           vn.smarttravel.identity.auth.domain.AccountType accountType,
+                           vn.smarttravel.identity.auth.domain.KycStatus kycStatus,
+                           String destination, Instant expires) {
         if (!java.util.Set.of("identity", "catalog", "community", "trip", "ingestion", "intelligence").contains(destination))
             throw new IllegalArgumentException("Unknown destination");
         String scope = destination + ":read " + destination + ":write";
         if (roles.contains("ADMIN")) scope += " " + destination + ":admin";
-        return sign(user, session, roles, destination.equals("identity") ? List.of("identity") : List.of("identity", destination), scope,
+        return sign(user, session, roles, accountType, kycStatus,
+                destination.equals("identity") ? List.of("identity") : List.of("identity", destination), scope,
                 expires.isBefore(Instant.now().plusSeconds(60)) ? expires : Instant.now().plusSeconds(60));
     }
 
@@ -112,11 +133,17 @@ public class IssuerKeys {
         } catch (java.security.NoSuchAlgorithmException e) { throw new IllegalStateException("Hash unavailable"); }
     }
 
-    private String sign(UUID user, UUID session, List<String> roles, List<String> targetAudiences, String scope, Instant expires) {
+    private String sign(UUID user, UUID session, List<String> roles,
+                        vn.smarttravel.identity.auth.domain.AccountType accountType,
+                        vn.smarttravel.identity.auth.domain.KycStatus kycStatus,
+                        List<String> targetAudiences, String scope, Instant expires) {
         var now = Instant.now();
+        var effectiveType = accountType == null ? vn.smarttravel.identity.auth.domain.AccountType.USER : accountType;
+        var effectiveKyc = kycStatus == null ? vn.smarttravel.identity.auth.domain.KycStatus.NONE : kycStatus;
         var claims = new JWTClaimsSet.Builder().issuer(issuer).subject(user.toString()).audience(targetAudiences)
                 .issueTime(Date.from(now)).expirationTime(Date.from(expires))
                 .jwtID(UUID.randomUUID().toString()).claim("sid", session.toString()).claim("roles", roles)
+                .claim("accountType", effectiveType.name()).claim("kycStatus", effectiveKyc.name())
                 .claim("scope", scope)
                 .build();
         return sign(claims);

@@ -1,7 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Icon, Button, RoundedSelect } from '../../shared/ui';
 import type { TravelClient, Resource, Page } from '../../shared/api';
+import { apiClient } from '../../api/session';
 import { useToast } from '../../app/providers/ToastProvider';
+import { AdminApprovalDashboard } from './AdminApprovalDashboard';
 
 export interface ModerationConsoleProps {
   travel: TravelClient;
@@ -74,6 +76,7 @@ export function ModerationConsole({ travel, busy = false }: ModerationConsolePro
 
   return (
     <div className="moderation-console-layout" style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
+      <AdminApprovalDashboard travel={travel} apiClient={apiClient} />
       {error && <p role="alert">{error}</p>}
       {/* Moderation Controls Bar */}
       <section className="travel-panel" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px' }}>

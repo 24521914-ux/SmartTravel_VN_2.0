@@ -1,0 +1,17 @@
+  chore/docker-multistage-images[m
+  docs/progress-be-fe-split[m
+  docs/progress-frontend-v4-merge[m
+  docs/progress-single-file[m
+  docs/progress-source-sync[m
+  docs/progress-status-plan-review[m
+  docs/recommendation-context-plan[m
+* [32mfeature/business-kyc-contribute[m
+  feature/identity-social-login[m
+  feature/identity-workload-tokens[m
+  feature/intelligence-bge-m3-embeddings[m
+  feature/platform-cloud-compose[m
+  feature/platform-static-compose[m
+  fix/frontend-gateway-env-fallback[m
+  main[m
+  refactor/platform-compose-standard[m
+  refactor/platform-init-containers[m

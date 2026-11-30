@@ -42,6 +42,64 @@ public class AuthRepository {
         db.update("INSERT INTO identity.user_preferences(user_id) VALUES (?)", user);
     }
 
+    public void createBusinessUser(
+            UUID user,
+            String email,
+            String hash,
+            String displayName,
+            String phoneNumber,
+            String companyName,
+            String taxCode,
+            String headquartersAddress,
+            String businessLicenseUrl,
+            String bankName,
+            String bankBranch,
+            String bankAccountNumber,
+            String bankAccountHolder) {
+        db.update("""
+            INSERT INTO identity.users(user_id,email,password_hash,display_name,phone_number,account_type,kyc_status)
+            VALUES (?,?,?,?,?,'BUSINESS','PENDING')
+            """, user, email, hash, displayName, phoneNumber);
+        db.update("INSERT INTO identity.user_roles(user_id,role_code) VALUES (?,'BUSINESS')", user);
+        db.update("INSERT INTO identity.user_preferences(user_id) VALUES (?)", user);
+        db.update("""
+            INSERT INTO identity.business_profiles(
+              business_profile_id,user_id,company_name,tax_code,headquarters_address,
+              business_license_url,bank_name,bank_branch,bank_account_number,bank_account_holder,kyc_status
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,'PENDING')
+            """,
+                UUID.randomUUID(), user, companyName, taxCode, headquartersAddress,
+                businessLicenseUrl, bankName, bankBranch, bankAccountNumber, bankAccountHolder);
+    }
+
+    public boolean existsByTaxCode(String taxCode) {
+        return Boolean.TRUE.equals(db.queryForObject(
+                "SELECT EXISTS(SELECT 1 FROM identity.business_profiles WHERE tax_code=?)",
+                Boolean.class, taxCode));
+    }
+
+    public void attachKycDocumentIfPresent(String licenseUrl, UUID userId) {
+        if (licenseUrl == null || licenseUrl.isBlank()) return;
+        int idx = licenseUrl.lastIndexOf('/');
+        String candidate = idx >= 0 ? licenseUrl.substring(idx + 1).trim() : licenseUrl.trim();
+        try {
+            UUID docId = UUID.fromString(candidate);
+            db.update("UPDATE identity.kyc_documents SET user_id=? WHERE document_id=? AND user_id IS NULL", userId, docId);
+        } catch (IllegalArgumentException ignored) {
+            // External URL; no local kyc_documents row to link.
+        }
+    }
+
+    public Map<String, Object> accountSecurityMeta(UUID user) {
+        return first("""
+            SELECT u.account_type,
+                   COALESCE(bp.kyc_status, u.kyc_status) AS kyc_status
+            FROM identity.users u
+            LEFT JOIN identity.business_profiles bp ON bp.user_id = u.user_id
+            WHERE u.user_id = ?
+            """, user);
+    }
+
     public boolean recentVerification(UUID user) {
         return Boolean.TRUE.equals(db.queryForObject("""
             SELECT EXISTS(SELECT 1 FROM identity.account_tokens WHERE user_id=? AND purpose='VERIFY_EMAIL'
@@ -113,12 +171,14 @@ public class AuthRepository {
     public Map<String, Object> verifyActiveSession(UUID user, UUID session) {
         return first("""
             WITH locked_user AS MATERIALIZED (
-              SELECT user_id, status
+              SELECT user_id, status, account_type, kyc_status
               FROM identity.users
               WHERE user_id = ?
               FOR SHARE
             )
             SELECT u.status,
+                   u.account_type,
+                   COALESCE(bp.kyc_status, u.kyc_status) AS kyc_status,
                    s.revoked_at,
                    s.expires_at,
                    array_to_string(ARRAY(
@@ -129,6 +189,7 @@ public class AuthRepository {
                    ), ',') AS roles_csv
             FROM locked_user u
             JOIN identity.auth_sessions s ON s.user_id = u.user_id AND s.session_id = ?
+            LEFT JOIN identity.business_profiles bp ON bp.user_id = u.user_id
             FOR SHARE OF s
             """, user, session);
     }

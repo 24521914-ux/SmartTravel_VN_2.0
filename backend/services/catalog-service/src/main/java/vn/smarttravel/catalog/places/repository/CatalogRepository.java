@@ -239,7 +239,7 @@ public class CatalogRepository {
         if(!Set.of("categories","tags","amenities","destinations","geographic_units").contains(kind))throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         return db.queryForList("SELECT * FROM catalog."+kind+(kind.equals("categories")?" WHERE active":kind.equals("destinations")?" WHERE status='PUBLISHED'":""));
     }
-    public List<Map<String,Object>> adminList(){return hydratePlaces(db.queryForList("SELECT p.*, ST_Y(location::geometry) lat, ST_X(location::geometry) lon, r.review_count, r.rating_avg FROM catalog.places p LEFT JOIN catalog.place_rating_summary r USING(place_id) ORDER BY p.place_id"));}
+    public List<Map<String,Object>> adminList(){return hydratePlaces(db.queryForList("SELECT p.*, ST_Y(location::geometry) lat, ST_X(location::geometry) lon, r.review_count, r.rating_avg FROM catalog.places p LEFT JOIN catalog.place_rating_summary r USING(place_id) WHERE p.status IN ('DRAFT','PUBLISHED','HIDDEN','ARCHIVED') ORDER BY p.place_id"));}
     /** Internal ML lineage is read from this service's audited import versions, never another database. */
     public List<Map<String,Object>> featureSnapshot(){
         var list = adminList();

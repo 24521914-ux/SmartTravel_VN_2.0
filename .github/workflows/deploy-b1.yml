@@ -103,7 +103,10 @@ jobs:
                   "backend/contracts/events/",
               )
               for f in changed:
-                  if f.startswith("frontend/") and not f.startswith("frontend/scripts/") and not f.endswith(".md"):
+                  if (
+                      (f.startswith("frontend/") and not f.startswith("frontend/scripts/") and not f.endswith(".md"))
+                      or f == ".github/workflows/deploy-b1.yml"
+                  ):
                       selected_fe = True
                   if any(f.startswith(p) for p in shared_backend):
                       selected_be.update(SERVICES.keys())
@@ -170,15 +173,33 @@ jobs:
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
       - name: Update Azure Container App (${{ matrix.service.name }})
+        env:
+          GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID }}
+          FACEBOOK_APP_ID: ${{ vars.VITE_FACEBOOK_APP_ID }}
         run: |
           IMAGE="ghcr.io/${{ steps.meta.outputs.owner }}/smarttravel-${{ matrix.service.name }}:${{ github.sha }}"
           echo "Rolling out $IMAGE to Container App ${{ matrix.service.name }} in ${{ env.AZURE_RG }}..."
-          az containerapp update \
-            --resource-group "${{ env.AZURE_RG }}" \
-            --name "${{ matrix.service.name }}" \
-            --image "$IMAGE" \
-            --only-show-errors \
-            --output table
+          EXTRA_ENV=()
+          if [ "${{ matrix.service.name }}" = "identity" ]; then
+            [ -n "$GOOGLE_CLIENT_ID" ] && EXTRA_ENV+=("GOOGLE_CLIENT_ID=$GOOGLE_CLIENT_ID")
+            [ -n "$FACEBOOK_APP_ID" ] && EXTRA_ENV+=("FACEBOOK_APP_ID=$FACEBOOK_APP_ID")
+          fi
+          if [ "${#EXTRA_ENV[@]}" -gt 0 ]; then
+            az containerapp update \
+              --resource-group "${{ env.AZURE_RG }}" \
+              --name "${{ matrix.service.name }}" \
+              --image "$IMAGE" \
+              --set-env-vars "${EXTRA_ENV[@]}" \
+              --only-show-errors \
+              --output table
+          else
+            az containerapp update \
+              --resource-group "${{ env.AZURE_RG }}" \
+              --name "${{ matrix.service.name }}" \
+              --image "$IMAGE" \
+              --only-show-errors \
+              --output table
+          fi
 
   deploy-frontend:
     needs: detect-changes
@@ -211,6 +232,9 @@ jobs:
       - name: Build Frontend
         if: steps.cf_check.outputs.ready == 'true'
         working-directory: frontend
+        env:
+          VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID }}
+          VITE_FACEBOOK_APP_ID: ${{ vars.VITE_FACEBOOK_APP_ID }}
         run: |
           npm ci
           npm run build
@@ -223,6 +247,44 @@ jobs:
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           workingDirectory: frontend
           command: pages deploy dist --project-name=${{ env.CF_PAGES_PROJECT }} --branch=main
+
+      - name: Check Azure OIDC for Identity OAuth sync
+        id: az_oauth_check
+        if: steps.cf_check.outputs.ready == 'true' && !contains(needs.detect-changes.outputs.backend_matrix, '"identity"')
+        env:
+          AZ_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID }}
+          FACEBOOK_APP_ID: ${{ vars.VITE_FACEBOOK_APP_ID }}
+        run: |
+          if [ -n "$AZ_CLIENT_ID" ] && { [ -n "$GOOGLE_CLIENT_ID" ] || [ -n "$FACEBOOK_APP_ID" ]; }; then
+            echo "sync=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "sync=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Azure Login for Identity OAuth sync
+        if: steps.az_oauth_check.outputs.sync == 'true'
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Sync Social OAuth Client IDs to Azure Identity App
+        if: steps.az_oauth_check.outputs.sync == 'true'
+        env:
+          GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID }}
+          FACEBOOK_APP_ID: ${{ vars.VITE_FACEBOOK_APP_ID }}
+        run: |
+          ENV_ARGS=()
+          [ -n "$GOOGLE_CLIENT_ID" ] && ENV_ARGS+=("GOOGLE_CLIENT_ID=$GOOGLE_CLIENT_ID")
+          [ -n "$FACEBOOK_APP_ID" ] && ENV_ARGS+=("FACEBOOK_APP_ID=$FACEBOOK_APP_ID")
+          az containerapp update \
+            --resource-group "${{ env.AZURE_RG }}" \
+            --name identity \
+            --set-env-vars "${ENV_ARGS[@]}" \
+            --only-show-errors \
+            --output table
 
   smoke-verify:
     needs: [detect-changes, deploy-backend, deploy-frontend]

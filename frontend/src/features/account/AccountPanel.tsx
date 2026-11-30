@@ -12,17 +12,29 @@ import {
   requestFacebookAccessToken
 } from './socialAuth';
 import { GoogleSignInDialog } from './GoogleSignInDialog';
+import {
+  formatFileSize,
+  isValidContactPhone,
+  isValidTaxCode,
+  normalizeTaxCode,
+  validateLicenseFile,
+  type AccountType,
+} from '../../shared/validation/businessKycAndMaps';
 import './account-auth.css';
 import './account-settings.css';
 
 type GuestMode = 'login' | 'register' | 'verify-email' | 'resend-verification' | 'forgot-password' | 'reset-password';
 
 export function AccountPanel() {
-  const { user, isAuthenticated, login, socialLogin, logout, isLoading, reloadUser, apiClient } = useAuth();
+  const { user, accountType: currentAccountType, kycStatus, kycRejectionReason, businessProfile, isBusiness, isAuthenticated, login, socialLogin, logout, isLoading, reloadUser, apiClient } = useAuth();
   const { showToast } = useToast();
   const { text, locale, theme } = useAppPreferences();
   const [travel] = useState(() => new TravelClient(apiClient));
   const [mode, setMode] = useState<GuestMode>('login');
+  const [registerAccountType, setRegisterAccountType] = useState<AccountType>('USER');
+  const [businessLicenseFile, setBusinessLicenseFile] = useState<File | null>(null);
+  const [taxCodeInput, setTaxCodeInput] = useState('');
+  const licenseInputRef = useRef<HTMLInputElement>(null);
   const [showPassword, setShowPassword] = useState(false);
   const [activeTab, setActiveTab] = useState<'profile' | 'security' | 'preferences'>('profile');
   const [busy, setBusy] = useState(false);
@@ -286,7 +298,7 @@ export function AccountPanel() {
 
               {/* Form */}
               <form
-                key={mode}
+                key={`${mode}-${mode === 'register' ? registerAccountType : 'default'}`}
                 className="clay-form auth-form-body"
                 onSubmit={e => submit(e, async data => {
                   if (mode === 'login') {
@@ -294,11 +306,84 @@ export function AccountPanel() {
                     showToast(text('Đăng nhập thành công!', 'Signed in successfully!'), 'success');
                     return;
                   }
-                  if (mode === 'register' && data.get('password') !== data.get('confirm_password')) {
-                    throw new Error(text('Mật khẩu xác nhận chưa khớp.', 'Passwords do not match.'));
+                  if (mode === 'register') {
+                    if (data.get('password') !== data.get('confirm_password')) {
+                      throw new Error(text('Mật khẩu xác nhận chưa khớp.', 'Passwords do not match.'));
+                    }
+                    if (registerAccountType === 'BUSINESS') {
+                      const cleanTax = normalizeTaxCode(fieldValue(data, 'tax_code'));
+                      if (!isValidTaxCode(cleanTax)) {
+                        throw new Error(text('Mã số thuế doanh nghiệp phải gồm đúng 10 hoặc 13 chữ số.', 'Business tax code must contain exactly 10 or 13 digits.'));
+                      }
+                      const phone = fieldValue(data, 'phone');
+                      if (!isValidContactPhone(phone)) {
+                        throw new Error(text('Số điện thoại liên hệ không hợp lệ.', 'Invalid contact phone number.'));
+                      }
+                      const fileErr = validateLicenseFile(businessLicenseFile);
+                      if (fileErr) {
+                        throw new Error(fileErr);
+                      }
+                      const uploadFd = new FormData();
+                      uploadFd.append('file', businessLicenseFile!);
+                      const uploadedDoc = await apiClient.request<{ document_url: string }>(
+                        'identity',
+                        '/api/v1/auth/kyc-documents',
+                        {
+                          method: 'POST',
+                          multipart: uploadFd,
+                          authenticated: false,
+                          idempotencyKey: crypto.randomUUID(),
+                        },
+                      );
+                      const companyName = fieldValue(data, 'company_name');
+                      const bizBody = {
+                        account_type: 'BUSINESS',
+                        role: 'BUSINESS',
+                        email: fieldValue(data, 'email'),
+                        password: String(data.get('password')),
+                        phone_number: phone,
+                        display_name: companyName,
+                        company_name: companyName,
+                        tax_code: cleanTax,
+                        headquarters_address: fieldValue(data, 'headquarters_address'),
+                        business_license_url: uploadedDoc.document_url,
+                        bank_name: fieldValue(data, 'bank_name'),
+                        bank_branch: fieldValue(data, 'bank_branch'),
+                        bank_account_number: fieldValue(data, 'bank_account_number'),
+                        bank_account_holder: fieldValue(data, 'bank_account_holder'),
+                      };
+                      await apiClient.request('identity', '/api/v1/auth/register', {
+                        method: 'POST',
+                        body: bizBody,
+                        authenticated: false,
+                        idempotencyKey: crypto.randomUUID(),
+                      });
+                      setEmail(fieldValue(data, 'email'));
+                      setBusinessLicenseFile(null);
+                      setTaxCodeInput('');
+                      setShowPassword(false);
+                      setNotice(
+                        text(
+                          'Đăng ký tài khoản Doanh nghiệp thành công! Hồ sơ pháp lý (KYB/KYC) của bạn đang chờ Admin hệ thống phê duyệt. Hãy đăng nhập để theo dõi trạng thái hồ sơ.',
+                          'Business registration submitted! Your KYB/KYC profile is pending Admin approval. Sign in to track your verification status.',
+                        ),
+                      );
+                      showToast(
+                        text('Đã gửi hồ sơ đăng ký doanh nghiệp chờ Admin phê duyệt!', 'Business KYB/KYC registration submitted for review!'),
+                        'success',
+                      );
+                      setMode('login');
+                      return;
+                    }
                   }
                   const body = mode === 'register'
-                    ? { email: fieldValue(data, 'email'), password: String(data.get('password')), display_name: fieldValue(data, 'display_name') }
+                    ? {
+                        email: fieldValue(data, 'email'),
+                        password: String(data.get('password')),
+                        display_name: fieldValue(data, 'display_name'),
+                        account_type: 'USER',
+                        role: 'USER',
+                      }
                     : mode === 'verify-email' ? { token: fieldValue(data, 'token') }
                     : ['forgot-password', 'resend-verification'].includes(mode) ? { email: fieldValue(data, 'email') }
                     : { token: fieldValue(data, 'token'), password: String(data.get('password')) };
@@ -323,6 +408,39 @@ export function AccountPanel() {
                 })}
               >
                 {mode === 'register' && (
+                  <div className="auth-account-type-selector" role="radiogroup" aria-label={text('Chọn loại tài khoản đăng ký', 'Select account type')}>
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={registerAccountType === 'USER'}
+                      disabled={busy || isLoading}
+                      className={`auth-account-type-card ${registerAccountType === 'USER' ? 'is-selected' : ''}`}
+                      onClick={() => { setRegisterAccountType('USER'); setError(''); }}
+                    >
+                      <span className="auth-account-type-icon"><Icon name="user" size={18} /></span>
+                      <span className="auth-account-type-copy">
+                        <strong>{text('Cá nhân (USER)', 'Personal (USER)')}</strong>
+                        <small>{text('Du khách khám phá & sử dụng ngay', 'Traveler · Instant access')}</small>
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={registerAccountType === 'BUSINESS'}
+                      disabled={busy || isLoading}
+                      className={`auth-account-type-card ${registerAccountType === 'BUSINESS' ? 'is-selected' : ''}`}
+                      onClick={() => { setRegisterAccountType('BUSINESS'); setError(''); }}
+                    >
+                      <span className="auth-account-type-icon"><Icon name="building" size={18} /></span>
+                      <span className="auth-account-type-copy">
+                        <strong>{text('Doanh nghiệp (BUSINESS)', 'Business (BUSINESS)')}</strong>
+                        <small>{text('Đăng ký pháp nhân KYB/KYC', 'Verified KYB/KYC partner')}</small>
+                      </span>
+                    </button>
+                  </div>
+                )}
+
+                {mode === 'register' && registerAccountType === 'USER' && (
                   <div className="auth-field">
                     <label htmlFor="register-name" className="auth-field-label">{text('Tên hiển thị', 'Display name')}</label>
                     <div className="auth-input-wrapper">
@@ -353,6 +471,24 @@ export function AccountPanel() {
                         maxLength={254}
                         className="auth-text-input"
                         placeholder="vidu@smarttravel.vn"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {mode === 'register' && registerAccountType === 'BUSINESS' && (
+                  <div className="auth-field">
+                    <label htmlFor="register-phone" className="auth-field-label">{text('Số điện thoại liên hệ *', 'Contact phone *')}</label>
+                    <div className="auth-input-wrapper">
+                      <input
+                        id="register-phone"
+                        name="phone"
+                        type="tel"
+                        autoComplete="tel"
+                        required
+                        maxLength={20}
+                        className="auth-text-input"
+                        placeholder="0901 234 567"
                       />
                     </div>
                   </div>
@@ -420,8 +556,184 @@ export function AccountPanel() {
                   <input id="confirm-password" name="confirm_password" type={showPassword ? 'text' : 'password'} required minLength={12} maxLength={128} autoComplete="new-password" className="auth-text-input" />
                 </div>}
 
+                {mode === 'register' && registerAccountType === 'BUSINESS' && (
+                  <fieldset className="auth-kyb-section">
+                    <legend className="auth-kyb-legend">
+                      <Icon name="shield" size={15} />
+                      <span>{text('Thông tin Pháp nhân Doanh nghiệp (KYB/KYC)', 'Business Legal & KYB/KYC Information')}</span>
+                    </legend>
+                    <p className="auth-kyb-note">
+                      {text(
+                        'Hồ sơ pháp lý sẽ được Admin hệ thống xét duyệt. Sau khi duyệt KYC (APPROVED), doanh nghiệp được đăng tải cơ sở kinh doanh xuất bản trực tiếp.',
+                        'Your legal profile will be verified by an Administrator. Once KYC is APPROVED, your business can publish branches directly.',
+                      )}
+                    </p>
+
+                    <div className="auth-field">
+                      <label htmlFor="biz-company-name" className="auth-field-label">{text('Tên doanh nghiệp *', 'Company name *')}</label>
+                      <input
+                        id="biz-company-name"
+                        name="company_name"
+                        required
+                        maxLength={240}
+                        className="auth-text-input"
+                        placeholder={text('Công ty TNHH Du lịch & Lữ hành Việt Nam', 'Vietnam Travel Co., Ltd.')}
+                      />
+                    </div>
+
+                    <div className="auth-kyb-grid-2">
+                      <div className="auth-field">
+                        <label htmlFor="biz-tax-code" className="auth-field-label">{text('Mã số thuế (10 hoặc 13 số) *', 'Tax code (10 or 13 digits) *')}</label>
+                        <input
+                          id="biz-tax-code"
+                          name="tax_code"
+                          required
+                          inputMode="numeric"
+                          maxLength={16}
+                          value={taxCodeInput}
+                          onChange={ev => setTaxCodeInput(ev.target.value)}
+                          className="auth-text-input"
+                          placeholder="0312345678"
+                        />
+                        {taxCodeInput.trim() !== '' && !isValidTaxCode(taxCodeInput) && (
+                          <span className="auth-field-hint is-invalid">
+                            {text('MST phải gồm đúng 10 hoặc 13 chữ số.', 'Tax code must be 10 or 13 digits.')}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="auth-field">
+                        <label htmlFor="biz-hq-address" className="auth-field-label">{text('Địa chỉ trụ sở chính *', 'Headquarters address *')}</label>
+                        <input
+                          id="biz-hq-address"
+                          name="headquarters_address"
+                          required
+                          maxLength={500}
+                          className="auth-text-input"
+                          placeholder={text('Số 12 Lê Lợi, Quận 1, TP. Hồ Chí Minh', '12 Le Loi, District 1, HCMC')}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="auth-field">
+                      <label htmlFor="biz-license-file" className="auth-field-label">
+                        {text('Giấy chứng nhận đăng ký doanh nghiệp (PDF/JPG/PNG, tối đa 10MB) *', 'Business registration certificate (PDF/JPG/PNG, max 10MB) *')}
+                      </label>
+                      <div className="auth-file-dropzone">
+                        <input
+                          ref={licenseInputRef}
+                          id="biz-license-file"
+                          type="file"
+                          accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+                          className="auth-file-input"
+                          onChange={ev => {
+                            const picked = ev.target.files?.[0] ?? null;
+                            if (!picked) {
+                              setBusinessLicenseFile(null);
+                              return;
+                            }
+                            const validationMsg = validateLicenseFile(picked);
+                            if (validationMsg) {
+                              setError(validationMsg);
+                              ev.target.value = '';
+                              setBusinessLicenseFile(null);
+                              return;
+                            }
+                            setError('');
+                            setBusinessLicenseFile(picked);
+                          }}
+                        />
+                        {businessLicenseFile ? (
+                          <div className="auth-file-selected">
+                            <div>
+                              <strong>{businessLicenseFile.name}</strong>
+                              <span>{formatFileSize(businessLicenseFile.size)}</span>
+                            </div>
+                            <button
+                              type="button"
+                              className="auth-file-remove"
+                              onClick={() => {
+                                setBusinessLicenseFile(null);
+                                if (licenseInputRef.current) licenseInputRef.current.value = '';
+                              }}
+                            >
+                              {text('Đổi tệp', 'Change')}
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="auth-file-placeholder">
+                            {text('Chọn tệp PDF, JPG hoặc PNG (tối đa 10MB)', 'Choose PDF, JPG, or PNG file (max 10MB)')}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="auth-kyb-subhead">
+                      {text('Tài khoản ngân hàng doanh nghiệp', 'Corporate bank account')}
+                    </div>
+
+                    <div className="auth-kyb-grid-2">
+                      <div className="auth-field">
+                        <label htmlFor="biz-bank-name" className="auth-field-label">{text('Tên ngân hàng *', 'Bank name *')}</label>
+                        <input
+                          id="biz-bank-name"
+                          name="bank_name"
+                          required
+                          maxLength={160}
+                          className="auth-text-input"
+                          placeholder="Vietcombank"
+                        />
+                      </div>
+                      <div className="auth-field">
+                        <label htmlFor="biz-bank-branch" className="auth-field-label">{text('Chi nhánh ngân hàng *', 'Bank branch *')}</label>
+                        <input
+                          id="biz-bank-branch"
+                          name="bank_branch"
+                          required
+                          maxLength={160}
+                          className="auth-text-input"
+                          placeholder={text('CN Sở Giao Dịch TP.HCM', 'HCMC Main Branch')}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="auth-kyb-grid-2">
+                      <div className="auth-field">
+                        <label htmlFor="biz-bank-number" className="auth-field-label">{text('Số tài khoản *', 'Account number *')}</label>
+                        <input
+                          id="biz-bank-number"
+                          name="bank_account_number"
+                          required
+                          maxLength={64}
+                          className="auth-text-input"
+                          placeholder="0071001234567"
+                        />
+                      </div>
+                      <div className="auth-field">
+                        <label htmlFor="biz-bank-holder" className="auth-field-label">{text('Tên chủ tài khoản *', 'Account holder *')}</label>
+                        <input
+                          id="biz-bank-holder"
+                          name="bank_account_holder"
+                          required
+                          maxLength={160}
+                          className="auth-text-input"
+                          placeholder="CONG TY TNHH DU LICH VIET NAM"
+                        />
+                      </div>
+                    </div>
+                  </fieldset>
+                )}
+
                 <Button type="submit" className="auth-submit-btn" disabled={busy || isLoading}>
-                  {busy ? text('Đang xử lý…', 'Processing…') : mode === 'login' ? text('Đăng nhập', 'Sign in') : mode === 'register' ? text('Đăng ký', 'Sign up') : guestTitles[mode]}
+                  {busy
+                    ? text('Đang xử lý…', 'Processing…')
+                    : mode === 'login'
+                      ? text('Đăng nhập', 'Sign in')
+                      : mode === 'register'
+                        ? registerAccountType === 'BUSINESS'
+                          ? text('Gửi hồ sơ đăng ký Doanh nghiệp', 'Submit Business Registration')
+                          : text('Đăng ký', 'Sign up')
+                        : guestTitles[mode]}
                 </Button>
               </form>
 
@@ -749,6 +1061,34 @@ export function AccountPanel() {
                             .join(', ')}
                         </div>
                       </div>
+                      <div className="as-readonly-field">
+                        <span>{text('Loại tài khoản', 'Account type')}</span>
+                        <div>{currentAccountType === 'BUSINESS' ? text('Doanh nghiệp (BUSINESS)', 'Business (BUSINESS)') : text('Cá nhân (USER)', 'Personal (USER)')}</div>
+                      </div>
+                      {isBusiness && (
+                        <div className="as-readonly-field">
+                          <span>{text('Trạng thái xác thực KYC', 'KYC Verification')}</span>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                            <Badge variant={kycStatus === 'APPROVED' ? 'success' : kycStatus === 'REJECTED' ? 'danger' : 'warning'}>
+                              {kycStatus === 'APPROVED'
+                                ? text('Đã xác thực (APPROVED)', 'Verified (APPROVED)')
+                                : kycStatus === 'REJECTED'
+                                  ? text('Bị từ chối (REJECTED)', 'Rejected (REJECTED)')
+                                  : text('Chờ Admin duyệt (PENDING)', 'Pending review (PENDING)')}
+                            </Badge>
+                            {businessProfile?.tax_code != null && (
+                              <small style={{ color: 'var(--color-text-secondary)' }}>
+                                MST: {String(businessProfile.tax_code)} · {String(businessProfile.company_name ?? '')}
+                              </small>
+                            )}
+                            {kycStatus === 'REJECTED' && kycRejectionReason && (
+                              <small style={{ color: 'var(--color-destructive)' }}>
+                                {text('Lý do từ chối: ', 'Reason: ')}{kycRejectionReason}
+                              </small>
+                            )}
+                          </div>
+                        </div>
+                      )}
                       <div className="as-readonly-field">
                         <span>{text('Múi giờ', 'Time zone')}</span>
                         <div>UTC+7 (Asia/Ho_Chi_Minh)</div>
