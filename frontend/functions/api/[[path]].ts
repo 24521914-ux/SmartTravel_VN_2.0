@@ -42,12 +42,41 @@ export const onRequest = async (context: { request: Request; env: Env }): Promis
   const method = context.request.method.toUpperCase();
   const hasBody = method !== 'GET' && method !== 'HEAD';
 
-  const upstream = await fetch(targetUrl, {
-    method,
-    headers,
-    body: hasBody ? context.request.body : undefined,
-    redirect: 'manual',
-  });
+  let upstream: Response;
+  try {
+    upstream = await fetch(targetUrl, {
+      method,
+      headers,
+      body: hasBody ? context.request.body : undefined,
+      redirect: 'manual',
+    });
+  } catch {
+    return new Response(
+      JSON.stringify({
+        code: 'GATEWAY_UNAVAILABLE',
+        message: 'Không thể kết nối tới máy chủ API. Vui lòng thử lại sau vài giây.',
+        traceId: 'cf-pages-proxy',
+        fieldErrors: [],
+      }),
+      { status: 502, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } }
+    );
+  }
+
+  const contentType = (upstream.headers.get('content-type') || '').toLowerCase();
+  if (upstream.status >= 502 && !contentType.includes('application/json')) {
+    return new Response(
+      JSON.stringify({
+        code: upstream.status === 504 ? 'GATEWAY_WARMING_UP' : 'UPSTREAM_ERROR',
+        message:
+          upstream.status === 504
+            ? 'Máy chủ đang khởi động từ chế độ tiết kiệm tài nguyên (cold start). Vui lòng bấm thử lại sau vài giây.'
+            : 'Máy chủ tạm thời chưa phản hồi. Vui lòng thử lại sau vài giây.',
+        traceId: 'cf-pages-proxy',
+        fieldErrors: [],
+      }),
+      { status: upstream.status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } }
+    );
+  }
 
   const respHeaders = new Headers(upstream.headers);
   respHeaders.delete('set-cookie');

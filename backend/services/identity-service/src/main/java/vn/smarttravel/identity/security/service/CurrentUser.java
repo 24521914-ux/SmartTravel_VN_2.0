@@ -8,12 +8,18 @@ import java.util.Map;
 import java.util.UUID;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
+import vn.smarttravel.identity.auth.domain.AccountType;
+import vn.smarttravel.identity.auth.domain.KycStatus;
 import vn.smarttravel.identity.auth.repository.AuthRepository;
 import vn.smarttravel.identity.shared.exception.IdentityException;
 
 @Service
 public class CurrentUser {
-    public record VerifiedSession(UUID user, List<String> roles) {}
+    public record VerifiedSession(UUID user, List<String> roles, AccountType accountType, KycStatus kycStatus) {
+        public VerifiedSession(UUID user, List<String> roles) {
+            this(user, roles, roles != null && roles.contains("BUSINESS") ? AccountType.BUSINESS : AccountType.USER, KycStatus.NONE);
+        }
+    }
 
     private final AuthRepository repository;
 
@@ -55,7 +61,12 @@ public class CurrentUser {
             if (!active(row) || !live(row)) throw IdentityException.unauthorized();
             String csv = (String) row.get("roles_csv");
             List<String> roles = (csv == null || csv.isBlank()) ? List.of() : Arrays.asList(csv.split(","));
-            return new VerifiedSession(user, roles);
+            AccountType accountType = AccountType.fromNullable((String) row.get("account_type"));
+            if (roles.contains("BUSINESS") && accountType == AccountType.USER) {
+                accountType = AccountType.BUSINESS;
+            }
+            KycStatus kycStatus = KycStatus.fromNullable((String) row.get("kyc_status"));
+            return new VerifiedSession(user, roles, accountType, kycStatus);
         } catch (IllegalArgumentException | NullPointerException e) { throw IdentityException.unauthorized(); }
     }
 }

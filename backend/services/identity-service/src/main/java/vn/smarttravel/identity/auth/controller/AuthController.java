@@ -31,7 +31,7 @@ public class AuthController {
     @PostMapping("/api/v1/auth/register")
     ResponseEntity<?> register(@Valid @RequestBody RegisterRequest body, @RequestHeader(value="Idempotency-Key",required=false) String key, HttpServletRequest request) {
         RequestHeaders.idempotency(key); limit("register", AuthService.canonical(body.email()), request);
-        return ResponseEntity.accepted().body(service.register(body.email(), body.password(), body.displayName(), key));
+        return ResponseEntity.accepted().body(service.register(body, key));
     }
 
     @PostMapping("/api/v1/auth/login")

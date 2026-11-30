@@ -40,7 +40,7 @@ public class SecurityConfiguration {
                         .pathMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .pathMatchers("/api/identity/.well-known/jwks.json").permitAll()
                         .pathMatchers("/api/*/internal/**", "/api/*/actuator/**").denyAll()
-                        .pathMatchers(HttpMethod.POST,"/api/identity/api/v1/auth/register","/api/identity/api/v1/auth/login",
+                        .pathMatchers(HttpMethod.POST,"/api/identity/api/v1/auth/register","/api/identity/api/v1/auth/kyc-documents","/api/identity/api/v1/auth/login",
                                 "/api/identity/api/v1/auth/social","/api/identity/api/v1/auth/social/google","/api/identity/api/v1/auth/social/facebook",
                                 "/api/identity/api/v1/auth/refresh","/api/identity/api/v1/auth/logout",
                                 "/api/identity/api/v1/auth/verify-email","/api/identity/api/v1/auth/resend-verification","/api/identity/api/v1/auth/forgot-password",
@@ -50,7 +50,7 @@ public class SecurityConfiguration {
                                 "/api/intelligence/api/v1/interactions/batch").permitAll()
                         .pathMatchers(HttpMethod.GET,"/api/identity/api/v1/preference-options",
                                 "/api/intelligence/api/v1/recommendations/stats",
-                                "/api/catalog/api/v1/media/*",
+                                "/api/catalog/api/v1/media/*","/api/catalog/api/v1/contribute-files/*",
                                 "/api/catalog/api/v1/places","/api/catalog/api/v1/places/*",
                                 "/api/catalog/api/v1/geographic-units","/api/catalog/api/v1/destinations",
                                 "/api/catalog/api/v1/categories","/api/catalog/api/v1/tags","/api/catalog/api/v1/amenities",
