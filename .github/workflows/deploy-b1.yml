@@ -172,34 +172,76 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
+      - name: Sync Identity OAuth and SMTP secrets
+        if: matrix.service.name == 'identity'
+        env:
+          MAIL_PASSWORD: ${{ secrets.MAIL_PASSWORD }}
+          FACEBOOK_APP_SECRET: ${{ secrets.FACEBOOK_APP_SECRET }}
+        run: |
+          SECRET_ARGS=()
+          [ -n "$MAIL_PASSWORD" ] && SECRET_ARGS+=("mail-password=${MAIL_PASSWORD}")
+          [ -n "$FACEBOOK_APP_SECRET" ] && SECRET_ARGS+=("fb-secret=${FACEBOOK_APP_SECRET}")
+          if [ "${#SECRET_ARGS[@]}" -gt 0 ]; then
+            echo "Syncing ${#SECRET_ARGS[@]} secret(s) on Container App identity..."
+            az containerapp secret set \
+              --resource-group "${{ env.AZURE_RG }}" \
+              --name identity \
+              --secrets "${SECRET_ARGS[@]}" \
+              --only-show-errors \
+              --output none
+          fi
+
       - name: Update Azure Container App (${{ matrix.service.name }})
         env:
-          GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID }}
-          FACEBOOK_APP_ID: ${{ vars.VITE_FACEBOOK_APP_ID }}
+          SERVICE_NAME: ${{ matrix.service.name }}
+          GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID || vars.VITE_GOOGLE_CLIENT_ID }}
+          FACEBOOK_APP_ID: ${{ vars.FACEBOOK_APP_ID || vars.VITE_FACEBOOK_APP_ID }}
+          HAS_FACEBOOK_SECRET: ${{ secrets.FACEBOOK_APP_SECRET != '' }}
+          MAIL_HOST: ${{ vars.MAIL_HOST }}
+          MAIL_PORT: ${{ vars.MAIL_PORT }}
+          MAIL_USERNAME: ${{ vars.MAIL_USERNAME }}
+          HAS_MAIL_PASSWORD: ${{ secrets.MAIL_PASSWORD != '' }}
+          MAIL_TIMEOUT_MS: ${{ vars.MAIL_TIMEOUT_MS }}
+          IDENTITY_MAIL_FROM: ${{ vars.IDENTITY_MAIL_FROM }}
+          IDENTITY_EMAIL_VERIFICATION_REQUIRED: ${{ vars.IDENTITY_EMAIL_VERIFICATION_REQUIRED }}
+          IDENTITY_NOTIFICATION_EMAIL_ENABLED: ${{ vars.IDENTITY_NOTIFICATION_EMAIL_ENABLED }}
         run: |
-          IMAGE="ghcr.io/${{ steps.meta.outputs.owner }}/smarttravel-${{ matrix.service.name }}:${{ github.sha }}"
-          echo "Rolling out $IMAGE to Container App ${{ matrix.service.name }} in ${{ env.AZURE_RG }}..."
-          EXTRA_ENV=()
-          if [ "${{ matrix.service.name }}" = "identity" ]; then
+          IMAGE="ghcr.io/${{ steps.meta.outputs.owner }}/smarttravel-${SERVICE_NAME}:${{ github.sha }}"
+          echo "Rolling out $IMAGE to Container App ${SERVICE_NAME} in ${{ env.AZURE_RG }}..."
+          UPDATE_ARGS=(
+            --resource-group "${{ env.AZURE_RG }}"
+            --name "${SERVICE_NAME}"
+            --image "$IMAGE"
+            --only-show-errors
+            --output table
+          )
+          if [ "$SERVICE_NAME" = "identity" ]; then
+            EXTRA_ENV=()
             [ -n "$GOOGLE_CLIENT_ID" ] && EXTRA_ENV+=("GOOGLE_CLIENT_ID=$GOOGLE_CLIENT_ID")
             [ -n "$FACEBOOK_APP_ID" ] && EXTRA_ENV+=("FACEBOOK_APP_ID=$FACEBOOK_APP_ID")
+            [ "$HAS_FACEBOOK_SECRET" = "true" ] && EXTRA_ENV+=("FACEBOOK_APP_SECRET=secretref:fb-secret")
+            if [ -n "$MAIL_HOST" ] && [ -n "$MAIL_USERNAME" ] && [ "$HAS_MAIL_PASSWORD" = "true" ]; then
+              MAIL_FROM="${IDENTITY_MAIL_FROM:-$MAIL_USERNAME}"
+              EXTRA_ENV+=(
+                "MAIL_HOST=${MAIL_HOST}"
+                "MAIL_PORT=${MAIL_PORT:-587}"
+                "MAIL_USERNAME=${MAIL_USERNAME}"
+                "MAIL_PASSWORD=secretref:mail-password"
+                "MAIL_AUTH=true"
+                "MAIL_TLS_REQUIRED=true"
+                "MAIL_TIMEOUT_MS=${MAIL_TIMEOUT_MS:-10000}"
+                "IDENTITY_MAIL_FROM=${MAIL_FROM}"
+                "IDENTITY_EMAIL_VERIFICATION_REQUIRED=${IDENTITY_EMAIL_VERIFICATION_REQUIRED:-true}"
+                "IDENTITY_NOTIFICATION_EMAIL_ENABLED=${IDENTITY_NOTIFICATION_EMAIL_ENABLED:-false}"
+              )
+            elif [ -n "$IDENTITY_EMAIL_VERIFICATION_REQUIRED" ]; then
+              EXTRA_ENV+=("IDENTITY_EMAIL_VERIFICATION_REQUIRED=${IDENTITY_EMAIL_VERIFICATION_REQUIRED}")
+            fi
+            if [ "${#EXTRA_ENV[@]}" -gt 0 ]; then
+              UPDATE_ARGS+=(--set-env-vars "${EXTRA_ENV[@]}")
+            fi
           fi
-          if [ "${#EXTRA_ENV[@]}" -gt 0 ]; then
-            az containerapp update \
-              --resource-group "${{ env.AZURE_RG }}" \
-              --name "${{ matrix.service.name }}" \
-              --image "$IMAGE" \
-              --set-env-vars "${EXTRA_ENV[@]}" \
-              --only-show-errors \
-              --output table
-          else
-            az containerapp update \
-              --resource-group "${{ env.AZURE_RG }}" \
-              --name "${{ matrix.service.name }}" \
-              --image "$IMAGE" \
-              --only-show-errors \
-              --output table
-          fi
+          az containerapp update "${UPDATE_ARGS[@]}"
 
   deploy-frontend:
     needs: detect-changes
@@ -233,8 +275,11 @@ jobs:
         if: steps.cf_check.outputs.ready == 'true'
         working-directory: frontend
         env:
+          VITE_PHOTON_URL: ${{ vars.VITE_PHOTON_URL }}
           VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID }}
           VITE_FACEBOOK_APP_ID: ${{ vars.VITE_FACEBOOK_APP_ID }}
+          VITE_EMAIL_VERIFICATION_REQUIRED: ${{ vars.VITE_EMAIL_VERIFICATION_REQUIRED }}
+          VITE_LOCAL_MAILBOX_URL: ''
         run: |
           npm ci
           npm run build
@@ -248,21 +293,24 @@ jobs:
           workingDirectory: frontend
           command: pages deploy dist --project-name=${{ env.CF_PAGES_PROJECT }} --branch=main
 
-      - name: Check Azure OIDC for Identity OAuth sync
+      - name: Check Azure OIDC for Identity OAuth and SMTP sync
         id: az_oauth_check
         if: steps.cf_check.outputs.ready == 'true' && !contains(needs.detect-changes.outputs.backend_matrix, '"identity"')
         env:
           AZ_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
-          GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID }}
-          FACEBOOK_APP_ID: ${{ vars.VITE_FACEBOOK_APP_ID }}
+          GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID || vars.VITE_GOOGLE_CLIENT_ID }}
+          FACEBOOK_APP_ID: ${{ vars.FACEBOOK_APP_ID || vars.VITE_FACEBOOK_APP_ID }}
+          MAIL_HOST: ${{ vars.MAIL_HOST }}
+          MAIL_USERNAME: ${{ vars.MAIL_USERNAME }}
+          HAS_MAIL_PASSWORD: ${{ secrets.MAIL_PASSWORD != '' }}
         run: |
-          if [ -n "$AZ_CLIENT_ID" ] && { [ -n "$GOOGLE_CLIENT_ID" ] || [ -n "$FACEBOOK_APP_ID" ]; }; then
+          if [ -n "$AZ_CLIENT_ID" ] && { [ -n "$GOOGLE_CLIENT_ID" ] || [ -n "$FACEBOOK_APP_ID" ] || { [ -n "$MAIL_HOST" ] && [ -n "$MAIL_USERNAME" ] && [ "$HAS_MAIL_PASSWORD" = "true" ]; }; }; then
             echo "sync=true" >> "$GITHUB_OUTPUT"
           else
             echo "sync=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Azure Login for Identity OAuth sync
+      - name: Azure Login for Identity OAuth and SMTP sync
         if: steps.az_oauth_check.outputs.sync == 'true'
         uses: azure/login@v2
         with:
@@ -270,15 +318,55 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      - name: Sync Social OAuth Client IDs to Azure Identity App
+      - name: Sync Social OAuth and SMTP Config to Azure Identity App
         if: steps.az_oauth_check.outputs.sync == 'true'
         env:
-          GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID }}
-          FACEBOOK_APP_ID: ${{ vars.VITE_FACEBOOK_APP_ID }}
+          GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID || vars.VITE_GOOGLE_CLIENT_ID }}
+          FACEBOOK_APP_ID: ${{ vars.FACEBOOK_APP_ID || vars.VITE_FACEBOOK_APP_ID }}
+          FACEBOOK_APP_SECRET: ${{ secrets.FACEBOOK_APP_SECRET }}
+          MAIL_HOST: ${{ vars.MAIL_HOST }}
+          MAIL_PORT: ${{ vars.MAIL_PORT }}
+          MAIL_USERNAME: ${{ vars.MAIL_USERNAME }}
+          MAIL_PASSWORD: ${{ secrets.MAIL_PASSWORD }}
+          MAIL_TIMEOUT_MS: ${{ vars.MAIL_TIMEOUT_MS }}
+          IDENTITY_MAIL_FROM: ${{ vars.IDENTITY_MAIL_FROM }}
+          IDENTITY_EMAIL_VERIFICATION_REQUIRED: ${{ vars.IDENTITY_EMAIL_VERIFICATION_REQUIRED }}
+          IDENTITY_NOTIFICATION_EMAIL_ENABLED: ${{ vars.IDENTITY_NOTIFICATION_EMAIL_ENABLED }}
         run: |
+          SECRET_ARGS=()
+          [ -n "$MAIL_PASSWORD" ] && SECRET_ARGS+=("mail-password=${MAIL_PASSWORD}")
+          [ -n "$FACEBOOK_APP_SECRET" ] && SECRET_ARGS+=("fb-secret=${FACEBOOK_APP_SECRET}")
+          if [ "${#SECRET_ARGS[@]}" -gt 0 ]; then
+            echo "Syncing ${#SECRET_ARGS[@]} secret(s) on Container App identity..."
+            az containerapp secret set \
+              --resource-group "${{ env.AZURE_RG }}" \
+              --name identity \
+              --secrets "${SECRET_ARGS[@]}" \
+              --only-show-errors \
+              --output none
+          fi
+
           ENV_ARGS=()
           [ -n "$GOOGLE_CLIENT_ID" ] && ENV_ARGS+=("GOOGLE_CLIENT_ID=$GOOGLE_CLIENT_ID")
           [ -n "$FACEBOOK_APP_ID" ] && ENV_ARGS+=("FACEBOOK_APP_ID=$FACEBOOK_APP_ID")
+          [ -n "$FACEBOOK_APP_SECRET" ] && ENV_ARGS+=("FACEBOOK_APP_SECRET=secretref:fb-secret")
+          if [ -n "$MAIL_HOST" ] && [ -n "$MAIL_USERNAME" ] && [ -n "$MAIL_PASSWORD" ]; then
+            MAIL_FROM="${IDENTITY_MAIL_FROM:-$MAIL_USERNAME}"
+            ENV_ARGS+=(
+              "MAIL_HOST=${MAIL_HOST}"
+              "MAIL_PORT=${MAIL_PORT:-587}"
+              "MAIL_USERNAME=${MAIL_USERNAME}"
+              "MAIL_PASSWORD=secretref:mail-password"
+              "MAIL_AUTH=true"
+              "MAIL_TLS_REQUIRED=true"
+              "MAIL_TIMEOUT_MS=${MAIL_TIMEOUT_MS:-10000}"
+              "IDENTITY_MAIL_FROM=${MAIL_FROM}"
+              "IDENTITY_EMAIL_VERIFICATION_REQUIRED=${IDENTITY_EMAIL_VERIFICATION_REQUIRED:-true}"
+              "IDENTITY_NOTIFICATION_EMAIL_ENABLED=${IDENTITY_NOTIFICATION_EMAIL_ENABLED:-false}"
+            )
+          elif [ -n "$IDENTITY_EMAIL_VERIFICATION_REQUIRED" ]; then
+            ENV_ARGS+=("IDENTITY_EMAIL_VERIFICATION_REQUIRED=${IDENTITY_EMAIL_VERIFICATION_REQUIRED}")
+          fi
           az containerapp update \
             --resource-group "${{ env.AZURE_RG }}" \
             --name identity \

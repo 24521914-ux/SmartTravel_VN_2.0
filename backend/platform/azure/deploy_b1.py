@@ -286,8 +286,9 @@ def build_app_spec(
                 add_secret("mail-password", env_vars.get("MAIL_PASSWORD", ""))
                 if env_vars.get("MAIL_PASSWORD"):
                     add_secret_env("MAIL_PASSWORD", "mail-password")
-                add_env("MAIL_AUTH", "true")
-                add_env("MAIL_TLS_REQUIRED", "true")
+                add_env("MAIL_AUTH", env_vars.get("MAIL_AUTH", "true"))
+                add_env("MAIL_TLS_REQUIRED", env_vars.get("MAIL_TLS_REQUIRED", "true"))
+                add_env("MAIL_TIMEOUT_MS", env_vars.get("MAIL_TIMEOUT_MS", "10000"))
             if env_vars.get("GOOGLE_CLIENT_ID"):
                 add_env("GOOGLE_CLIENT_ID", env_vars["GOOGLE_CLIENT_ID"])
             if env_vars.get("FACEBOOK_APP_ID"):
