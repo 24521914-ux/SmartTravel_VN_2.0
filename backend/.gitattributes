@@ -1,4 +1,6 @@
 /mvnw text eol=lf
+*.properties text eol=lf
+*.jar binary
 /infra/rabbit/*.sh text eol=lf
 *.cmd text eol=crlf
 # MongoDB migration checksums hash raw bytes; checkout must preserve canonical LF.

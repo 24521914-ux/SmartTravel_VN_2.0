@@ -16,7 +16,12 @@ class RequestSizeFilterTests {
             Map.of(), null, new GatewayRouteProperties.RequestLimits(1024), null));
 
     @Test void multipartMediaCanExceedJsonLimitAndRetainsItsBody() {
-        for (String path : new String[]{"/api/catalog/api/v1/media", "/api/catalog/api/v1/admin/media"}) {
+        for (String path : new String[]{
+                "/api/catalog/api/v1/media",
+                "/api/catalog/api/v1/admin/media",
+                "/api/catalog/api/v1/places/contribute/upload",
+                "/api/identity/api/v1/auth/kyc-documents"
+        }) {
             var exchange = MockServerWebExchange.from(MockServerHttpRequest.post(path)
                     .contentType(MediaType.MULTIPART_FORM_DATA).body("x".repeat(2048)));
             var received = new AtomicInteger();

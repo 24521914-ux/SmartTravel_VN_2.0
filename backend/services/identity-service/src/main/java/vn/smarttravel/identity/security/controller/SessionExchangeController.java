@@ -28,7 +28,11 @@ public class SessionExchangeController {
         var verified = users.requireActiveSession(jwt);
         List<String> roles=jwt.getClaimAsStringList("roles");
         if (roles==null || !verified.roles().containsAll(roles)) throw IdentityException.unauthorized();
-        return Map.of("active",true,"user_id",verified.user());
+        return Map.of(
+                "active", true,
+                "user_id", verified.user(),
+                "account_type", verified.accountType().name(),
+                "kyc_status", verified.kycStatus().name());
     }
     @PostMapping("/internal/v1/security/exchange")
     public Map<String,Object> exchange(@AuthenticationPrincipal Jwt jwt,
@@ -42,7 +46,14 @@ public class SessionExchangeController {
         var verified = users.requireActiveSession(jwt);
         List<String> roles=verified.roles();
         if (roles==null || roles.contains("SERVICE")) throw IdentityException.unauthorized();
-        return Map.of("access_token",keys.exchange(verified.user(),UUID.fromString(jwt.getClaimAsString("sid")),roles,destination,jwt.getExpiresAt()),
+        return Map.of("access_token",keys.exchange(
+                        verified.user(),
+                        UUID.fromString(jwt.getClaimAsString("sid")),
+                        roles,
+                        verified.accountType(),
+                        verified.kycStatus(),
+                        destination,
+                        jwt.getExpiresAt()),
                 "token_type","Bearer","expires_in",60);
     }
 }

@@ -102,3 +102,6 @@ Lệnh này không xóa dữ liệu database cloud.
 - [Cấu hình backend cloud](backend/platform/cloud/README.md).
 - Trạng thái backend và kết nối API: [progress_be.md](progress_be.md).
 - Trạng thái frontend: [progress_fe.md](progress_fe.md).
+
+## Xem màn hình Dashboard
+python backend/platform/azure/ops_monitor.py --web

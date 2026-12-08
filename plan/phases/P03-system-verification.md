@@ -1,6 +1,6 @@
 # P03 Tích hợp sáu service và kiểm nhận chất lượng
 
-Trạng thái (30/10/2026): **PARTIAL**; P03-07 kiểm lại browser UI hiện tại LOCAL_VERIFIED với P02. Chưa chạy lại toàn bộ gate trên revision cuối, chưa CI/chữ ký; AI DEFERRED. Bằng chứng: [progress](../../progress_be.md). Không cấp SYSTEM_VERIFIED/mở P04.
+Trạng thái (08/12/2026): **PARTIAL**; P03-07 `LOCAL_VERIFIED`, CI P02/P03 PASS trên `main` `8e51b12` (`46403347336`/`46403347264`), phạm vi AI Ranking đã mở lại từ PR #8 (còn chấm nhãn đánh giá `F-55`). Chưa chạy lại toàn bộ gate trên `main` sạch và chưa có chữ ký N1/N2. Bằng chứng: [progress](../../progress_be.md). Không cấp `SYSTEM_VERIFIED` khi chưa đóng gate.
 
 ## Công việc
 

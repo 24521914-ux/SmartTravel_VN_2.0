@@ -19,13 +19,18 @@ class IssuerKeysTests {
         UUID user=UUID.randomUUID(), session=UUID.randomUUID();
         var deadline=java.time.Instant.now().plusSeconds(30);
         for(String destination:List.of("identity","catalog","community","trip","ingestion","intelligence")) {
-            String token=issuer.exchange(user,session,List.of("USER","BUSINESS","ADMIN"),destination,deadline);
+            String token=issuer.exchange(user,session,List.of("USER","BUSINESS","ADMIN"),
+                    vn.smarttravel.identity.auth.domain.AccountType.BUSINESS,
+                    vn.smarttravel.identity.auth.domain.KycStatus.APPROVED,
+                    destination,deadline);
             assertThat(token.length()).isLessThanOrEqualTo(1024);
             var signed=SignedJWT.parse(token);
             assertThat(signed.verify(new com.nimbusds.jose.crypto.RSASSAVerifier(issuer.verificationKey()))).isTrue();
             var claims=signed.getJWTClaimsSet();
             assertThat(claims.getSubject()).isEqualTo(user.toString());
             assertThat(claims.getStringClaim("sid")).isEqualTo(session.toString());
+            assertThat(claims.getStringClaim("accountType")).isEqualTo("BUSINESS");
+            assertThat(claims.getStringClaim("kycStatus")).isEqualTo("APPROVED");
             assertThat(claims.getAudience()).contains("identity",destination);
             assertThat(claims.getExpirationTime().toInstant()).isBeforeOrEqualTo(deadline);
             assertThat(claims.getStringClaim("scope")).isEqualTo(destination+":read "+destination+":write "+destination+":admin");
