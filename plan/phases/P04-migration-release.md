@@ -1,6 +1,6 @@
 # P04 Migration cutover và phát hành
 
-Trạng thái (30/10/2026): **NOT_STARTED**, bị chặn bởi gate P03 **PARTIAL**; chưa có SYSTEM_VERIFIED. Trạng thái chính thức tại [progress BE](../../progress_be.md). Dependency: P03; nếu DB monolith thật tồn tại, hoàn tất M01–M04 trong [migration-cutover](../05-migration-cutover.md).
+Trạng thái (08/12/2026): **PARTIAL** — đã triển khai thực tế hạ tầng Cloud Plan B1 (Azure Container Apps + CloudAMQP + Cloudflare Pages + ops monitor + CI/CD auto-deploy), nhưng **Gate P04 chưa đóng** do bị chặn bởi Gate P03 (`PARTIAL`), thiếu diễn tập rollback có write mới (P04-05) và chữ ký bàn giao N1/N2. Trạng thái chính thức tại [progress BE](../../progress_be.md). Dependency: P03; nếu DB monolith thật tồn tại, hoàn tất M01–M04 trong [migration-cutover](../05-migration-cutover.md).
 
 ## Công việc
 
