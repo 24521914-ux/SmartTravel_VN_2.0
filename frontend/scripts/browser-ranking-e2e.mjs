@@ -185,7 +185,7 @@ try {
     await page.locator('form').getByRole('button', { name: 'Đăng nhập', exact: true }).click();
     await page.getByRole('button', { name: 'Đăng xuất khỏi hệ thống', exact: true }).waitFor({ timeout: 15000 });
 
-    await page.goto(`${baseUrl}/quan-tri`, { waitUntil: 'networkidle' });
+    await page.goto(`${baseUrl}/quan-tri?tab=ranking`, { waitUntil: 'networkidle' });
     await page.locator('#ark-heading').waitFor({ state: 'visible' });
 
     // Tab A: Run Playground

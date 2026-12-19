@@ -143,7 +143,7 @@ try {
   assert.ok(pendingReports.items.length >= 3);
   await moderationSelect.click();
   await page.getByRole('listbox').locator('[role="option"][data-value="reports"]').click();
-  await page.getByText('Đánh giá được báo cáo:', { exact: false }).first().waitFor();
+  await page.getByText(/Đánh giá (bị|được) báo cáo:/).first().waitFor();
   await moderationSelect.click();
   await page.getByRole('listbox').locator('[role="option"][data-value="contributions"]').click();
   const pendingContributions = await readAll(page, 'community', '/admin/contributions');
@@ -153,7 +153,7 @@ try {
   const pendingPlaces = await readAll(page, 'catalog', '/admin/places');
   assert.ok(pendingPlaces.items.some(row => row.name === 'Vườn Bách Thảo Hà Nội' && row.status === 'DRAFT'));
   pass('administrator moderation queues show separate pending reviews, reports, contributions, and draft place');
-  await page.goto(`${base}/quan-tri`);
+  await page.goto(`${base}/quan-tri?tab=all`);
   await page.getByRole('heading', { name: 'Cẩm nang du lịch miền Trung · Nguồn mẫu nội bộ', exact: true }).waitFor();
   const importJob = await readOne(page, 'ingestion', `/admin/import-jobs/${demoRecords['job:demo'].job_id}`);
   const importItems = await readAll(page, 'ingestion', `/admin/import-jobs/${demoRecords['job:demo'].job_id}/items`);

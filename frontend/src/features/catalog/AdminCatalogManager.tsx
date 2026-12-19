@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { Page, Resource, TravelClient } from '../../shared/api';
 import { ErrorState, RoundedSelect } from '../../shared/ui';
+import { useAppPreferences } from '../../app/providers/AppPreferences';
 import { PlaceLocationEditor } from './PlaceLocationEditor';
 
 type Field = { key: string; label: string; kind?: 'number' | 'boolean' | 'list' | 'reference'; options?: string[]; source?: string; multiple?: boolean; min?: number; max?: number };
@@ -26,6 +27,7 @@ const definitions: Record<string, { label: string; id: string; fields: Field[] }
 const rowId = (row: Resource, key: string) => String(row[key] ?? row.id ?? row.place_id ?? row.category_id ?? row.tag_id ?? row.amenity_id ?? row.geographic_unit_id ?? row.destination_id ?? row.offering_id ?? '');
 
 export function AdminCatalogManager({ travel }: { travel: TravelClient }) {
+  const { text } = useAppPreferences();
   const [kind, setKind] = useState('places');
   const [rows, setRows] = useState<Resource[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -88,12 +90,12 @@ export function AdminCatalogManager({ travel }: { travel: TravelClient }) {
       setEditing(false); await load(); setMessage('Đã lưu dữ liệu.');
     });
   }
-  return <section className="travel-panel" aria-label="Quản lý danh mục du lịch" style={{ padding: 24, marginTop: 24 }}>
-    <h2>Danh mục du lịch</h2>
-    <div className="form-group"><label htmlFor="admin-catalog-kind">Nhóm dữ liệu</label><RoundedSelect id="admin-catalog-kind" label="Nhóm dữ liệu" value={kind} disabled={busy} onChange={setKind} options={Object.entries(definitions).map(([key, d]) => ({ value: key, label: d.label }))} /></div>
-    <button className="btn-secondary" disabled={busy} onClick={() => void run(() => edit())}>Thêm {definition.label.toLowerCase()}</button>
-    <button className="btn-subtle" disabled={busy} onClick={() => void run(() => load())}>Tải lại danh mục</button>
-    {error && <ErrorState message={error} />}{message && <p role="status">{message}</p>}{busy && <p role="status">Đang xử lý danh mục...</p>}
+  return <section className="travel-panel" aria-label={text('Quản lý danh mục du lịch', 'Tourism Catalog Management')} style={{ padding: 24 }}>
+    <h2>{text('Danh mục du lịch', 'Tourism Catalog')}</h2>
+    <div className="form-group"><label htmlFor="admin-catalog-kind">{text('Nhóm dữ liệu', 'Resource Group')}</label><RoundedSelect id="admin-catalog-kind" label={text('Nhóm dữ liệu', 'Resource Group')} value={kind} disabled={busy} onChange={setKind} options={Object.entries(definitions).map(([key, d]) => ({ value: key, label: d.label }))} /></div>
+    <button className="btn-secondary" disabled={busy} onClick={() => void run(() => edit())}>{text(`Thêm ${definition.label.toLowerCase()}`, `Add ${kind}`)}</button>
+    <button className="btn-subtle" disabled={busy} onClick={() => void run(() => load())}>{text('Tải lại danh mục', 'Reload catalog')}</button>
+    {error && <ErrorState message={error} />}{message && <p role="status">{message}</p>}{busy && <p role="status">{text('Đang xử lý danh mục...', 'Processing catalog...')}</p>}
     {editing && <form onSubmit={e => void save(e)} style={{ display: 'grid', gap: 12 }}>
       <h3>{selected ? 'Sửa' : 'Thêm'} {definition.label.toLowerCase()}</h3>
       {kind === 'places' && <PlaceLocationEditor key={selected ? rowId(selected, definition.id) : 'new-place'} name={String(values.name ?? '')} address={String(values.address ?? '')} latitude={values.latitude} longitude={values.longitude}

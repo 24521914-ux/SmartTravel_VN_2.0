@@ -22,7 +22,7 @@ try {
   await page.getByLabel('Mật khẩu', { exact: true }).fill(secrets.IDENTITY_FIXTURE_PASSWORD);
   await page.locator('form').getByRole('button', { name: 'Đăng nhập', exact: true }).click();
   await page.getByRole('button', { name: 'Đăng xuất khỏi hệ thống' }).waitFor();
-  await page.goto(`${origin}/quan-tri`);
+  await page.goto(`${origin}/quan-tri?tab=media`);
   const media = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Ảnh địa điểm', exact: true }) });
   await media.getByLabel('Ảnh cần tải lên').setInputFiles({ name: 'fake.png', mimeType: 'image/png', buffer: Buffer.from('not an image') });
   await call('/admin/media', 'POST', 400, () => media.getByRole('button', { name: 'Tải ảnh lên', exact: true }).click()); checks.push('invalid image rejected');

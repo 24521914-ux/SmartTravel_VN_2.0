@@ -25,6 +25,7 @@ const AdminUsersPanel = lazy(() => import('../features/account/AdminUsersPanel')
 const AdminMediaPanel = lazy(() => import('../features/catalog/AdminMediaPanel').then(m => ({ default: m.AdminMediaPanel })));
 const AdminRankingDashboard = lazy(() => import('../features/recommendations/AdminRankingDashboard').then(m => ({ default: m.AdminRankingDashboard })));
 const AdminApprovalDashboard = lazy(() => import('../features/moderation/AdminApprovalDashboard').then(m => ({ default: m.AdminApprovalDashboard })));
+const AdminWorkspace = lazy(() => import('../features/moderation/AdminWorkspace').then(m => ({ default: m.AdminWorkspace })));
 
 export function AppContent() {
   const { isAuthenticated, isLoading: authLoading, user } = useAuth();
@@ -183,7 +184,7 @@ export function AppContent() {
         )}
 
         {activeSection === 'Quản trị' && (
-          <><AdminApprovalDashboard travel={travelClient} apiClient={apiClient} />{aiEnabled && <AdminRankingDashboard travel={travelClient} />}<AdminIngestionConsole travel={travelClient} /><AdminCatalogManager travel={travelClient} /><AdminMediaPanel apiClient={apiClient} /><AdminUsersPanel travel={travelClient} /></>
+          <AdminWorkspace travel={travelClient} apiClient={apiClient} />
         )}
         {activeSection === 'Đóng góp' && <ContributionsPanel travel={travelClient} />}
         </Suspense>

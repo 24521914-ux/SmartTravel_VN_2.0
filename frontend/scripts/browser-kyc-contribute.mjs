@@ -29,7 +29,7 @@ try {
   await waitForServer(`${baseUrl}/tai-khoan`);
   const browser = await chromium.launch();
   try {
-    const page = await browser.newPage();
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     const pageErrors = [];
     page.on('pageerror', err => pageErrors.push(err.message));
 
@@ -38,6 +38,10 @@ try {
     let contributedPayloads = [];
     let kycDecisionBody = null;
     let placeModerationBody = null;
+    let quickApproveBody = null;
+    let reportModerationBody = null;
+    let reviewModerationBody = null;
+    let reviewMediaDecisionBody = null;
 
     await page.route(url => url.pathname.startsWith('/api/'), async route => {
       const url = new URL(route.request().url());
@@ -213,12 +217,161 @@ try {
           }),
         });
       }
+      if (path.includes('/api/v1/admin/places/') && path.endsWith('/approve') && method === 'PATCH') {
+        quickApproveBody = route.request().postDataJSON();
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            place_id: '66666666-6666-4666-8666-666666666666',
+            name: quickApproveBody.name,
+            status: 'PUBLISHED',
+            version: 2,
+          }),
+        });
+      }
       if (path.includes('/api/v1/admin/places/') && path.endsWith('/status') && method === 'PATCH') {
         placeModerationBody = route.request().postDataJSON();
         return route.fulfill({
           status: 200,
           contentType: 'application/json',
           body: JSON.stringify({ place_id: '66666666-6666-4666-8666-666666666666', status: placeModerationBody.status, version: 2 }),
+        });
+      }
+      if (path.includes('/api/v1/admin/reviews/queue') && method === 'GET') {
+        const st = url.searchParams.get('status') ?? 'PENDING';
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            items:
+              st === 'APPROVED'
+                ? [
+                    {
+                      review_id: '77777777-7777-4777-8777-777777777777',
+                      user_id: '22222222-2222-4222-8222-222222222222',
+                      place_id: '66666666-6666-4666-8666-666666666666',
+                      rating: 5,
+                      content: 'Đánh giá đã duyệt nằm trong approved-history.',
+                      status: 'APPROVED',
+                      review_media: [],
+                      version: 2,
+                    },
+                  ]
+                : [
+                    {
+                      review_id: '77777777-7777-4777-8777-777777777771',
+                      user_id: '22222222-2222-4222-8222-222222222222',
+                      place_id: '66666666-6666-4666-8666-666666666666',
+                      rating: 4,
+                      content: 'Đánh giá kèm ảnh review_media chờ duyệt.',
+                      status: 'PENDING',
+                      review_media: [
+                        {
+                          media_id: '88888888-8888-4888-8888-888888888888',
+                          review_id: '77777777-7777-4777-8777-777777777771',
+                          object_key: 'quarantine/22222222-2222-4222-8222-222222222222/88888888-8888-4888-8888-888888888888',
+                          status: 'PENDING',
+                          admin_preview_url: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+                        },
+                      ],
+                      version: 1,
+                    },
+                  ],
+            next_cursor: null,
+            as_of: new Date().toISOString(),
+            watermark: 1,
+          }),
+        });
+      }
+      if (path.includes('/api/v1/admin/review-media/') && path.endsWith('/moderate') && method === 'POST') {
+        reviewMediaDecisionBody = route.request().postDataJSON();
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ media_id: '88888888-8888-4888-8888-888888888888', status: reviewMediaDecisionBody.action === 'APPROVE' ? 'APPROVED' : 'REJECTED' }),
+        });
+      }
+      if (path.includes('/api/v1/admin/reviews/') && path.endsWith('/moderate') && method === 'POST') {
+        reviewModerationBody = route.request().postDataJSON();
+        return route.fulfill({
+          status: 202,
+          contentType: 'application/json',
+          body: JSON.stringify({ request_id: '77777777-7777-4777-8777-777777777777', status: 'COMPLETED', version: 3 }),
+        });
+      }
+      if (path.includes('/api/v1/admin/reports') && method === 'GET') {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            items: [
+              {
+                request_id: '99999999-9999-4999-8999-999999999999',
+                review_id: '77777777-7777-4777-8777-777777777777',
+                reason: 'Spam quảng cáo trái phép',
+                report_status: 'OPEN',
+                review_content: 'Nội dung vi phạm bị báo cáo.',
+                version: 1,
+              },
+            ],
+            next_cursor: null,
+            as_of: new Date().toISOString(),
+            watermark: 1,
+          }),
+        });
+      }
+      if (path.includes('/api/v1/admin/reports/') && path.endsWith('/moderate') && method === 'POST') {
+        reportModerationBody = route.request().postDataJSON();
+        return route.fulfill({
+          status: 202,
+          contentType: 'application/json',
+          body: JSON.stringify({ request_id: '99999999-9999-4999-8999-999999999999', status: 'COMPLETED', version: 2 }),
+        });
+      }
+      if (path.includes('/api/v1/me/notifications') && method === 'GET') {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            items: [
+              {
+                notification_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+                user_id: '22222222-2222-4222-8222-222222222222',
+                category: 'KYC',
+                status_badge: 'REJECTED',
+                title: 'Hồ sơ KYC doanh nghiệp bị từ chối: Công ty TNHH Biển Xanh',
+                body: 'Hồ sơ pháp nhân chưa đạt yêu cầu.',
+                reason: 'Ảnh chụp Giấy phép ĐKDN bị mờ góc phải',
+                read: false,
+                version: 1,
+              },
+            ],
+            next_cursor: null,
+            as_of: new Date().toISOString(),
+            watermark: 1,
+          }),
+        });
+      }
+      if (path.includes('/api/v1/admin/users/search') && method === 'GET') {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            items: [
+              {
+                user_id: '00000000-0000-4000-8000-000000000099',
+                email: 'admin@gmail',
+                display_name: 'System Administrator',
+                status: 'ACTIVE',
+                roles: ['USER', 'ADMIN'],
+                version: 1,
+              },
+            ],
+            next_cursor: null,
+            as_of: new Date().toISOString(),
+            watermark: 1,
+          }),
         });
       }
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [], next_cursor: null, version: 1, personalization_enabled: false, consent_version: 1 }) });
@@ -307,21 +460,103 @@ try {
     assert.equal(contributedPayloads[0].imageUrls.length, 2);
     assert.ok(contributedPayloads[0].branchLicenseUrl);
 
-    // 4. Switch to ADMIN -> verify KYC Approval Tab and Contribute Moderation Tab!
+    // 4. Switch to ADMIN -> verify /kiem-duyet (Contribute Quick-Edit & Approve, KYC Approval, review_media, approved-history, Report Hidden), /thong-bao & /quan-tri!
     currentSessionMode = 'ADMIN';
     await page.goto(`${baseUrl}/kiem-duyet`);
-    await page.getByRole('tab', { name: /Duyệt Doanh nghiệp \(KYC Approval\)/i }).waitFor();
+    // Default tab on /kiem-duyet is Contribute Moderation (catalog-service)
+    await page.getByText('Làng Chài Nam Ô').waitFor();
+    await page.getByRole('button', { name: /Sửa nhanh & Duyệt/i }).click();
+    const drawer = page.getByRole('dialog', { name: /Sửa nhanh & Duyệt địa điểm/i });
+    await drawer.waitFor();
+    await drawer.locator('#qe-place-name').fill('Làng Chài Nam Ô (Đã biên tập)');
+    await drawer.locator('#qe-place-geo').click();
+    await page.getByRole('listbox').getByRole('option', { name: /Đà Nẵng/i }).click();
+    await drawer.getByRole('button', { name: /Lưu & Duyệt/i }).click();
+    assert.equal(quickApproveBody.name, 'Làng Chài Nam Ô (Đã biên tập)');
+    assert.equal(quickApproveBody.geographicUnitId, '40000000-0000-4000-8000-000000000001');
+
+    // Switch to KYC Approval tab
+    await page.getByRole('tab', { name: /Duyệt Doanh nghiệp/i }).click();
     await page.getByText('0312345678').waitFor();
-    await page.getByRole('button', { name: /Duyệt \(APPROVED\)/i }).click();
+    await page.getByRole('button', { name: /^Duyệt hồ sơ$/i }).click();
     assert.equal(kycDecisionBody.kyc_status, 'APPROVED');
 
-    await page.getByRole('tab', { name: /Duyệt Bài đóng góp \(Contribute Moderation\)/i }).click();
-    await page.getByText('Làng Chài Nam Ô').waitFor();
-    await page.getByRole('button', { name: /Duyệt xuất bản \(PUBLISHED\)/i }).click();
-    assert.equal(placeModerationBody.status, 'PUBLISHED');
+    // Verify top clearance below floating navbar (pt-28 / 112px)
+    const mainPaddingTop = await page.locator('main.main-content').evaluate(el => parseFloat(getComputedStyle(el).paddingTop));
+    assert.ok(mainPaddingTop >= 96, `Expected main-content paddingTop >= 96px, got ${mainPaddingTop}`);
+
+    // Verify Community review_media inline approval + approved-history direct Hide + Report Hide Review button!
+    await page.getByText(/Ảnh đính kèm review_media/i).waitFor();
+    await page.locator('#moderation-reason').fill('Kiểm duyệt chuẩn cộng đồng');
+    await page.locator('.moderation-card').getByRole('button', { name: /^Duyệt$/i }).click();
+    await page.getByText(/Đánh giá kèm ảnh review_media chờ duyệt/).first().waitFor({ state: 'detached' });
+    assert.equal(reviewMediaDecisionBody.action, 'APPROVE');
+    assert.equal(reviewModerationBody.action, 'APPROVE');
+
+    await page.locator('#moderation-mode-select').click();
+    await page.getByRole('listbox').locator('[role="option"][data-value="approved-history"]').click();
+    await page.getByText(/Đánh giá đã duyệt nằm trong approved-history/).first().waitFor();
+    await page.locator('.moderation-card').getByRole('button', { name: /^Ẩn đánh giá$/i }).click();
+    await page.getByText(/Đánh giá đã duyệt nằm trong approved-history/).first().waitFor({ state: 'detached' });
+    assert.equal(reviewModerationBody.action, 'HIDE');
+
+    await page.locator('#moderation-mode-select').click();
+    await page.getByRole('listbox').locator('[role="option"][data-value="reports"]').click();
+    await page.getByText(/Nội dung vi phạm bị báo cáo/).first().waitFor();
+
+    // Verify 1-column horizontal row, zero duplicate reason text, shortened #77777777 ID, single-row buttons, and VI/EN sync!
+    const reportRow = page.locator('.moderation-row').first();
+    const rowText = await reportRow.innerText();
+    assert.equal(
+      (rowText.match(/Spam quảng cáo trái phép/g) ?? []).length,
+      1,
+      'Report reason must appear exactly once without duplicate subtitle',
+    );
+    assert.ok(rowText.includes('#77777777'), 'Reported review ID must be shortened to #77777777');
+    assert.ok(!rowText.includes('77777777-7777-4777-8777-777777777777'), 'Raw 36-char UUID must not be printed in row body');
+    assert.ok(rowText.includes('CHỜ XỬ LÝ'), 'Status badge must be localized to CHỜ XỬ LÝ when VI is active');
+    assert.equal((await page.locator('.preference-locale').innerText()).trim(), 'VI', 'Active language pill must show VI when locale=vi');
+
+    const resolveBox = await reportRow.getByRole('button', { name: 'Chấp nhận', exact: true }).boundingBox();
+    const hideBox = await reportRow.getByRole('button', { name: 'Ẩn đánh giá', exact: true }).boundingBox();
+    const dismissBox = await reportRow.getByRole('button', { name: 'Bỏ qua', exact: true }).boundingBox();
+    assert.ok(Math.abs(resolveBox.y - hideBox.y) <= 2 && Math.abs(resolveBox.y - dismissBox.y) <= 2, 'All 3 report buttons must stay on a single horizontal row');
+
+    // Toggle to EN -> verify EN labels + pill shows EN, then toggle back to VI!
+    await page.locator('.preference-locale').click();
+    assert.equal((await page.locator('.preference-locale').innerText()).trim(), 'EN');
+    await reportRow.getByRole('button', { name: 'Hide Review', exact: true }).waitFor();
+    await reportRow.getByRole('button', { name: 'Resolve', exact: true }).waitFor();
+    await reportRow.getByRole('button', { name: 'Dismiss', exact: true }).waitFor();
+    await page.locator('.preference-locale').click();
+    assert.equal((await page.locator('.preference-locale').innerText()).trim(), 'VI');
+
+    await reportRow.getByRole('button', { name: 'Ẩn đánh giá', exact: true }).click();
+    await page.getByText(/Nội dung vi phạm bị báo cáo/).first().waitFor({ state: 'detached' });
+    assert.equal(reportModerationBody.action, 'HIDE');
+
+    // Verify /thong-bao displays notification with Moderator Reason!
+    await page.goto(`${baseUrl}/thong-bao`);
+    await page.getByText('Ảnh chụp Giấy phép ĐKDN bị mờ góc phải').waitFor();
+
+    // Verify /quan-tri Sidebar tabs & AdminUsersPanel email search!
+    await page.goto(`${baseUrl}/quan-tri`);
+    await page.locator('[data-admin-tab="users"]').click();
+    await page.getByText('admin@gmail').waitFor();
+
+    // Verify 320px & 390px responsive widths (matching P02 browser-nonai.mjs) have zero horizontal overflow!
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const route of ['/kiem-duyet', '/quan-tri', '/thong-bao', '/dong-gop']) {
+        await page.goto(`${baseUrl}${route}`);
+        await page.waitForTimeout(200);
+        const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+        assert.equal(overflow, false, `Unexpected horizontal overflow at ${width}px on ${route}`);
+      }
+    }
 
     assert.deepEqual(pageErrors, []);
-    console.log('PASS: SignUp (USER vs BUSINESS KYB/KYC), live KYC unlock on Contribute, Google Maps coordinate parser, image preview/limit, and Admin KYC + Contribute Moderation tabs verified!');
+    console.log('PASS: SignUp (USER vs BUSINESS KYB/KYC), Contribute, Quick-Edit & Approve, review_media, approved-history, Report Hidden, Notifications with reason, and Tabbed Admin Workspace verified!');
   } finally {
     await browser.close();
   }

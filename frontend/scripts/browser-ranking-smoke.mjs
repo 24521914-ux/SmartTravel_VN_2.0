@@ -44,7 +44,7 @@ try {
   await page.locator('form').getByRole('button', { name: 'Đăng nhập', exact: true }).click();
   await page.getByRole('button', { name: 'Đăng xuất khỏi hệ thống', exact: true }).waitFor();
 
-  await page.goto(`${baseUrl}/quan-tri`, { waitUntil: 'domcontentloaded' });
+  await page.goto(`${baseUrl}/quan-tri?tab=ranking`, { waitUntil: 'domcontentloaded' });
   await page.locator('#ark-heading').waitFor({ state: 'visible', timeout: 20000 });
   console.log('PASS AI smoke /quan-tri: AdminRankingDashboard mounted');
 
