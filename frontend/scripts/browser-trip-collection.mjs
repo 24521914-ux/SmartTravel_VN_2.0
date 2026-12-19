@@ -211,7 +211,7 @@ try {
   assert.equal(reportQueue[reportIndex].report_status, 'OPEN');
   assert.equal(reportQueue[reportIndex].review_id, reviewId);
   await page.getByLabel('Lý do kiểm duyệt', { exact: true }).fill(`Synthetic report resolved ${name}`);
-  await action('POST', communityPath(`/admin/reports/${reportId}/moderate`), () => button('Từ chối', page.locator('.moderation-card').nth(reportIndex)).click(), 202);
+  await action('POST', communityPath(`/admin/reports/${reportId}/moderate`), () => button('Bỏ qua', page.locator('.moderation-card').nth(reportIndex)).click(), 202);
   mark('review_approval_reporting_moderation', 'Admin approves synthetic review through UI; a different user reports actual approved review; admin resolves real report request_id');
   await logout(); await login('u1'); await openPlace(detailData.place_id ?? detailData.id, detailData.name);
   const ownerReview = page.locator('.place-detail-container p').filter({ hasText: editedReviewContent }).locator('..');

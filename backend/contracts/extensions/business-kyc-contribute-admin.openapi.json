@@ -1,0 +1,379 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "SmartTravel Business KYB/KYC, Place Contribute, Quick-Edit Moderation & Admin Extensions",
+    "version": "1.0.0",
+    "description": "Additive OpenAPI 3.1 specification for Business KYB/KYC registration & admin review (Identity), USER/BUSINESS Place Contribute & Quick-Edit Approve (Catalog), Community Review Media & Approved-History Moderation (Community), Admin User Search, and Rich In-App Notifications."
+  },
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ],
+  "paths": {
+    "/api/v1/auth/kyc-documents": {
+      "post": {
+        "operationId": "uploadBusinessKycDocument",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": ["file"],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "contentMediaType": "application/octet-stream"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Uploaded business registration certificate (PDF/JPG/PNG, max 10MB)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadedDocument"
+                }
+              }
+            }
+          },
+          "400": { "description": "Invalid file type or size" }
+        }
+      }
+    },
+    "/api/v1/me/kyc-status": {
+      "get": {
+        "operationId": "getMyKycStatus",
+        "responses": {
+          "200": {
+            "description": "Live account_type and kyc_status for the signed-in user",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KycStatusResponse"
+                }
+              }
+            }
+          },
+          "401": { "description": "Authentication required" }
+        }
+      }
+    },
+    "/api/v1/admin/businesses": {
+      "get": {
+        "operationId": "adminListBusinesses",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "schema": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED", "ALL"] }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": { "type": "integer", "minimum": 1, "maximum": 100 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated business KYB/KYC profiles",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/PageEnvelope" }
+              }
+            }
+          },
+          "403": { "description": "identity:admin scope required" }
+        }
+      }
+    },
+    "/api/v1/admin/businesses/{id}/kyc-status": {
+      "patch": {
+        "operationId": "adminUpdateBusinessKycStatus",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["kyc_status"],
+                "properties": {
+                  "kyc_status": { "type": "string", "enum": ["APPROVED", "REJECTED"] },
+                  "rejection_reason": { "type": ["string", "null"], "maxLength": 1000 }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Updated business KYC status and emitted user notification" },
+          "400": { "description": "Missing rejection reason" },
+          "403": { "description": "identity:admin scope required" }
+        }
+      }
+    },
+    "/api/v1/admin/users/search": {
+      "get": {
+        "operationId": "adminSearchUsersWithEmail",
+        "parameters": [
+          { "name": "q", "in": "query", "schema": { "type": "string" } },
+          { "name": "role", "in": "query", "schema": { "type": "string", "enum": ["ALL", "USER", "BUSINESS", "ADMIN"] } },
+          { "name": "status", "in": "query", "schema": { "type": "string", "enum": ["ALL", "ACTIVE", "DISABLED", "DELETED"] } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 100 } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Filtered user directory including email, account_type, and kyc_status",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/PageEnvelope" }
+              }
+            }
+          },
+          "403": { "description": "identity:admin scope required" }
+        }
+      }
+    },
+    "/api/v1/places/contribute": {
+      "post": {
+        "operationId": "contributePlace",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/PlaceContributeRequest" }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "Created PENDING_APPROVAL (USER) or PUBLISHED (APPROVED BUSINESS) place" },
+          "403": { "description": "Business account KYC not yet APPROVED" }
+        }
+      }
+    },
+    "/api/v1/admin/places/contributions": {
+      "get": {
+        "operationId": "adminListPlaceContributions",
+        "parameters": [
+          { "name": "status", "in": "query", "schema": { "type": "string", "enum": ["PENDING_APPROVAL", "PUBLISHED", "REJECTED", "HIDDEN", "ALL"] } },
+          { "name": "authorType", "in": "query", "schema": { "type": "string", "enum": ["USER", "BUSINESS", "ALL"] } },
+          { "name": "hasBranchLicense", "in": "query", "schema": { "type": "boolean" } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 100 } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Filtered contributed places & business branches",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/PageEnvelope" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/places/{id}/approve": {
+      "patch": {
+        "operationId": "adminQuickEditAndApprovePlace",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "If-Match", "in": "header", "required": false, "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/ApprovePlaceRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Updated place fields + PostGIS location in 1 transaction and transitioned status to PUBLISHED" },
+          "400": { "description": "Missing geographicUnitId or invalid coordinates" },
+          "403": { "description": "catalog:admin scope required" }
+        }
+      }
+    },
+    "/api/v1/admin/places/{id}/status": {
+      "patch": {
+        "operationId": "adminPatchPlaceContributionStatus",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["status"],
+                "properties": {
+                  "status": { "type": "string", "enum": ["PUBLISHED", "REJECTED", "HIDDEN", "PENDING_APPROVAL"] },
+                  "rejection_reason": { "type": ["string", "null"], "maxLength": 1000 }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Moderated place status and notified author" }
+        }
+      }
+    },
+    "/api/v1/reviews/{id}/media": {
+      "post": {
+        "operationId": "uploadReviewMediaAttachment",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": ["file"],
+                "properties": {
+                  "file": { "type": "string", "contentMediaType": "application/octet-stream" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "Staged review_media attachment for moderation" }
+        }
+      }
+    },
+    "/api/v1/admin/reviews/queue": {
+      "get": {
+        "operationId": "adminListEnrichedReviewsWithMedia",
+        "parameters": [
+          { "name": "status", "in": "query", "schema": { "type": "string", "enum": ["PENDING", "APPROVED", "HIDDEN", "REJECTED"] } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 100 } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Review moderation & approved-history queue including review_media attachments",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/PageEnvelope" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/review-media/{mediaId}/moderate": {
+      "post": {
+        "operationId": "adminModerateReviewMedia",
+        "parameters": [
+          { "name": "mediaId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["action", "reason"],
+                "properties": {
+                  "action": { "type": "string", "enum": ["APPROVE", "REJECT"] },
+                  "reason": { "type": "string", "minLength": 1, "maxLength": 1024 }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Updated review_media status" }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      }
+    },
+    "schemas": {
+      "UploadedDocument": {
+        "type": "object",
+        "required": ["document_id", "document_url", "mime_type"],
+        "properties": {
+          "document_id": { "type": "string", "format": "uuid" },
+          "document_url": { "type": "string" },
+          "mime_type": { "type": "string" }
+        }
+      },
+      "KycStatusResponse": {
+        "type": "object",
+        "required": ["user_id", "account_type", "kyc_status"],
+        "properties": {
+          "user_id": { "type": "string", "format": "uuid" },
+          "account_type": { "type": "string", "enum": ["USER", "BUSINESS"] },
+          "kyc_status": { "type": "string", "enum": ["NONE", "PENDING", "APPROVED", "REJECTED"] },
+          "rejection_reason": { "type": ["string", "null"] }
+        }
+      },
+      "PlaceContributeRequest": {
+        "type": "object",
+        "required": ["name", "description"],
+        "properties": {
+          "name": { "type": "string", "maxLength": 240 },
+          "address": { "type": ["string", "null"], "maxLength": 500 },
+          "google_maps_url": { "type": ["string", "null"], "maxLength": 2048 },
+          "latitude": { "type": ["number", "null"], "minimum": -90, "maximum": 90 },
+          "longitude": { "type": ["number", "null"], "minimum": -180, "maximum": 180 },
+          "geographic_unit_id": { "type": ["string", "null"], "format": "uuid" },
+          "business_category": { "type": ["string", "null"], "maxLength": 200 },
+          "category_ids": { "type": "array", "items": { "type": "string", "format": "uuid" } },
+          "services": { "type": "array", "items": { "type": "string" }, "maxItems": 50 },
+          "description": { "type": "string", "maxLength": 8000 },
+          "branch_license_url": { "type": ["string", "null"], "maxLength": 2048 },
+          "image_urls": { "type": "array", "items": { "type": "string" }, "maxItems": 10 }
+        }
+      },
+      "ApprovePlaceRequest": {
+        "type": "object",
+        "properties": {
+          "name": { "type": ["string", "null"], "maxLength": 240 },
+          "description": { "type": ["string", "null"], "maxLength": 8000 },
+          "category": { "type": ["string", "null"], "maxLength": 200 },
+          "services": { "type": ["array", "null"], "items": { "type": "string" }, "maxItems": 50 },
+          "geographicUnitId": { "type": ["string", "null"], "format": "uuid" },
+          "latitude": { "type": ["number", "null"], "minimum": -90, "maximum": 90 },
+          "longitude": { "type": ["number", "null"], "minimum": -180, "maximum": 180 },
+          "retainedImageUrls": { "type": ["array", "null"], "items": { "type": "string" }, "maxItems": 10 }
+        }
+      },
+      "PageEnvelope": {
+        "type": "object",
+        "required": ["items", "next_cursor", "as_of", "watermark"],
+        "properties": {
+          "items": { "type": "array", "items": { "type": "object" } },
+          "next_cursor": { "type": ["string", "null"] },
+          "as_of": { "type": "string", "format": "date-time" },
+          "watermark": { "type": "integer", "minimum": 1 }
+        }
+      }
+    }
+  }
+}

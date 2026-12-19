@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Icon, Button, Badge, RoundedSelect } from '../../shared/ui';
-import type { TravelClient, Resource, Page } from '../../shared/api';
+import { Icon, Button, Badge, RoundedSelect, ShortId, localizeModerationStatus } from '../../shared/ui';
+import type { TravelClient, Resource } from '../../shared/api';
 import { useToast } from '../../app/providers/ToastProvider';
+import { useAppPreferences } from '../../app/providers/AppPreferences';
 
 export interface BusinessPortalProps {
   travel: TravelClient;
@@ -12,6 +13,7 @@ const resourceId = (row: Resource) => String(row.id ?? row.business_id ?? '');
 
 export function BusinessPortal({ travel, busy = false }: BusinessPortalProps) {
   const { showToast } = useToast();
+  const { text } = useAppPreferences();
   const [businesses, setBusinesses] = useState<Resource[]>([]);
   const [selected, setSelected] = useState<Resource | null>(null);
   const [members, setMembers] = useState<Resource[]>([]);
@@ -107,7 +109,14 @@ export function BusinessPortal({ travel, busy = false }: BusinessPortalProps) {
   return (
     <div className="business-portal-layout" style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
       {error && <p role="alert">{error}</p>}
-      {submission && <p role="status">Mã hồ sơ: {String(submission.request_id ?? submission.verification_id ?? submission.claim_id ?? submission.id)} ? Trạng thái: {String(submission.status)}</p>}
+      {submission && (
+        <p role="status" style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+          <span>{text('Mã hồ sơ:', 'Submission ID:')}</span>{' '}
+          <ShortId value={submission.request_id ?? submission.verification_id ?? submission.claim_id ?? submission.id} /> ·{' '}
+          <span>{text('Trạng thái:', 'Status:')}</span>{' '}
+          <Badge variant="warning">{localizeModerationStatus(submission.status, text)}</Badge>
+        </p>
+      )}
       {/* Create Business Form */}
       <section className="travel-panel" aria-label="Đăng ký tổ chức hoặc doanh nghiệp">
         <h2 style={{ fontSize: '1.35rem', fontWeight: 700, marginBottom: '14px' }}>
@@ -143,8 +152,8 @@ export function BusinessPortal({ travel, busy = false }: BusinessPortalProps) {
                 </h2>
                 <Badge variant="success">Hoạt động</Badge>
               </div>
-              <p style={{ fontSize: '0.8125rem', color: 'var(--color-text-muted)' }}>
-                Mã định danh: {resourceId(selected)}
+              <p style={{ fontSize: '0.8125rem', color: 'var(--color-text-muted)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                <span>{text('Mã định danh:', 'Business ID:')}</span> <ShortId value={resourceId(selected)} />
               </p>
             </div>
             <button type="button" className="btn-secondary" onClick={() => setSelected(null)}>
@@ -218,8 +227,11 @@ export function BusinessPortal({ travel, busy = false }: BusinessPortalProps) {
               {members.length > 0 ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                   {members.map((m, i) => (
-                    <div key={i} style={{ padding: '12px', background: 'var(--color-surface-subtle)', borderRadius: 'var(--radius-sm)', display: 'flex', justifyContent: 'space-between' }}>
-                      <span>{String(m.user_id ?? m.member_id)}</span>
+                    <div key={i} style={{ padding: '12px', background: 'var(--color-surface-subtle)', borderRadius: 'var(--radius-sm)', display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, justifyContent: 'space-between' }}>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                        <span>{text('Thành viên', 'Member')}</span>
+                        <ShortId value={m.user_id ?? m.member_id} />
+                      </span>
                       <Badge variant="primary">{String(m.role ?? 'MANAGER')}</Badge>
                       <Button type="button" disabled={loading || busy} onClick={() => void act(async () => { const member = await travel.read<Resource>('catalog', `/businesses/${encodeURIComponent(resourceId(selected))}/members/${encodeURIComponent(String(m.member_id ?? m.id))}`); setMembers(previous => previous.map(row => row === m ? member : row)); })}>Tải lại thành viên</Button>
                       <RoundedSelect

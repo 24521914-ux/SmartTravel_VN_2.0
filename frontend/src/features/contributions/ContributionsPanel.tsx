@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { Page, Resource, TravelClient } from '../../shared/api';
-import { Badge, Button, ErrorState, Icon, RoundedSelect } from '../../shared/ui';
+import { Badge, Button, ErrorState, Icon, RoundedSelect, ShortId, localizeModerationStatus } from '../../shared/ui';
 import { useAuth } from '../../app/providers/AuthProvider';
 import { useToast } from '../../app/providers/ToastProvider';
+import { useAppPreferences } from '../../app/providers/AppPreferences';
 import {
   formatFileSize,
   isValidGoogleMapsUrl,
@@ -35,6 +36,7 @@ const PRESET_BUSINESS_SERVICES = [
 export function ContributionsPanel({ travel }: { travel: TravelClient }) {
   const { isBusiness, kycStatus, kycRejectionReason, refreshKycStatus, apiClient } = useAuth();
   const { showToast } = useToast();
+  const { text } = useAppPreferences();
 
   // Shared taxonomy & user submissions
   const [categories, setCategories] = useState<Resource[]>([]);
@@ -352,8 +354,8 @@ export function ContributionsPanel({ travel }: { travel: TravelClient }) {
             <span className="contribute-banner-icon"><Icon name="user" size={20} /></span>
             <div className="contribute-banner-copy">
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 4 }}>
-                <h2 style={{ margin: 0 }}>Tài khoản Cá nhân (USER)</h2>
-                <Badge variant="warning">Kiểm duyệt trước khi hiển thị</Badge>
+                <h2 style={{ margin: 0 }}>{text('Tài khoản Cá nhân', 'Personal Account')}</h2>
+                <Badge variant="warning">{text('Kiểm duyệt trước khi hiển thị', 'Moderated before publishing')}</Badge>
               </div>
               <p>
                 Bài đóng góp của tài khoản cá nhân sẽ được Admin hệ thống kiểm duyệt trước khi hiển thị công khai.
@@ -374,10 +376,12 @@ export function ContributionsPanel({ travel }: { travel: TravelClient }) {
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 4 }}>
                 <h2 style={{ margin: 0 }}>
                   {kycStatus === 'REJECTED'
-                    ? 'Hồ sơ KYC Doanh nghiệp bị từ chối (REJECTED)'
-                    : 'Hồ sơ KYC Doanh nghiệp đang chờ duyệt (PENDING)'}
+                    ? text('Hồ sơ KYC Doanh nghiệp bị từ chối', 'Business KYC Profile Rejected')
+                    : text('Hồ sơ KYC Doanh nghiệp đang chờ duyệt', 'Business KYC Pending Review')}
                 </h2>
-                <Badge variant={kycStatus === 'REJECTED' ? 'danger' : 'warning'}>{kycStatus}</Badge>
+                <Badge variant={kycStatus === 'REJECTED' ? 'danger' : 'warning'}>
+                  {localizeModerationStatus(kycStatus, text)}
+                </Badge>
               </div>
               <p>
                 Hồ sơ doanh nghiệp của bạn đang chờ Admin phê duyệt (hoặc bị từ chối). Sau khi được duyệt KYC, bạn có thể đăng tải cơ sở kinh doanh tự do không cần chờ duyệt bài.
@@ -406,8 +410,8 @@ export function ContributionsPanel({ travel }: { travel: TravelClient }) {
             <span className="contribute-banner-icon"><Icon name="shield" size={20} /></span>
             <div className="contribute-banner-copy">
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 4 }}>
-                <h2 style={{ margin: 0 }}>Đối tác Doanh nghiệp Đã xác thực (KYC APPROVED)</h2>
-                <Badge variant="success">Xuất bản trực tiếp</Badge>
+                <h2 style={{ margin: 0 }}>{text('Đối tác Doanh nghiệp Đã xác thực', 'Verified Business Partner')}</h2>
+                <Badge variant="success">{text('Xuất bản trực tiếp', 'Instant publishing')}</Badge>
               </div>
               <p>
                 Tài khoản Doanh nghiệp đã xác thực – Bài đăng sẽ được xuất bản ngay lập tức.
@@ -779,11 +783,7 @@ export function ContributionsPanel({ travel }: { travel: TravelClient }) {
                         status === 'PUBLISHED' ? 'success' : status === 'REJECTED' ? 'danger' : 'warning'
                       }
                     >
-                      {status === 'PUBLISHED'
-                        ? 'PUBLISHED (Đã xuất bản)'
-                        : status === 'REJECTED'
-                          ? 'REJECTED (Từ chối)'
-                          : 'PENDING_APPROVAL (Chờ duyệt)'}
+                      {localizeModerationStatus(status, text)}
                     </Badge>
                   </div>
                   {place.business_category != null && (
@@ -959,7 +959,12 @@ export function ContributionsPanel({ travel }: { travel: TravelClient }) {
               const fields = row.fields as Resource | undefined;
               return (
                 <article className="travel-panel" key={String(row.contribution_id ?? row.id)} style={{ padding: 16, marginTop: 10 }}>
-                  <h4>{String(fields?.name ?? row.contribution_id ?? row.id)}</h4>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <h4 style={{ margin: 0 }}>
+                      {String(fields?.name ?? text('Đề xuất chỉnh sửa thông tin địa điểm', 'Place edit suggestion'))}
+                    </h4>
+                    <ShortId value={row.contribution_id ?? row.id} />
+                  </div>
                   <p>Trạng thái: {String(row.status)}</p>
                   {String(row.status) === 'PENDING' && (
                     <button

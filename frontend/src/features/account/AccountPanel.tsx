@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Button, Badge, Icon, RoundedSelect } from '../../shared/ui';
+import { Button, Badge, Icon, RoundedSelect, ShortId, localizeModerationStatus } from '../../shared/ui';
 import { ApiError, TravelClient, type Resource, type Page } from '../../shared/api';
 import { useAuth } from '../../app/providers/AuthProvider';
 import { useToast } from '../../app/providers/ToastProvider';
@@ -986,19 +986,19 @@ export function AccountPanel() {
                           {(user?.roles ?? []).map((role) => (
                             <Badge key={role}>
                               {role === 'USER'
-                                ? 'Du khách'
+                                ? text('Du khách', 'Traveler')
                                 : role === 'ADMIN'
-                                  ? 'Quản trị viên'
+                                  ? text('Quản trị viên', 'Administrator')
                                   : role === 'BUSINESS'
-                                    ? 'Doanh nghiệp'
+                                    ? text('Doanh nghiệp', 'Business')
                                     : role}
                             </Badge>
                           ))}
                         </div>
-                        <details className="account-identifier">
-                          <summary>{text('Mã tài khoản', 'Account ID')}</summary>
-                          <code>{String(profile?.user_id ?? user?.user_id ?? '')}</code>
-                        </details>
+                        <div className="account-identifier" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <span style={{ color: 'var(--color-text-muted)' }}>{text('Mã tài khoản:', 'Account ID:')}</span>
+                          <ShortId value={profile?.user_id ?? user?.user_id ?? ''} />
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -1038,7 +1038,7 @@ export function AccountPanel() {
                         defaultValue={String(profile?.display_name ?? user?.display_name ?? '')}
                       />
                       <Button type="submit" className="as-btn-white" disabled={busy || !profile}>
-                        Lưu hồ sơ
+                        {text('Lưu hồ sơ', 'Save profile')}
                       </Button>
                     </div>
                   </form>
@@ -1075,11 +1075,11 @@ export function AccountPanel() {
                           {(user?.roles ?? ['USER'])
                             .map((r) =>
                               r === 'USER'
-                                ? 'Du khách'
+                                ? text('Du khách', 'Traveler')
                                 : r === 'ADMIN'
-                                  ? 'Quản trị viên'
+                                  ? text('Quản trị viên', 'Administrator')
                                   : r === 'BUSINESS'
-                                    ? 'Doanh nghiệp'
+                                    ? text('Doanh nghiệp', 'Business')
                                     : r,
                             )
                             .join(', ')}
@@ -1087,7 +1087,7 @@ export function AccountPanel() {
                       </div>
                       <div className="as-readonly-field">
                         <span>{text('Loại tài khoản', 'Account type')}</span>
-                        <div>{currentAccountType === 'BUSINESS' ? text('Doanh nghiệp (BUSINESS)', 'Business (BUSINESS)') : text('Cá nhân (USER)', 'Personal (USER)')}</div>
+                        <div>{currentAccountType === 'BUSINESS' ? text('Doanh nghiệp', 'Business') : text('Cá nhân', 'Personal')}</div>
                       </div>
                       {isBusiness && (
                         <div className="as-readonly-field">
@@ -1095,10 +1095,10 @@ export function AccountPanel() {
                           <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                             <Badge variant={kycStatus === 'APPROVED' ? 'success' : kycStatus === 'REJECTED' ? 'danger' : 'warning'}>
                               {kycStatus === 'APPROVED'
-                                ? text('Đã xác thực (APPROVED)', 'Verified (APPROVED)')
+                                ? text('Đã xác thực', 'Verified')
                                 : kycStatus === 'REJECTED'
-                                  ? text('Bị từ chối (REJECTED)', 'Rejected (REJECTED)')
-                                  : text('Chờ Admin duyệt (PENDING)', 'Pending review (PENDING)')}
+                                  ? text('Bị từ chối', 'Rejected')
+                                  : text('Chờ Admin duyệt', 'Pending review')}
                             </Badge>
                             {businessProfile?.tax_code != null && (
                               <small style={{ color: 'var(--color-text-secondary)' }}>
@@ -1210,11 +1210,17 @@ export function AccountPanel() {
                       ) : (
                         sessions.map((session) => {
                           const sid = String(session.session_id ?? session.id);
+                          const createdFmt = session.created_at
+                            ? new Date(String(session.created_at)).toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-US')
+                            : '';
                           return (
                             <div className="as-row as-session-row" key={sid}>
                               <div className="as-row-label">
-                                <strong className="as-session-id">{sid}</strong>
-                                <span>{String(session.created_at ?? '')}</span>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                                  <strong className="as-session-id">{text('Phiên thiết bị', 'Device session')}</strong>
+                                  <ShortId value={sid} />
+                                </div>
+                                {createdFmt && <span>{createdFmt}</span>}
                               </div>
                               <div className="as-row-control as-session-action">
                                 <Button
@@ -1233,7 +1239,7 @@ export function AccountPanel() {
                                     })
                                   }
                                 >
-                                  Thu hồi phiên
+                                  {text('Thu hồi phiên', 'Revoke session')}
                                 </Button>
                               </div>
                             </div>
@@ -1442,8 +1448,10 @@ export function AccountPanel() {
                         </Button>
                       </form>
                       {deletion && (
-                        <p role="status" className="as-deletion-status">
-                          Yêu cầu {String(deletion.request_id)} · {String(deletion.status)}
+                        <p role="status" className="as-deletion-status" style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          <span>{text('Yêu cầu', 'Request')}</span>
+                          <ShortId value={deletion.request_id} /> ·{' '}
+                          <span>{localizeModerationStatus(deletion.status, text)}</span>
                         </p>
                       )}
                     </details>

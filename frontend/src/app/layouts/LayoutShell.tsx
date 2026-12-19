@@ -107,7 +107,7 @@ export function AppHeader({
             </button>
             <button type="button" className="preference-toggle preference-locale" onClick={toggleLocale}
               aria-label={locale === 'vi' ? 'Switch language to English' : 'Chuyển ngôn ngữ sang Tiếng Việt'}
-              title={locale === 'vi' ? 'English' : 'Tiếng Việt'}>{locale === 'vi' ? 'EN' : 'VI'}</button>
+              title={locale === 'vi' ? 'Tiếng Việt · Bấm để chuyển sang English' : 'English · Click to switch to Tiếng Việt'}>{locale === 'vi' ? 'VI' : 'EN'}</button>
           </div>
           {isAuthenticated ? (
             <div className="header-session">

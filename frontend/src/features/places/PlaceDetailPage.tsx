@@ -139,7 +139,24 @@ export function PlaceDetailPage({ place, travel, onBack, onAddToTrip, busy = fal
     if (!reviewContent.trim()) return;
     setSubmittingReview(true);
     try {
-      const created = await travel.review(placeId, reviewRating, reviewContent.trim(), reviewMedia.map(media => String(media.object_key)));
+      const nonFileKeys = reviewMedia
+        .filter(media => !(media._rawFile instanceof File))
+        .map(media => String(media.object_key));
+      const created = await travel.review(placeId, reviewRating, reviewContent.trim(), nonFileKeys);
+      const createdId = String(created.review_id ?? created.id ?? '');
+      if (createdId) {
+        for (const item of reviewMedia) {
+          if (item._rawFile instanceof File) {
+            const form = new FormData();
+            form.set('file', item._rawFile);
+            await apiClient.request<Resource>(
+              'community',
+              `/api/v1/reviews/${encodeURIComponent(createdId)}/media`,
+              { method: 'POST', multipart: form },
+            );
+          }
+        }
+      }
       setOwnReview(created);
       showToast('Đã gửi đánh giá, đang chờ kiểm duyệt.', 'success');
       setReviewContent('');
@@ -157,7 +174,7 @@ export function PlaceDetailPage({ place, travel, onBack, onAddToTrip, busy = fal
     try {
       const form = new FormData(); form.set('file', file);
       const media = await apiClient.request<Resource>('catalog', '/api/v1/media', { method: 'POST', multipart: form, idempotencyKey: crypto.randomUUID() });
-      setReviewMedia(previous => [...previous, media]);
+      setReviewMedia(previous => [...previous, { ...media, _rawFile: file }]);
       showToast('Ảnh đã được tải lên và đang chờ quét, kiểm duyệt.', 'info');
     } catch (error) { showToast(error instanceof Error ? error.message : 'Không tải được ảnh.', 'error'); }
     finally { setUploadingMedia(false); }
@@ -487,7 +504,7 @@ export function PlaceDetailPage({ place, travel, onBack, onAddToTrip, busy = fal
                 key={String(rev.id ?? idx)}
                 style={{
                   padding: '16px',
-                  background: '#ffffff',
+                  background: 'var(--color-surface-elevated)',
                   border: '1px solid var(--color-border-subtle)',
                   borderRadius: 'var(--radius-md)',
                   display: 'flex',

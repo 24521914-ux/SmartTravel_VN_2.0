@@ -277,6 +277,142 @@ public class PlaceContributeRepository {
         return findContributionById(placeId);
     }
 
+    @Transactional
+    public Map<String, Object> quickEditAndApprove(
+            UUID placeId,
+            UUID adminId,
+            Long expectedVersion,
+            String name,
+            String description,
+            String category,
+            List<String> services,
+            UUID requestedGeoUnitId,
+            Double latitude,
+            Double longitude,
+            List<String> retainedImageUrls) {
+        UserMutationFence.acquire(db, adminId);
+        var locked = db.queryForList("""
+            SELECT place_id, name_vi, address, description, status, version,
+                   geographic_unit_id, business_category,
+                   services::text AS services_json, image_urls::text AS image_urls_json,
+                   created_by,
+                   ST_Y(location::geometry) AS lat, ST_X(location::geometry) AS lon
+            FROM catalog.places
+            WHERE place_id = ?
+            FOR UPDATE
+            """, placeId);
+        if (locked.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Place unavailable");
+        }
+        var current = locked.getFirst();
+        long currentVersion = ((Number) current.get("version")).longValue();
+        if (expectedVersion != null && expectedVersion != currentVersion) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Version conflict");
+        }
+
+        UUID effectiveGeoId = requestedGeoUnitId != null
+                ? requestedGeoUnitId
+                : (UUID) current.get("geographic_unit_id");
+        if (effectiveGeoId == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Đơn vị hành chính (geographicUnitId) không được để trống trước khi xuất bản.");
+        }
+        Integer activeGeoCount = db.queryForObject("""
+            SELECT count(*) FROM catalog.geographic_units
+            WHERE geographic_unit_id = ? AND status = 'ACTIVE'
+              AND valid_from <= current_date AND (valid_to IS NULL OR valid_to >= current_date)
+            """, Integer.class, effectiveGeoId);
+        if (activeGeoCount == null || activeGeoCount != 1) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "Đơn vị hành chính (geographicUnitId) không hợp lệ hoặc ngừng hoạt động.");
+        }
+
+        String finalName = (name != null && !name.isBlank()) ? name.trim() : Objects.toString(current.get("name_vi"), "");
+        if (finalName.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Tên địa điểm không được để trống.");
+        }
+        String finalAddress = Objects.toString(current.get("address"), finalName);
+        String finalDescription = description != null ? description.trim() : (String) current.get("description");
+        String finalCategory = (category != null && !category.isBlank())
+                ? category.trim()
+                : (String) current.get("business_category");
+
+        List<String> finalServices = services != null
+                ? services
+                : decodeStringList(Objects.toString(current.get("services_json"), "[]"));
+        List<String> finalImages = retainedImageUrls != null
+                ? retainedImageUrls
+                : decodeStringList(Objects.toString(current.get("image_urls_json"), "[]"));
+
+        double finalLat = latitude != null ? latitude : ((Number) current.get("lat")).doubleValue();
+        double finalLon = longitude != null ? longitude : ((Number) current.get("lon")).doubleValue();
+
+        long nextVersion = currentVersion + 1;
+        db.update("""
+            UPDATE catalog.places
+            SET name_vi = ?,
+                description = ?,
+                business_category = ?,
+                services = ?::jsonb,
+                geographic_unit_id = ?,
+                location = ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography,
+                image_urls = ?::jsonb,
+                status = 'PUBLISHED',
+                rejection_reason = NULL,
+                moderated_by = ?,
+                moderated_at = now(),
+                archived_at = NULL,
+                search_document = catalog.place_search_document(?, ?),
+                version = ?,
+                updated_at = now()
+            WHERE place_id = ?
+            """,
+                finalName,
+                finalDescription,
+                finalCategory,
+                encodeJson(finalServices),
+                effectiveGeoId,
+                finalLon,
+                finalLat,
+                encodeJson(finalImages),
+                adminId,
+                finalName,
+                finalAddress,
+                nextVersion,
+                placeId);
+
+        if (category != null && !category.isBlank()) {
+            List<UUID> resolvedCatIds = resolveCategoryIds(null, category.trim());
+            if (!resolvedCatIds.isEmpty()) {
+                db.update("DELETE FROM catalog.place_categories WHERE place_id = ?", placeId);
+                for (UUID cid : resolvedCatIds) {
+                    db.update("INSERT INTO catalog.place_categories(place_id, category_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
+                            placeId, cid);
+                }
+            }
+        }
+
+        UUID creator = current.get("created_by") instanceof UUID uid ? uid : adminId;
+        db.update("DELETE FROM catalog.place_media WHERE place_id = ?", placeId);
+        syncApprovedPlaceMedia(placeId, creator, finalImages);
+
+        var fullCanonical = catalogRepository.place(placeId, false);
+        db.update("""
+            INSERT INTO catalog.place_versions(place_version_id, place_id, version_no, snapshot, reason, created_by)
+            VALUES (?, ?, ?, ?::jsonb, 'ADMIN_QUICK_EDIT_APPROVE', ?)
+            """, UUID.randomUUID(), placeId, nextVersion, encodeJson(fullCanonical), adminId);
+        db.update("""
+            INSERT INTO catalog.audit_logs(audit_id, actor_id, actor_type, entity_type, entity_id, action, new_value)
+            VALUES (?, ?, 'USER', 'place', ?, 'QUICK_EDIT_APPROVE', ?::jsonb)
+            """, UUID.randomUUID(), adminId, placeId.toString(), encodeJson(fullCanonical));
+
+        catalogRepository.emit("catalog.place.upserted.v1", placeId, nextVersion, fullCanonical);
+        catalogRepository.emit("catalog.place.visibility-changed.v1", placeId, nextVersion,
+                Map.of("place_id", placeId, "status", "PUBLISHED", "version", nextVersion));
+
+        return findContributionById(placeId);
+    }
+
     public List<Map<String, Object>> listByAuthor(UUID authorId, int limit) {
         var rows = db.queryForList("""
             SELECT p.place_id, p.name_vi, p.address, p.description, p.status, p.version,
@@ -293,7 +429,11 @@ public class PlaceContributeRepository {
         return rows.stream().map(this::formatContributionRow).toList();
     }
 
-    public List<Map<String, Object>> listForAdminModeration(String statusFilter, String authorTypeFilter, int limit) {
+    public List<Map<String, Object>> listForAdminModeration(
+            String statusFilter,
+            String authorTypeFilter,
+            Boolean hasBranchLicense,
+            int limit) {
         var sql = new StringBuilder("""
             SELECT p.place_id, p.name_vi, p.address, p.description, p.status, p.version,
                    p.author_type, p.google_maps_url, p.branch_license_url, p.business_category,
@@ -314,6 +454,13 @@ public class PlaceContributeRepository {
         if (authorTypeFilter != null && !authorTypeFilter.isBlank() && !"ALL".equalsIgnoreCase(authorTypeFilter)) {
             sql.append(" AND p.author_type = ?");
             args.add(authorTypeFilter.trim().toUpperCase(Locale.ROOT));
+        }
+        if (hasBranchLicense != null) {
+            if (hasBranchLicense) {
+                sql.append(" AND p.branch_license_url IS NOT NULL AND btrim(p.branch_license_url) <> ''");
+            } else {
+                sql.append(" AND (p.branch_license_url IS NULL OR btrim(p.branch_license_url) = '')");
+            }
         }
         sql.append(" ORDER BY p.created_at DESC, p.place_id DESC LIMIT ?");
         args.add(limit);

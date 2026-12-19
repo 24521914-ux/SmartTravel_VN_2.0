@@ -64,7 +64,7 @@
   min-height: 100dvh;
   background: var(--as-bg);
   color: var(--as-ink);
-  padding: 86px clamp(20px, 5vw, 64px) 56px;
+  padding: 108px clamp(20px, 5vw, 64px) 56px;
   font-family: var(--font-body);
 }
 

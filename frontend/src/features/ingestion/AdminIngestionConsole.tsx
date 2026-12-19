@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Icon, Button, Badge, RoundedSelect } from '../../shared/ui';
+import { Icon, Button, Badge, RoundedSelect, ShortId } from '../../shared/ui';
 import type { TravelClient, Resource, Page } from '../../shared/api';
 import { useToast } from '../../app/providers/ToastProvider';
+import { useAppPreferences } from '../../app/providers/AppPreferences';
 
 export interface AdminIngestionConsoleProps {
   travel: TravelClient;
@@ -12,6 +13,7 @@ const resourceId = (row: Resource) => String(row.id ?? row.source_id ?? '');
 
 export function AdminIngestionConsole({ travel, busy = false }: AdminIngestionConsoleProps) {
   const { showToast } = useToast();
+  const { text } = useAppPreferences();
   const [sources, setSources] = useState<Resource[]>([]);
   const [selected, setSelected] = useState<Resource | null>(null);
   const [loading, setLoading] = useState(false);
@@ -98,9 +100,12 @@ export function AdminIngestionConsole({ travel, busy = false }: AdminIngestionCo
       <section className="travel-panel">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
           <div>
-            <h2 style={{ fontSize: '1.4rem', fontWeight: 800 }}>Nguồn nhập dữ liệu du lịch</h2>
+            <h2 style={{ fontSize: '1.4rem', fontWeight: 800 }}>{text('Nguồn nhập dữ liệu du lịch', 'Tourism Data Ingestion Sources')}</h2>
             <p style={{ color: 'var(--color-text-secondary)', fontSize: '0.875rem', margin: '4px 0 0 0' }}>
-              Quản lý các nguồn dữ liệu mở, đối tác địa phương và kích hoạt tiến trình ingestion.
+              {text(
+                'Quản lý các nguồn dữ liệu mở, đối tác địa phương và kích hoạt tiến trình ingestion.',
+                'Manage open data sources, local partner feeds, and trigger ingestion jobs.',
+              )}
             </p>
           </div>
           <button
@@ -109,7 +114,7 @@ export function AdminIngestionConsole({ travel, busy = false }: AdminIngestionCo
             onClick={() => void loadDataSources()}
             disabled={loading || busy}
           >
-            <Icon name="refresh" size={15} /> Làm mới nguồn dữ liệu
+            <Icon name="refresh" size={15} /> {text('Làm mới nguồn dữ liệu', 'Refresh data sources')}
           </button>
         </div>
 
@@ -195,9 +200,9 @@ export function AdminIngestionConsole({ travel, busy = false }: AdminIngestionCo
             </div>
 
             {job && (
-              <div style={{ marginTop: '16px', background: '#ffffff', padding: '14px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--color-border)' }}>
-                <p style={{ margin: 0, fontSize: '0.875rem' }}>
-                  Mã tiến trình: <strong>{String(job.job_id ?? job.id)}</strong> · Trạng thái: <Badge>{String(job.status)}</Badge>
+              <div style={{ marginTop: '16px', background: 'var(--color-surface)', padding: '14px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--color-border)' }}>
+                <p style={{ margin: 0, fontSize: '0.875rem', display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+                  <span>{text('Mã tiến trình:', 'Job ID:')}</span> <ShortId value={job.job_id ?? job.id} /> · <span>{text('Trạng thái:', 'Status:')}</span> <Badge>{String(job.status)}</Badge>
                 </p>
                 <button type="button" disabled={loading} onClick={() => void refreshJob()}>Cập nhật trạng thái job</button>
                 <Button type="button" disabled={loading || busy} onClick={() => void act(async () => { setJob(await travel.mutate('ingestion', `/admin/import-jobs/${encodeURIComponent(String(job.job_id ?? job.id))}/retry`, undefined, 'POST', Number(job.version))); })}>Thử lại job lỗi</Button>

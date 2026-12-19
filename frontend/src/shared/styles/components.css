@@ -147,8 +147,63 @@ button > svg { flex-shrink: 0; }
 .header-logout { white-space: nowrap; flex-shrink: 0; padding: 3px 6px; font-size: 12px; font-weight: 400; border-radius: 999px; }
 .nav-auth-btn { min-height: 30px; height: 30px; padding: 0 10px; font-weight: 400; }
 .mobile-menu-btn { min-height: 32px; width: 32px; height: 32px; }
-.main-content:not(.main-content-landing) { padding-top: 84px; padding-bottom: 48px; }
-html { scroll-padding-top: 84px; }
+.main-content:not(.main-content-landing) { padding-top: 112px; padding-bottom: 56px; }
+html { scroll-padding-top: 112px; }
+.liquid-glass-header:not(.is-immersive),
+.liquid-glass-header.is-scrolled {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--color-background) 94%, transparent) 0%,
+    color-mix(in srgb, var(--color-background) 78%, transparent) 68%,
+    transparent 100%
+  );
+  padding-bottom: 18px;
+}
+
+/* Compact Short ID Chip (#4cf4683c + 1-click Copy) */
+.short-id-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--color-primary) 10%, var(--color-surface-subtle));
+  border: 1px solid var(--color-border);
+  font-size: 0.76rem;
+  line-height: 1.3;
+  vertical-align: middle;
+}
+.short-id-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.76rem !important;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+  white-space: nowrap !important;
+}
+.main-content .short-id-copy-btn,
+.short-id-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  min-height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  transition: color 140ms ease, background-color 140ms ease;
+}
+.main-content .short-id-copy-btn:hover:not(:disabled),
+.short-id-copy-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--color-primary) 18%, transparent);
+  color: var(--color-primary);
+}
+.short-id-copy-btn.is-copied {
+  color: var(--color-success);
+}
 @media (min-width: 1025px) and (max-width: 1260px) {
   .header-account-name { display: none; }
   .nav-actions { padding: 4px 10px 4px 5px; gap: 4px; }
@@ -182,7 +237,7 @@ html { scroll-padding-top: 84px; }
 }
 @media (max-width: 600px) {
   .account-summary { flex-direction: column; gap: 12px; }
-  .main-content:not(.main-content-landing) { padding-inline: 16px; padding-top: 76px; }
+  .main-content:not(.main-content-landing) { padding-inline: 16px; padding-top: 96px; }
   .travel-panel { padding: 20px; }
   .main-content .travel-grid { grid-template-columns: minmax(0, 1fr); }
   .liquid-glass-container,

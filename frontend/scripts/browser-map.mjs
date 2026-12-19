@@ -84,7 +84,7 @@ try {
   const name = `P03 map address ${Date.now()}`;
   const created = await api('POST', '/admin/places', { name, address: 'Địa chỉ cần xác định', latitude: 16.06, longitude: 108.22, geographic_unit_id: geo.id ?? geo.geographic_unit_id, category_ids: [], tag_ids: [], amenity_ids: [], media_keys: [] });
   createdId = created.place_id ?? created.id;
-  await page.goto(`${base}/quan-tri`);
+  await page.goto(`${base}/quan-tri?tab=catalog`);
   const catalog = page.getByRole('region', { name: 'Quản lý danh mục du lịch', exact: true });
   await catalog.getByLabel('Nhóm dữ liệu').click();
   await catalog.getByRole('listbox').locator('[role="option"][data-value="places"]').click();

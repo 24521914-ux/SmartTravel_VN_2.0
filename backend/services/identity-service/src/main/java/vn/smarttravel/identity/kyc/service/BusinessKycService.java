@@ -191,10 +191,20 @@ public class BusinessKycService {
             var updated = repository.updateKycStatus(businessProfileId, businessUserId, decision, persistedReason, adminId);
             mutations.audit(adminId, businessUserId, "ADMIN_BUSINESS_KYC_" + decision);
             var notifPayload = new LinkedHashMap<String, Object>();
+            if ("APPROVED".equals(decision)) {
+                notifPayload.put("title", "Hồ sơ KYC doanh nghiệp đã được phê duyệt: " + companyName);
+                notifPayload.put("body", "Chúc mừng! Tài khoản doanh nghiệp \"" + companyName + "\" đã được xác thực KYB/KYC (APPROVED). Bạn có thể đăng cơ sở kinh doanh xuất bản trực tiếp tại mục Đóng góp.");
+            } else {
+                notifPayload.put("title", "Hồ sơ KYC doanh nghiệp bị từ chối: " + companyName);
+                notifPayload.put("body", "Hồ sơ pháp nhân của \"" + companyName + "\" chưa đạt yêu cầu xét duyệt KYC.");
+            }
+            notifPayload.put("category", "KYC");
+            notifPayload.put("status_badge", decision);
             notifPayload.put("company_name", companyName);
             notifPayload.put("kyc_status", decision);
             if (persistedReason != null) {
                 notifPayload.put("rejection_reason", persistedReason);
+                notifPayload.put("reason", persistedReason);
             }
             repository.createKycDecisionNotification(
                     businessUserId, decision, companyName, persistedReason, mutations.encode(notifPayload));

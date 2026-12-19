@@ -64,11 +64,59 @@ public class NotificationRepository {
     }
     public List<Map<String,Object>> list(UUID user, UUID after, Instant cutoff, int limit) {
         return db.queryForList("""
-            SELECT notification_id,user_id,payload->>'title' AS title,(read_at IS NOT NULL) AS read,version
+            SELECT notification_id,user_id,coalesce(payload->>'title', notification_type) AS title,(read_at IS NOT NULL) AS read,version
             FROM identity.notifications WHERE user_id=? AND notification_id>? AND created_at<=?
             ORDER BY notification_id LIMIT ?
             """,user,after,Timestamp.from(cutoff),limit+1);
     }
+
+    public List<Map<String,Object>> listRich(UUID user, int limit) {
+        return db.queryForList("""
+            SELECT notification_id,
+                   user_id,
+                   notification_type,
+                   coalesce(payload->>'category', CASE
+                     WHEN notification_type LIKE '%KYC%' THEN 'KYC'
+                     WHEN notification_type LIKE '%PLACE%' OR notification_type LIKE '%CONTRIBUTE%' THEN 'CONTRIBUTE'
+                     WHEN notification_type LIKE '%REVIEW%' THEN 'REVIEW'
+                     WHEN notification_type LIKE '%TRIP%' THEN 'TRIP'
+                     ELSE 'SYSTEM'
+                   END) AS category,
+                   payload->>'status_badge' AS status_badge,
+                   coalesce(payload->>'title', notification_type) AS title,
+                   payload->>'body' AS body,
+                   coalesce(payload->>'reason', payload->>'rejection_reason') AS reason,
+                   payload->>'object_id' AS object_id,
+                   created_at,
+                   (read_at IS NOT NULL) AS read,
+                   version
+            FROM identity.notifications
+            WHERE user_id = ?
+            ORDER BY created_at DESC, notification_id DESC
+            LIMIT ?
+            """, user, Math.max(1, Math.min(100, limit)));
+    }
+
+    public Map<String,Object> createDirect(UUID user, String type, String payloadJson) {
+        Integer exists = db.queryForObject(
+                "SELECT count(*) FROM identity.users WHERE user_id = ? AND status <> 'DELETED'",
+                Integer.class, user);
+        if (exists == null || exists == 0) {
+            return null;
+        }
+        UUID id = UUID.randomUUID();
+        UUID event = UUID.randomUUID();
+        db.update("""
+            INSERT INTO identity.notifications(notification_id,user_id,source_event_id,notification_type,payload)
+            VALUES (?,?,?,?,?::jsonb)
+            """, id, user, event, type, payloadJson);
+        db.update("""
+            INSERT INTO identity.notification_deliveries(delivery_id,notification_id,channel,status,attempts,sent_at)
+            VALUES (?,?,'IN_APP','SENT',1,now())
+            """, UUID.randomUUID(), id);
+        return Map.of("notification_id", id, "user_id", user, "notification_type", type);
+    }
+
     public Map<String,Object> lock(UUID user, UUID id) {
         var rows=db.queryForList("SELECT notification_id FROM identity.notifications WHERE user_id=? AND notification_id=? FOR UPDATE",user,id);
         return rows.isEmpty()?null:rows.getFirst();
@@ -76,7 +124,7 @@ public class NotificationRepository {
     public Map<String,Object> read(UUID user, UUID id) {
         db.update("UPDATE identity.notifications SET read_at=now(),version=version+1 WHERE user_id=? AND notification_id=? AND read_at IS NULL",user,id);
         return db.queryForMap("""
-            SELECT notification_id,user_id,payload->>'title' AS title,(read_at IS NOT NULL) AS read,version
+            SELECT notification_id,user_id,coalesce(payload->>'title', notification_type) AS title,(read_at IS NOT NULL) AS read,version
             FROM identity.notifications WHERE user_id=? AND notification_id=?
             """,user,id);
     }

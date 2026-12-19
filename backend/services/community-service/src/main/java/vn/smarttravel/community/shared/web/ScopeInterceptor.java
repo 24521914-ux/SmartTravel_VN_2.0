@@ -12,7 +12,7 @@ public class ScopeInterceptor implements HandlerInterceptor {
     public ScopeInterceptor(vn.smarttravel.community.infrastructure.events.service.EventService events){this.events=events;}
     @Override public boolean preHandle(jakarta.servlet.http.HttpServletRequest request,jakarta.servlet.http.HttpServletResponse response,Object handler){
         String path=request.getRequestURI();if(path.startsWith("/actuator")||path.equals("/error"))return true;
-        if(request.getMethod().equals("GET")&&(path.startsWith("/api/v1/places/")||path.startsWith("/api/v1/collections/")))return true;
+        if(request.getMethod().equals("GET")&&(path.startsWith("/api/v1/places/")||path.startsWith("/api/v1/review-media/")||path.startsWith("/api/v1/collections/")))return true;
         var auth=SecurityContextHolder.getContext().getAuthentication();if(!(auth instanceof JwtAuthenticationToken token))throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
         var jwt=token.getToken();if(!path.startsWith("/internal/")&&!events.allowed(jwt.getSubject()))throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Account inactive");String status=jwt.getClaimAsString("status");if(status!=null&&!status.equals("ACTIVE"))throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Account inactive");
         String required=path.startsWith("/api/v1/admin")?"community:admin":path.startsWith("/internal/v1/ratings")?"community:ratings:read":request.getMethod().equals("GET")?"community:read":"community:write";

@@ -96,7 +96,7 @@ try {
   const persisted = await page.evaluate(async placeId => (await import('/src/api/session.ts')).travelClient.place(placeId), claimPlace.place_id);
   assert.equal(persisted.price, 12345); assert.equal(persisted.name, claimPlace.name); assert.ok(persisted.version > claimPlace.version);
   checks.push('admin change approval persisted actual Catalog fields');
-  await page.goto(`${origin}/quan-tri`);
+  await page.goto(`${origin}/quan-tri?tab=ingestion`);
   const ingestion = page.locator('.admin-ingestion-console'); await ingestion.waitFor();
   await ingestion.locator('summary').filter({ hasText: 'Tạo nguồn dữ liệu' }).click();
   await ingestion.getByLabel('Tên nguồn', { exact: true }).fill(`Integration source ${suffix}`);

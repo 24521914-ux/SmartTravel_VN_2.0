@@ -42,7 +42,7 @@ async function findRecord(section, name) {
 }
 try {
   await login('admin');
-  await page.goto(`${origin}/quan-tri`);
+  await page.goto(`${origin}/quan-tri?tab=all`);
   const users = page.getByRole('region', { name: 'Quản lý người dùng', exact: true });
   await users.waitFor(); await complete(users);
   const userRow = users.locator('article').filter({ has: page.getByRole('heading', { name: 'Synthetic u2', exact: true }) });

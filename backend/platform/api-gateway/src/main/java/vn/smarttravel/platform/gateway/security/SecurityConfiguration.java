@@ -55,7 +55,7 @@ public class SecurityConfiguration {
                                 "/api/catalog/api/v1/geographic-units","/api/catalog/api/v1/destinations",
                                 "/api/catalog/api/v1/categories","/api/catalog/api/v1/tags","/api/catalog/api/v1/amenities",
                                 "/api/catalog/api/v1/offerings","/api/catalog/api/v1/places/*/offerings",
-                                "/api/community/api/v1/places/*/reviews","/api/community/api/v1/collections/*").permitAll()
+                                "/api/community/api/v1/places/*/reviews","/api/community/api/v1/review-media/*","/api/community/api/v1/collections/*").permitAll()
                         .pathMatchers("/api/**").access((authentication, context) -> authentication
                                 .map(principal -> {
                                     String[] segments=context.getExchange().getRequest().getPath().value().split("/");

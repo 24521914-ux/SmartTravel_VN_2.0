@@ -20,6 +20,46 @@ public class AdminUserRepository {
     public List<Map<String,Object>> page(UUID after, Instant cutoff, int limit) {
         return db.queryForList("SELECT user_id,display_name,status,version FROM identity.users WHERE user_id>? AND created_at<=? ORDER BY user_id LIMIT ?",after,Timestamp.from(cutoff),limit+1);
     }
+
+    public List<Map<String,Object>> search(String query, String roleFilter, String statusFilter, int limit) {
+        var sql = new StringBuilder("""
+            SELECT u.user_id,
+                   u.email,
+                   u.display_name,
+                   u.account_type,
+                   COALESCE(bp.kyc_status, u.kyc_status) AS kyc_status,
+                   u.status,
+                   u.created_at,
+                   u.version
+            FROM identity.users u
+            LEFT JOIN identity.business_profiles bp ON bp.user_id = u.user_id
+            WHERE 1 = 1
+            """);
+        var args = new ArrayList<Object>();
+        if (query != null && !query.isBlank()) {
+            String like = "%" + query.trim().toLowerCase(Locale.ROOT) + "%";
+            sql.append(" AND (lower(u.email) LIKE ? OR lower(u.display_name) LIKE ? OR lower(coalesce(bp.company_name, '')) LIKE ?)");
+            args.add(like);
+            args.add(like);
+            args.add(like);
+        }
+        if (statusFilter != null && !statusFilter.isBlank() && !"ALL".equalsIgnoreCase(statusFilter)) {
+            String norm = statusFilter.trim().toUpperCase(Locale.ROOT);
+            if ("DISABLED".equals(norm)) {
+                sql.append(" AND u.status NOT IN ('ACTIVE','DELETED')");
+            } else {
+                sql.append(" AND u.status = ?");
+                args.add(norm);
+            }
+        }
+        if (roleFilter != null && !roleFilter.isBlank() && !"ALL".equalsIgnoreCase(roleFilter)) {
+            sql.append(" AND EXISTS (SELECT 1 FROM identity.user_roles ur WHERE ur.user_id = u.user_id AND ur.role_code = ?)");
+            args.add(roleFilter.trim().toUpperCase(Locale.ROOT));
+        }
+        sql.append(" ORDER BY u.created_at DESC, u.user_id DESC LIMIT ?");
+        args.add(Math.max(1, Math.min(100, limit)));
+        return db.queryForList(sql.toString(), args.toArray());
+    }
     public void status(UUID user, String status) {
         db.update("UPDATE identity.users SET status=?,version=version+1,updated_at=now() WHERE user_id=?",status,user);
     }

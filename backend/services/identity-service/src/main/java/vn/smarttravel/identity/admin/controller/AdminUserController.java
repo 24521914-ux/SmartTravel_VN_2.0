@@ -17,6 +17,16 @@ public class AdminUserController {
     Object users(@AuthenticationPrincipal Jwt jwt,@RequestParam(required=false) String cursor,@RequestParam(defaultValue="20") int limit) {
         return service.page(jwt,cursor,limit);
     }
+
+    @GetMapping("/api/v1/admin/users/search")
+    Object searchUsers(
+            @AuthenticationPrincipal Jwt jwt,
+            @RequestParam(required=false) String q,
+            @RequestParam(required=false) String role,
+            @RequestParam(required=false) String status,
+            @RequestParam(defaultValue="50") int limit) {
+        return service.search(jwt, q, role, status, limit);
+    }
     @PatchMapping("/api/v1/admin/users/{user_id}/status")
     ResponseEntity<?> status(@AuthenticationPrincipal Jwt jwt,@PathVariable("user_id") UUID user,@RequestBody JsonNode body,
                             @RequestHeader(value="If-Match",required=false) String etag) {
