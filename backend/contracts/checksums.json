@@ -23,6 +23,8 @@
   "events/text.txt": "57f4903ff0e03372a5d5d5b2a1ca03def82cd6f1faebf90001345d606349f04e",
   "events/trip.changed.v1.schema.json": "0028d53d724940631d68049af733223b82409e7674b5fd767db6420f5edcc45e",
   "events/trip.item.added.v1.schema.json": "91be620d1fd29d24c8704cee03f40c60040cac744cd8eabed9de6f4ec3d37c76",
+  "extensions/business-kyc-contribute-admin.openapi.json": "360a9198f80082e757940a18914c0da591b84446f4803a2774063ec0c861b7e5",
+  "extensions/trip-planner.openapi.json": "b64764c14406e99f00fc7a6834c93ec490e947c78c789b1d63d854c0f57ebfb4",
   "fixtures/catalog.http.json": "a4e38a6cebbaa6529a756a3bb46b3544df82cf634697ac206b20762baab91492",
   "fixtures/community.http.json": "c59b2dbc726135be0513ceabd4e56539738ce1a83dc819393f999640e4490fed",
   "fixtures/events/catalog.business-claim.reviewed.v1.json": "53a4f9fe11e35a667a822e2d2e906dd959eed44b66b7925e335053b790cf206d",
@@ -64,6 +66,5 @@
   "openapi/text.txt": "110c8f71241e1e2dea48f7afca114889a08b5905b36de87ac67fd24c2f842284",
   "openapi/trip.yaml": "b19422ebb46c2b8750246973871e8388f28a5ae4e8e0e10fdc6dbbee44ab2ffb",
   "README.md": "ee5c33cb952bc13404f13ca78870b797659517ce1ae60b22449079b11771f1b1",
-  "registry.json": "2e11921631e395ac67325e5c18c9240698bb4836a4c256d6d73175c491220a2d",
-  "extensions/trip-planner.openapi.json": "b64764c14406e99f00fc7a6834c93ec490e947c78c789b1d63d854c0f57ebfb4"
+  "registry.json": "2e11921631e395ac67325e5c18c9240698bb4836a4c256d6d73175c491220a2d"
 }

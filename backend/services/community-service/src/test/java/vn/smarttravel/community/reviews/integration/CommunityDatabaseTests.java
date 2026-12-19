@@ -38,6 +38,8 @@ class CommunityDatabaseTests {
         @Bean vn.smarttravel.community.reviews.service.UgcMediaService media(vn.smarttravel.community.reviews.repository.ReviewMediaRepository repo)throws Exception{mediaRoot=java.nio.file.Files.createTempDirectory("community-media-test-");return new vn.smarttravel.community.reviews.service.UgcMediaService(repo,mediaRoot.toString(),"http://127.0.0.1:"+stub.getAddress().getPort());}
         @Bean CommunityRepository repository(MongoTemplate mongo,CatalogClient catalog){return new CommunityRepository(mongo,catalog);}
         @Bean CommunityService reviews(CommunityRepository repo){return new CommunityService(repo);}
+        @Bean vn.smarttravel.community.reviews.repository.ModerationRepository moderationRepository(MongoTemplate mongo, CommunityRepository repo){return new vn.smarttravel.community.reviews.repository.ModerationRepository(mongo, repo);}
+        @Bean vn.smarttravel.community.reviews.service.ModerationService moderationService(vn.smarttravel.community.reviews.repository.ModerationRepository repo){return new vn.smarttravel.community.reviews.service.ModerationService(repo);}
         @Bean CollectionRepository collections(MongoTemplate mongo,CatalogClient catalog){return new CollectionRepository(mongo,catalog);}
         @Bean ContributionRepository contributions(MongoTemplate mongo,CommunityRepository events,CatalogClient catalog){return new ContributionRepository(mongo,events,catalog);}
     }
@@ -47,7 +49,7 @@ class CommunityDatabaseTests {
         context=new AnnotationConfigApplicationContext(Config.class);mongo=context.getBean(MongoTemplate.class);reviews=context.getBean(CommunityService.class);collections=context.getBean(CollectionRepository.class);
     }
     @AfterAll static void close()throws Exception{if(context!=null)context.close();if(stub!=null)stub.stop(0);if(mediaRoot!=null)try(var files=java.nio.file.Files.walk(mediaRoot)){for(var file:files.sorted(java.util.Comparator.reverseOrder()).toList()){if(!file.normalize().startsWith(mediaRoot.normalize()))throw new IllegalStateException("Unexpected test path");java.nio.file.Files.delete(file);}}}
-    @BeforeEach void clear(){for(String name:List.of("reviews","rating_summaries","favorites","collections","collection_items","collection_visibility_events","outbox_events","moderation_actions","contributions","inbox_events","audit_logs","review_media","contribution_media","place_visibility_projections","user_mutation_fences"))mongo.remove(new Query(),name);unavailable=false;}
+    @BeforeEach void clear(){for(String name:List.of("reviews","review_reports","rating_summaries","favorites","collections","collection_items","collection_visibility_events","outbox_events","moderation_actions","contributions","inbox_events","audit_logs","review_media","contribution_media","place_visibility_projections","user_mutation_fences"))mongo.remove(new Query(),name);unavailable=false;}
     @Test void approvedEditHideRestoreDeleteReconcilesSummaryAndCrossUserFails(){
         var row=(Document)reviews.createReview(USER,PLACE,5,"Great place");String id=row.getString("_id");assertThat(reviews.reviews(PLACE)).asList().isEmpty();
         reviews.moderate(OTHER,id,1,"APPROVE","validated");assertSummary(1,5);
@@ -123,5 +125,23 @@ class CommunityDatabaseTests {
         String key=media.stage(id,USER,new byte[]{(byte)137,80,78,71,13,10,26,10},"image/png");assertThatThrownBy(()->media.approved(USER,key)).isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
         assertThatThrownBy(()->repo.editWithMedia(USER,id,1,4,"Attach fixture",List.of("quarantine/"+OTHER+"/forged"))).isInstanceOf(org.springframework.web.server.ResponseStatusException.class);assertThat(mongo.findOne(Query.query(Criteria.where("_id").is(id)),Document.class,"reviews").get("version")).isEqualTo(1L);
         repo.editWithMedia(USER,id,1,4,"Attach fixture",List.of(key));assertThatThrownBy(()->reviews.moderate(OTHER,id,2,"APPROVE","checked")).isInstanceOf(org.springframework.web.server.ResponseStatusException.class);unavailable=true;assertThatThrownBy(()->media.scan(USER,key)).isInstanceOf(org.springframework.web.server.ResponseStatusException.class);unavailable=false;media.scan(USER,key);reviews.moderate(OTHER,id,2,"APPROVE","clean");assertThat(media.approved(USER,key)).hasSize(8);assertThatThrownBy(()->media.approved(OTHER,key)).isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+    }
+
+    @Test void reportHideKeepsResolvedReportStateAndHidesApprovedReview(){
+        var moderation = context.getBean(vn.smarttravel.community.reviews.service.ModerationService.class);
+        var created = (Document) reviews.createReview(USER, PLACE, 5, "Bài đánh giá cần thẩm định");
+        String reviewId = created.getString("_id");
+        reviews.moderate(OTHER, reviewId, 1, "APPROVE", "Hợp lệ");
+        assertThat(moderation.queue("reviews", "APPROVED")).extracting(d -> d.getString("_id")).contains(reviewId);
+
+        var rep = moderation.report(reviewId, OTHER, "Nội dung spam quảng cáo");
+        String reportId = rep.getString("_id");
+        moderation.moderate(reportId, OTHER, 1, "HIDE", "Xác nhận báo cáo đúng, ẩn bài viết");
+
+        var updatedReport = mongo.findOne(Query.query(Criteria.where("_id").is(reportId)), Document.class, "review_reports");
+        var updatedReview = mongo.findOne(Query.query(Criteria.where("_id").is(reviewId)), Document.class, "reviews");
+        assertThat(updatedReport.getString("status")).isEqualTo("RESOLVED");
+        assertThat(updatedReview.getString("status")).isEqualTo("HIDDEN");
+        assertThat(moderation.queue("reviews", "HIDDEN")).extracting(d -> d.getString("_id")).contains(reviewId);
     }
 }

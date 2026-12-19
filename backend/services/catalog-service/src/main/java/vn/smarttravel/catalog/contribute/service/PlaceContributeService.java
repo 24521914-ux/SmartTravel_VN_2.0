@@ -17,6 +17,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -27,6 +28,7 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 import vn.smarttravel.catalog.contribute.dto.AdminPlaceStatusPatchRequest;
+import vn.smarttravel.catalog.contribute.dto.ApprovePlaceRequest;
 import vn.smarttravel.catalog.contribute.dto.PlaceContributeRequest;
 import vn.smarttravel.catalog.contribute.repository.PlaceContributeRepository;
 import vn.smarttravel.catalog.contribute.support.GoogleMapsUrlParser;
@@ -44,15 +46,27 @@ public class PlaceContributeService {
 
     private final PlaceContributeRepository repository;
     private final String identitySessionUri;
+    private final String identityBaseUrl;
+    private final String internalSecret;
     private final HttpClient httpClient;
     private final ObjectMapper json = new ObjectMapper();
+
+    public PlaceContributeService(
+            PlaceContributeRepository repository,
+            String identitySessionUri) {
+        this(repository, identitySessionUri, "", "");
+    }
 
     @Autowired
     public PlaceContributeService(
             PlaceContributeRepository repository,
-            @Value("${security.identity-session-uri:}") String identitySessionUri) {
+            @Value("${security.identity-session-uri:}") String identitySessionUri,
+            @Value("${catalog.identity-url:}") String identityBaseUrl,
+            @Value("${catalog.internal-secret:}") String internalSecret) {
         this.repository = repository;
         this.identitySessionUri = identitySessionUri == null ? "" : identitySessionUri.trim();
+        this.identityBaseUrl = identityBaseUrl == null ? "" : identityBaseUrl.trim().replaceAll("/+$", "");
+        this.internalSecret = internalSecret == null ? "" : internalSecret.trim();
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(3))
                 .followRedirects(HttpClient.Redirect.NEVER)
@@ -179,7 +193,7 @@ public class PlaceContributeService {
         String authorType = isBusiness ? "BUSINESS" : "USER";
         String initialStatus = isBusiness ? "PUBLISHED" : "PENDING_APPROVAL";
 
-        return repository.createContribution(
+        var created = repository.createContribution(
                 actorId,
                 authorType,
                 initialStatus,
@@ -196,6 +210,28 @@ public class PlaceContributeService {
                 cleanImages,
                 resolvedCategoryIds,
                 req.price());
+
+        UUID createdId = (UUID) created.get("place_id");
+        if (isBusiness) {
+            sendUserNotification(
+                    actorId,
+                    "PLACE_CONTRIBUTE_PUBLISHED",
+                    "Đã xuất bản cơ sở kinh doanh: " + name,
+                    "Cơ sở kinh doanh \"" + name + "\" của bạn đã được xuất bản trực tiếp trên bản đồ và danh mục SmartTravel.",
+                    null,
+                    "PUBLISHED",
+                    createdId);
+        } else {
+            sendUserNotification(
+                    actorId,
+                    "PLACE_CONTRIBUTE_SUBMITTED",
+                    "Đã gửi bài đóng góp địa điểm: " + name,
+                    "Bài đóng góp địa điểm \"" + name + "\" đã được ghi nhận và đang chờ Quản trị viên kiểm duyệt trước khi hiển thị công khai.",
+                    null,
+                    "PENDING_APPROVAL",
+                    createdId);
+        }
+        return created;
     }
 
     public Map<String, Object> myContributions(Jwt jwt, int limit) {
@@ -205,14 +241,19 @@ public class PlaceContributeService {
         return pageEnvelope(items);
     }
 
-    public Map<String, Object> adminListContributions(Jwt jwt, String statusFilter, String authorTypeFilter, int limit) {
+    public Map<String, Object> adminListContributions(
+            Jwt jwt,
+            String statusFilter,
+            String authorTypeFilter,
+            Boolean hasBranchLicense,
+            int limit) {
         requireAdmin(jwt);
         int boundedLimit = Math.max(1, Math.min(100, limit));
         String normalizedStatus = statusFilter == null || statusFilter.isBlank() ? "PENDING_APPROVAL" : statusFilter.trim().toUpperCase(Locale.ROOT);
         if (!Set.of("PENDING_APPROVAL", "PUBLISHED", "REJECTED", "HIDDEN", "ALL").contains(normalizedStatus)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid status filter");
         }
-        var items = repository.listForAdminModeration(normalizedStatus, authorTypeFilter, boundedLimit);
+        var items = repository.listForAdminModeration(normalizedStatus, authorTypeFilter, hasBranchLicense, boundedLimit);
         return pageEnvelope(items);
     }
 
@@ -229,10 +270,124 @@ public class PlaceContributeService {
             case "HIDDEN" -> "HIDDEN";
             case "PENDING_APPROVAL" -> "PENDING_APPROVAL";
             default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "Trạng thái duyệt không hợp lệ (PUBLISHED hoặc REJECTED).");
+                    "Trạng thái duyệt không hợp lệ (PUBLISHED, REJECTED hoặc HIDDEN).");
         };
         String reason = trimToNull(body.rejectionReason());
-        return repository.moderatePlaceStatus(placeId, adminId, expectedVersion, targetStatus, reason);
+        if ("REJECTED".equals(targetStatus) && reason == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Vui lòng nhập lý do từ chối bài đóng góp.");
+        }
+        var updated = repository.moderatePlaceStatus(placeId, adminId, expectedVersion, targetStatus, reason);
+        if (updated.get("created_by") instanceof UUID authorId) {
+            String placeName = Objects.toString(updated.get("name"), "Địa điểm");
+            if ("PUBLISHED".equals(targetStatus)) {
+                sendUserNotification(
+                        authorId,
+                        "PLACE_CONTRIBUTE_APPROVED",
+                        "Bài đóng góp địa điểm đã được phê duyệt: " + placeName,
+                        "Địa điểm \"" + placeName + "\" của bạn đã được Quản trị viên phê duyệt và xuất bản công khai.",
+                        reason,
+                        "PUBLISHED",
+                        placeId);
+            } else if ("REJECTED".equals(targetStatus) || "HIDDEN".equals(targetStatus)) {
+                sendUserNotification(
+                        authorId,
+                        "PLACE_CONTRIBUTE_" + targetStatus,
+                        ("REJECTED".equals(targetStatus) ? "Bài đóng góp địa điểm bị từ chối: " : "Bài đăng địa điểm đã bị tạm ẩn: ") + placeName,
+                        "Địa điểm \"" + placeName + "\" chưa đạt tiêu chuẩn hiển thị công khai.",
+                        reason,
+                        targetStatus,
+                        placeId);
+            }
+        }
+        return updated;
+    }
+
+    public Map<String, Object> adminQuickEditAndApprove(
+            Jwt jwt,
+            UUID placeId,
+            Long expectedVersion,
+            ApprovePlaceRequest body) {
+        UUID adminId = requireAdmin(jwt);
+        ApprovePlaceRequest req = body == null
+                ? new ApprovePlaceRequest(null, null, null, null, null, null, null, null)
+                : body;
+        if ((req.latitude() != null) != (req.longitude() != null)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Vui lòng cung cấp đồng thời cả latitude và longitude khi chỉnh sửa tọa độ.");
+        }
+        if (req.latitude() != null && (!Double.isFinite(req.latitude()) || !Double.isFinite(req.longitude())
+                || Math.abs(req.latitude()) > 90.0 || Math.abs(req.longitude()) > 180.0)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Tọa độ vĩ độ/kinh độ không hợp lệ.");
+        }
+        if (req.retainedImageUrls() != null && req.retainedImageUrls().size() > MAX_IMAGES) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Tối đa 10 hình ảnh được giữ lại.");
+        }
+        List<String> cleanServices = req.services() != null ? sanitizeStringList(req.services(), 50) : null;
+        List<String> cleanImages = req.retainedImageUrls() != null ? sanitizeStringList(req.retainedImageUrls(), MAX_IMAGES) : null;
+
+        var updated = repository.quickEditAndApprove(
+                placeId,
+                adminId,
+                expectedVersion,
+                trimToNull(req.name()),
+                req.description(),
+                trimToNull(req.category()),
+                cleanServices,
+                req.geographicUnitId(),
+                req.latitude(),
+                req.longitude(),
+                cleanImages);
+
+        if (updated.get("created_by") instanceof UUID authorId) {
+            String placeName = Objects.toString(updated.get("name"), "Địa điểm");
+            sendUserNotification(
+                    authorId,
+                    "PLACE_CONTRIBUTE_APPROVED",
+                    "Bài đóng góp đã được biên tập & xuất bản: " + placeName,
+                    "Địa điểm \"" + placeName + "\" đã được Quản trị viên chuẩn hóa thông tin và phê duyệt xuất bản công khai.",
+                    null,
+                    "PUBLISHED",
+                    placeId);
+        }
+        return updated;
+    }
+
+    private void sendUserNotification(
+            UUID userId,
+            String notificationType,
+            String title,
+            String bodyText,
+            String reason,
+            String statusBadge,
+            UUID placeId) {
+        if (userId == null || identityBaseUrl.isBlank() || internalSecret.isBlank()) {
+            return;
+        }
+        try {
+            var payload = new LinkedHashMap<String, Object>();
+            payload.put("title", title);
+            payload.put("body", bodyText);
+            payload.put("category", "CONTRIBUTE");
+            payload.put("status_badge", statusBadge);
+            if (placeId != null) payload.put("object_id", placeId.toString());
+            if (reason != null && !reason.isBlank()) payload.put("reason", reason);
+            var envelope = new LinkedHashMap<String, Object>();
+            envelope.put("user_id", userId.toString());
+            envelope.put("notification_type", notificationType);
+            envelope.put("payload", payload);
+            byte[] bytes = json.writeValueAsBytes(envelope);
+            HttpRequest req = HttpRequest.newBuilder(URI.create(identityBaseUrl + "/internal/v1/notifications"))
+                    .timeout(Duration.ofSeconds(2))
+                    .header("Content-Type", "application/json")
+                    .header("X-Internal-Secret", internalSecret)
+                    .POST(HttpRequest.BodyPublishers.ofByteArray(bytes))
+                    .build();
+            httpClient.send(req, HttpResponse.BodyHandlers.discarding());
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        } catch (Exception ignored) {
+            // Best-effort notification delivery; never roll back Catalog persistence if Identity is unreachable.
+        }
     }
 
     private String resolveLiveKycStatus(Jwt jwt) {

@@ -34,6 +34,18 @@ public class AuthService {
     private final String dummyHash;
     @org.springframework.beans.factory.annotation.Value("${identity.email-verification.required:false}")
     private boolean emailVerificationRequired;
+    @org.springframework.beans.factory.annotation.Value("${identity.bootstrap.admin-email:}")
+    private String bootstrapAdminEmails = "";
+
+    private boolean isBootstrapAdminEmail(String canonicalEmail) {
+        if (bootstrapAdminEmails == null || bootstrapAdminEmails.isBlank()) return false;
+        for (String raw : bootstrapAdminEmails.split("[,;]")) {
+            if (raw != null && canonicalEmail.equals(raw.trim().toLowerCase(Locale.ROOT))) {
+                return true;
+            }
+        }
+        return false;
+    }
 
     public AuthService(AuthRepository repository, TransactionTemplate tx, PasswordEncoder passwords, IssuerKeys issuer,
                        AccountMail mail, IdentityMutations mutations, CurrentUser currentUser) {
@@ -78,6 +90,9 @@ public class AuthService {
                 if (repository.findUserByEmail(canonicalEmail) == null) {
                     UUID user = UUID.randomUUID();
                     repository.createUser(user, canonicalEmail, passwordHash, displayName);
+                    if (isBootstrapAdminEmail(canonicalEmail)) {
+                        repository.grantAdminRole(user);
+                    }
                     if (emailVerificationRequired) accountToken(user, "VERIFY_EMAIL", Duration.ofHours(24));
                     else repository.activateWithoutVerification(user);
                     mutations.event(user, 1, "identity.user.registered.v1", Map.of("user_id", user, "display_name", displayName));
@@ -142,8 +157,18 @@ public class AuthService {
                     companyName, taxCode, headquartersAddress, businessLicenseUrl,
                     bankName, bankBranch, bankAccountNumber, bankAccountHolder);
             repository.attachKycDocumentIfPresent(businessLicenseUrl, user);
+            if (isBootstrapAdminEmail(canonicalEmail)) {
+                repository.grantAdminRole(user);
+            }
             if (emailVerificationRequired) accountToken(user, "VERIFY_EMAIL", Duration.ofHours(24));
             else repository.activateWithoutVerification(user);
+            var kycSubmittedNotif = new java.util.LinkedHashMap<String, Object>();
+            kycSubmittedNotif.put("title", "Đã tiếp nhận hồ sơ doanh nghiệp: " + companyName);
+            kycSubmittedNotif.put("body", "Hồ sơ pháp nhân KYB/KYC (MST " + taxCode + ") đang ở trạng thái chờ Quản trị viên xét duyệt. Bạn sẽ nhận được thông báo ngay khi có kết quả.");
+            kycSubmittedNotif.put("category", "KYC");
+            kycSubmittedNotif.put("status_badge", "PENDING");
+            kycSubmittedNotif.put("company_name", companyName);
+            repository.createInAppNotification(user, "BUSINESS_KYC_SUBMITTED", mutations.encode(kycSubmittedNotif));
             mutations.event(user, 1, "identity.user.registered.v1", Map.of("user_id", user, "display_name", displayName));
             mutations.audit(user, user, "REGISTER_BUSINESS");
             var response = ApiResponses.accepted();

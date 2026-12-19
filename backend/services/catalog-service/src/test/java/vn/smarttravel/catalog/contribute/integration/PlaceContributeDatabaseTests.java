@@ -115,17 +115,31 @@ class PlaceContributeDatabaseTests {
                 .andReturn().getResponse().getContentAsString();
         assertThat(JSON.readTree(beforeApproveSearch).path("items")).isEmpty();
 
-        // 2. Admin approves USER contribution via PATCH /api/v1/admin/places/{id}/status -> PUBLISHED
-        mvc.perform(MockMvcRequestBuilders.patch("/api/v1/admin/places/" + userPlaceId + "/status")
+        // 2. Admin uses Quick-Edit & Approve (PATCH /api/v1/admin/places/{id}/approve) -> updates name, coords & PUBLISHED in 1 tx!
+        String activeGeoId = createdUserPlace.path("geographic_unit_id").asText();
+        String editedUserPlace = uniqueUserPlace + " (Chuẩn hóa)";
+        var quickApproveResp = mvc.perform(MockMvcRequestBuilders.patch("/api/v1/admin/places/" + userPlaceId + "/approve")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(JSON.writeValueAsBytes(Map.of("status", "PUBLISHED")))
+                        .content(JSON.writeValueAsBytes(Map.of(
+                                "name", editedUserPlace,
+                                "description", "Mô tả đã biên tập sạch sẽ trước khi xuất bản.",
+                                "geographicUnitId", activeGeoId,
+                                "latitude", 11.945500,
+                                "longitude", 108.460100,
+                                "retainedImageUrls", List.of(userImageUrl))))
                         .with(jwt().jwt(j -> j.subject(adminId)
                                 .claim("roles", List.of("ADMIN"))
                                 .claim("scope", "catalog:read catalog:write catalog:admin"))))
-                .andExpect(status().isOk());
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        JsonNode quickApprovedNode = JSON.readTree(quickApproveResp);
+        assertThat(quickApprovedNode.path("status").asText()).isEqualTo("PUBLISHED");
+        assertThat(quickApprovedNode.path("name").asText()).isEqualTo(editedUserPlace);
+        assertThat(quickApprovedNode.path("latitude").asDouble()).isEqualTo(11.945500);
+        assertThat(quickApprovedNode.path("longitude").asDouble()).isEqualTo(108.460100);
 
         // Now appears in public search with approved media_keys!
-        var afterApproveSearch = mvc.perform(MockMvcRequestBuilders.get("/api/v1/places").param("q", uniqueUserPlace))
+        var afterApproveSearch = mvc.perform(MockMvcRequestBuilders.get("/api/v1/places").param("q", editedUserPlace))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         JsonNode foundItems = JSON.readTree(afterApproveSearch).path("items");

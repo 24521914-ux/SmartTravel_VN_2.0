@@ -29,7 +29,9 @@ public class RequestSizeFilter implements WebFilter {
                 && (path.equals("/api/catalog/api/v1/media")
                 || path.equals("/api/catalog/api/v1/admin/media")
                 || path.equals("/api/catalog/api/v1/places/contribute/upload")
-                || path.equals("/api/identity/api/v1/auth/kyc-documents"))
+                || path.equals("/api/identity/api/v1/auth/kyc-documents")
+                || path.equals("/api/community/api/v1/review-media")
+                || (path.startsWith("/api/community/api/v1/reviews/") && path.endsWith("/media")))
                 && contentType != null && org.springframework.http.MediaType.MULTIPART_FORM_DATA.isCompatibleWith(contentType);
         // Catalog accepts a 10 MB file plus multipart framing. JSON endpoints
         // retain the configured lower bound, including forged upload requests.

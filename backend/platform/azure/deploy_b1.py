@@ -276,6 +276,11 @@ def build_app_spec(
             add_secret_env("IDENTITY_MAIL_KEY", "mail-key")
             add_secret_env("IDENTITY_FIXTURE_PASSWORD", "fixture-password")
             add_env("IDENTITY_FIXTURES_ENABLED", "false")
+            if env_vars.get("BOOTSTRAP_ADMIN_EMAIL"):
+                add_env("BOOTSTRAP_ADMIN_EMAIL", env_vars["BOOTSTRAP_ADMIN_EMAIL"])
+            if env_vars.get("BOOTSTRAP_ADMIN_PASSWORD"):
+                add_secret("bootstrap-admin-password", env_vars["BOOTSTRAP_ADMIN_PASSWORD"])
+                add_secret_env("BOOTSTRAP_ADMIN_PASSWORD", "bootstrap-admin-password")
             add_env("IDENTITY_NOTIFICATION_EMAIL_ENABLED", env_vars.get("IDENTITY_NOTIFICATION_EMAIL_ENABLED", "false"))
             add_env("IDENTITY_EMAIL_VERIFICATION_REQUIRED", env_vars.get("IDENTITY_EMAIL_VERIFICATION_REQUIRED", "false"))
             add_env("IDENTITY_MAIL_FROM", env_vars.get("IDENTITY_MAIL_FROM", "no-reply@smarttravel.invalid"))

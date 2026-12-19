@@ -169,5 +169,22 @@ class BusinessKycDatabaseTests {
         var exchangedClaims = decoder.decode(catalogScopedJwt);
         assertThat(exchangedClaims.getClaimAsString("accountType")).isEqualTo("BUSINESS");
         assertThat(exchangedClaims.getClaimAsString("kycStatus")).isEqualTo("APPROVED");
+
+        // 6. Verify rich notifications (/api/v1/me/notifications?rich=true) include KYC approval notification
+        var bizHeaders = new HttpHeaders();
+        bizHeaders.setBearerAuth(bizToken);
+        var richNotifs = http.exchange("/api/v1/me/notifications?rich=true", HttpMethod.GET, new HttpEntity<>(null, bizHeaders), Map.class);
+        assertThat(richNotifs.getStatusCode()).isEqualTo(HttpStatus.OK);
+        @SuppressWarnings("unchecked")
+        var notifItems = (List<Map<String, Object>>) richNotifs.getBody().get("items");
+        assertThat(notifItems).anyMatch(n -> "KYC".equals(n.get("category")) && "APPROVED".equals(n.get("status_badge")));
+
+        // 7. Verify Admin user search with email (/api/v1/admin/users/search)
+        var userSearch = http.exchange("/api/v1/admin/users/search?q=" + bizEmail + "&role=BUSINESS", HttpMethod.GET, new HttpEntity<>(null, adminHeaders), Map.class);
+        assertThat(userSearch.getStatusCode()).isEqualTo(HttpStatus.OK);
+        @SuppressWarnings("unchecked")
+        var foundUsers = (List<Map<String, Object>>) userSearch.getBody().get("items");
+        assertThat(foundUsers).hasSize(1);
+        assertThat(foundUsers.getFirst().get("email")).isEqualTo(bizEmail.toLowerCase());
     }
 }

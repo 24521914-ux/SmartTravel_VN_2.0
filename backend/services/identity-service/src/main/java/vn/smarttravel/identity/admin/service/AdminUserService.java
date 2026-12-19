@@ -46,6 +46,39 @@ public class AdminUserService {
             return cursors.page(items,"user_id","admin-users:"+jwt.getSubject(),limit,position);
         });
     }
+
+    public Map<String,Object> search(Jwt jwt, String q, String role, String statusFilter, int limit) {
+        if (role != null && !role.isBlank() && !Set.of("ALL", "USER", "BUSINESS", "ADMIN").contains(role.trim().toUpperCase(Locale.ROOT))) {
+            throw new IdentityException(400, "INVALID_ROLES");
+        }
+        if (statusFilter != null && !statusFilter.isBlank() && !Set.of("ALL", "ACTIVE", "DISABLED", "DELETED").contains(statusFilter.trim().toUpperCase(Locale.ROOT))) {
+            throw new IdentityException(400, "INVALID_STATUS");
+        }
+        return tx.execute(state -> {
+            requireAdmin(jwt);
+            var rows = repository.search(q, role, statusFilter, limit);
+            var items = rows.stream().map(row -> {
+                var wired = wire(row);
+                Object createdAt = wired.get("created_at");
+                if (createdAt instanceof java.sql.Timestamp ts) {
+                    wired.put("created_at", ts.toInstant().toString());
+                } else if (createdAt != null) {
+                    wired.put("created_at", createdAt.toString());
+                }
+                return wired;
+            }).toList();
+            long watermark = items.stream()
+                    .mapToLong(r -> r.get("version") instanceof Number n ? n.longValue() : 1L)
+                    .max()
+                    .orElse(1L);
+            var out = new LinkedHashMap<String,Object>();
+            out.put("items", items);
+            out.put("next_cursor", null);
+            out.put("as_of", Instant.now().toString());
+            out.put("watermark", watermark);
+            return out;
+        });
+    }
     private Map<String,Object> wire(Map<String,Object> row) {
         var value=new LinkedHashMap<>(row); value.remove("email_verified_at");
         value.put("roles",auth.roles((UUID)row.get("user_id")));

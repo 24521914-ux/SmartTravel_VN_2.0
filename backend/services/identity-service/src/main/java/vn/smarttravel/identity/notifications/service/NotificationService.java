@@ -33,6 +33,47 @@ public class NotificationService {
                     "notification_id",scope,limit,position);
         });
     }
+
+    public Map<String,Object> listRich(Jwt jwt, int limit) {
+        return tx.execute(status -> {
+            UUID user = current.requireUser(jwt);
+            var items = repository.listRich(user, limit).stream().map(row -> {
+                var out = new LinkedHashMap<String, Object>(row);
+                Object createdAt = out.get("created_at");
+                if (createdAt instanceof java.sql.Timestamp ts) {
+                    out.put("created_at", ts.toInstant().toString());
+                } else if (createdAt != null) {
+                    out.put("created_at", createdAt.toString());
+                }
+                return out;
+            }).toList();
+            long watermark = items.stream()
+                    .mapToLong(r -> r.get("version") instanceof Number n ? n.longValue() : 1L)
+                    .max()
+                    .orElse(1L);
+            var out = new LinkedHashMap<String, Object>();
+            out.put("items", items);
+            out.put("next_cursor", null);
+            out.put("as_of", Instant.now().toString());
+            out.put("watermark", watermark);
+            return out;
+        });
+    }
+
+    public Map<String,Object> createInternal(UUID userId, String notificationType, Map<String,Object> payload) {
+        return tx.execute(status -> {
+            String type = (notificationType == null || notificationType.isBlank()) ? "SYSTEM_NOTIFICATION" : notificationType.trim();
+            var safePayload = new LinkedHashMap<String, Object>();
+            if (payload != null) {
+                safePayload.putAll(payload);
+            }
+            if (!safePayload.containsKey("title") || String.valueOf(safePayload.get("title")).isBlank()) {
+                safePayload.put("title", "Thông báo hệ thống");
+            }
+            var created = repository.createDirect(userId, type, mutations.encode(safePayload));
+            return created == null ? Map.of("status", "SKIPPED_MISSING_USER") : created;
+        });
+    }
     public Map<String,Object> read(Jwt jwt, UUID id, String key) {
         return tx.execute(status -> {
             UUID user=current.requireUser(jwt);

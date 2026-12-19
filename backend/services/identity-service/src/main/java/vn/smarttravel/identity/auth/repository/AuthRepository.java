@@ -42,6 +42,22 @@ public class AuthRepository {
         db.update("INSERT INTO identity.user_preferences(user_id) VALUES (?)", user);
     }
 
+    public void grantAdminRole(UUID user) {
+        db.update("INSERT INTO identity.user_roles(user_id,role_code) VALUES (?,'ADMIN') ON CONFLICT DO NOTHING", user);
+    }
+
+    public void createInAppNotification(UUID user, String notificationType, String payloadJson) {
+        UUID notificationId = UUID.randomUUID();
+        db.update("""
+            INSERT INTO identity.notifications(notification_id,user_id,source_event_id,notification_type,payload)
+            VALUES (?,?,?,?,?::jsonb)
+            """, notificationId, user, UUID.randomUUID(), notificationType, payloadJson);
+        db.update("""
+            INSERT INTO identity.notification_deliveries(delivery_id,notification_id,channel,status,attempts,sent_at)
+            VALUES (?,?,'IN_APP','SENT',1,now())
+            """, UUID.randomUUID(), notificationId);
+    }
+
     public void createBusinessUser(
             UUID user,
             String email,

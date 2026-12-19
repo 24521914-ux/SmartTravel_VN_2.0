@@ -23,6 +23,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 import vn.smarttravel.catalog.contribute.dto.AdminPlaceStatusPatchRequest;
+import vn.smarttravel.catalog.contribute.dto.ApprovePlaceRequest;
 import vn.smarttravel.catalog.contribute.dto.PlaceContributeRequest;
 import vn.smarttravel.catalog.contribute.service.PlaceContributeService;
 import vn.smarttravel.catalog.infrastructure.persistence.service.IdempotencyService;
@@ -114,8 +115,22 @@ public class PlaceContributeController {
             @AuthenticationPrincipal Jwt jwt,
             @RequestParam(value = "status", required = false, defaultValue = "PENDING_APPROVAL") String status,
             @RequestParam(value = "authorType", required = false) String authorType,
+            @RequestParam(value = "hasBranchLicense", required = false) Boolean hasBranchLicense,
             @RequestParam(value = "limit", required = false, defaultValue = "50") int limit) {
-        return service.adminListContributions(jwt, status, authorType, limit);
+        return service.adminListContributions(jwt, status, authorType, hasBranchLicense, limit);
+    }
+
+    @PatchMapping("/api/v1/admin/places/{id}/approve")
+    public ResponseEntity<Map<String, Object>> adminQuickEditAndApprove(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable("id") UUID placeId,
+            @RequestHeader(value = "If-Match", required = false) String ifMatch,
+            @Valid @RequestBody(required = false) ApprovePlaceRequest body) {
+        Long expectedVersion = (ifMatch == null || ifMatch.isBlank()) ? null : VersionHeaders.parse(ifMatch);
+        var updated = service.adminQuickEditAndApprove(jwt, placeId, expectedVersion, body);
+        return ResponseEntity.ok()
+                .eTag("\"" + updated.get("version") + "\"")
+                .body(updated);
     }
 
     @PatchMapping("/api/v1/admin/places/{id}/status")
