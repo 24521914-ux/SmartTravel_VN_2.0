@@ -1,7 +1,6 @@
 import { CinematicMotion } from '../../shared/motion/CinematicMotion';
-import { TypeCycleText, TypeRevealText } from '../../shared/motion/ExploreTextMotion';
 import { CommunityStories } from './CinematicSections';
-import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type TouchEvent } from 'react';
 import { PlaceCard } from './PlaceCard';
 import { PlaceDetailPage } from './PlaceDetailPage';
 import { Icon, ErrorState, EmptyState } from '../../shared/ui';
@@ -10,7 +9,6 @@ import { useToast } from '../../app/providers/ToastProvider';
 import { useAuth } from '../../app/providers/AuthProvider';
 import { DestinationFilters } from './DestinationFilters';
 import { useAppPreferences } from '../../app/providers/AppPreferences';
-import { placeImage } from './media';
 import {
   filterPlacesLocally,
   hydratePlaceWithOpenData,
@@ -34,214 +32,96 @@ import './explore-voyage.css';
 export interface ExploreSectionProps {
   travel: TravelClient;
   onNavigateToTrip?: (place?: Resource) => void;
+  onNavigateToTripSuggestions?: () => void;
   onNavigate?: (section: string) => void;
   busy?: boolean;
 }
 
-const heroCyclingPhrasesVi = [
-  'Vịnh Hạ Long giữa sương sớm tinh khôi',
-  'Phố cổ Hội An rực rỡ đêm đèn lồng',
-  'Tam Cốc mùa lúa chín vàng óng ả',
-  'Biển xanh nắng gió bán đảo Sơn Trà',
-  'Đồi thông sương mờ bình minh Đà Lạt',
-];
+interface HeroSlide {
+  id: string;
+  query: string;
+  matchKeywords: string[];
+  image: string;
+  altVi: string;
+  altEn: string;
+  regionVi: string;
+  regionEn: string;
+  titleVi: string;
+  titleEn: string;
+  descVi: string;
+  descEn: string;
+}
 
-const heroCyclingPhrasesEn = [
-  'Ha Long limestone bays in morning mist',
-  'Lantern-lit heritage lanes of Hoi An',
-  'Golden rice valleys along Tam Coc river',
-  'Sunlit coastlines across Son Tra Peninsula',
-  'Pine hills and misty mornings in Da Lat',
-];
-
-const tickerDestinations = [
-  { label: 'Hạ Long, Quảng Ninh', query: 'Hạ Long' },
-  { label: 'Tam Cốc, Ninh Bình', query: 'Ninh Bình' },
-  { label: 'Phố cổ Hội An', query: 'Hội An' },
-  { label: 'Mỹ Khê, Đà Nẵng', query: 'Đà Nẵng' },
-  { label: 'Đà Lạt, Lâm Đồng', query: 'Đà Lạt' },
-  { label: 'Cố đô Huế', query: 'Huế' },
-  { label: 'Hà Nội', query: 'Hà Nội' },
-  { label: 'TP. Hồ Chí Minh', query: 'Hồ Chí Minh' },
-  { label: 'Sapa, Lào Cai', query: 'Sapa' },
-  { label: 'Phú Quốc, Kiên Giang', query: 'Phú Quốc' },
-  { label: 'Nha Trang, Khánh Hòa', query: 'Nha Trang' },
-  { label: 'Cần Thơ, Miền Tây', query: 'Cần Thơ' },
-];
-
-const travelMoods = [
+const HERO_SLIDES: HeroSlide[] = [
   {
-    id: 'mountains',
+    id: 'tam-coc',
     query: 'Ninh Bình',
+    matchKeywords: ['tam cốc', 'tràng an', 'ninh bình'],
     image: '/images/editorial/ninh-binh.webp',
-    alt: 'Núi đá vôi và đồng lúa Tam Cốc, Ninh Bình',
-    icon: 'mountains',
-    titleVi: 'Non nước & Núi rừng',
-    titleEn: 'Mountain & Karst Escapes',
-    descVi: 'Những dãy núi đá vôi trùng điệp, thung lũng xanh mướt và dòng sông uốn lượn cho tâm trí chậm lại.',
-    descEn: 'Limestone valleys, emerald rivers, and quiet trails built for unhurried mornings.',
+    altVi: 'Núi đá vôi và đồng lúa ven sông tại Tam Cốc, Ninh Bình',
+    altEn: 'Limestone karsts and emerald rice fields along Tam Coc, Ninh Binh',
+    regionVi: 'Ninh Bình',
+    regionEn: 'Ninh Binh',
+    titleVi: 'Tam Cốc – Non nước',
+    titleEn: 'Tam Coc Karst Valley',
+    descVi: 'Dãy núi đá vôi trùng điệp và dòng Ngô Đồng êm ả giữa thung lũng xanh.',
+    descEn: 'Limestone peaks and calm river caves winding through green rice valleys.',
   },
   {
-    id: 'coast',
-    query: 'Đà Nẵng',
-    image: '/images/editorial/da-nang.webp',
-    alt: 'Bãi biển Mỹ Khê Đà Nẵng với làn nước trong xanh',
-    icon: 'waves',
-    titleVi: 'Biển xanh & Vịnh đảo',
-    titleEn: 'Coastal & Island Retreats',
-    descVi: 'Bãi cát mịn, nắng gió miền Trung và những vịnh biển yên bình cho kỳ nghỉ tái tạo năng lượng.',
-    descEn: 'Sunlit bays, gentle waves, and breezy coastal promenades across central Vietnam.',
-  },
-  {
-    id: 'city',
-    query: 'Hồ Chí Minh',
-    image: '/images/editorial/ho-chi-minh.webp',
-    alt: 'Kiến trúc lịch sử và nhịp sống đô thị tại Thành phố Hồ Chí Minh',
-    icon: 'building',
-    titleVi: 'Đô thị & Nhịp sống',
-    titleEn: 'Urban & Culinary Pulse',
-    descVi: 'Góc cà phê sáng, bảo tàng đương đại và những con phố ẩm thực rực rỡ ánh đèn về đêm.',
-    descEn: 'Specialty coffee corners, modern galleries, and vibrant street food after dusk.',
-  },
-  {
-    id: 'highlands',
-    query: 'Đà Lạt',
-    image: '/images/editorial/da-lat.webp',
-    alt: 'Hồ Xuân Hương và rừng thông tại Đà Lạt',
-    icon: 'leaf',
-    titleVi: 'Cao nguyên & Sương mờ',
-    titleEn: 'Misty Highland Mornings',
-    descVi: 'Không khí se lạnh, đồi thông lộng gió và những cung đường hoa dã quỳ đặc trưng cao nguyên.',
-    descEn: 'Cool pine air, lakeside walks, and tranquil tea hills above the clouds.',
-  },
-  {
-    id: 'heritage',
-    query: 'Huế',
-    image: '/images/editorial/hue.webp',
-    alt: 'Cổng thành cổ kính tại Đại Nội Huế',
-    icon: 'layers',
-    titleVi: 'Di sản & Phố cổ',
-    titleEn: 'Cultural & Heritage Trails',
-    descVi: 'Đền đài cổ kính, phố đèn lồng bên sông Hoài và chiều sâu văn hóa trăm năm.',
-    descEn: 'Imperial citadels, lantern-lit riversides, and living craft traditions.',
-  },
-];
-
-const curatedHighlightFallbacks = [
-  {
-    key: 'fallback-ninh-binh',
-    query: 'Ninh Bình',
-    image: '/images/editorial/ninh-binh.webp',
-    categoryVi: 'Di sản thiên nhiên',
-    categoryEn: 'Natural Heritage',
-    badgeVi: 'Miền Bắc',
-    badgeEn: 'North',
-    locationVi: 'TAM CỐC · NINH BÌNH',
-    locationEn: 'TAM COC · NINH BINH',
-    titleVi: 'Hành trình xuyên núi đá vôi & đồng lúa Tam Cốc',
-    titleEn: 'Karst Peaks & River Caves of Tam Coc',
-    descVi: 'Ngồi thuyền xuôi dòng Ngô Đồng qua ba hang đá tự nhiên giữa thung lũng xanh.',
-    descEn: 'Drift down the Ngo Dong River past limestone karsts and emerald rice paddies.',
-    metaVi: 'Gợi ý 2 ngày',
-    metaEn: '2-day route',
-  },
-  {
-    key: 'fallback-hoi-an',
+    id: 'hoi-an',
     query: 'Hội An',
+    matchKeywords: ['hội an'],
     image: '/images/editorial/hoi-an.webp',
-    categoryVi: 'Phố cổ & Văn hóa',
-    categoryEn: 'Old Town & Culture',
-    badgeVi: 'Miền Trung',
-    badgeEn: 'Central',
-    locationVi: 'SÔNG THU BỒN · HỘI AN',
-    locationEn: 'THU BON RIVER · HOI AN',
-    titleVi: 'Đêm đèn lồng và kiến trúc thương cảng xưa Hội An',
-    titleEn: 'Lantern Nights & Heritage Lanes in Hoi An',
-    descVi: 'Dạo bước qua những mái ngói rêu phong, quán trà thảo mộc và bờ sông rực sắc đèn.',
-    descEn: 'Stroll yellow-walled merchant houses, artisan workshops, and lantern-lit boats.',
-    metaVi: 'Gợi ý 2–3 ngày',
-    metaEn: '2–3 day route',
+    altVi: 'Thuyền và đèn lồng trên sông Thu Bồn tại Phố cổ Hội An',
+    altEn: 'Lantern-lit boats along the Thu Bon River in Hoi An Old Town',
+    regionVi: 'Quảng Nam · Đà Nẵng',
+    regionEn: 'Hoi An · Central',
+    titleVi: 'Phố cổ Hội An',
+    titleEn: 'Hoi An Old Town',
+    descVi: 'Mái ngói rêu phong, phố đèn lồng bên sông Hoài và ẩm thực bản địa lâu đời.',
+    descEn: 'Yellow merchant houses, riverside lanterns, and timeless central Vietnam cuisine.',
   },
   {
-    key: 'fallback-ha-long',
-    query: 'Hạ Long',
-    image: '/images/editorial/ha-long.webp',
-    categoryVi: 'Vịnh & Du thuyền',
-    categoryEn: 'Bay & Cruises',
-    badgeVi: 'Di sản UNESCO',
-    badgeEn: 'UNESCO',
-    locationVi: 'VỊNH HẠ LONG · QUẢNG NINH',
-    locationEn: 'HA LONG BAY · QUANG NINH',
-    titleVi: 'Bình minh giữa hàng nghìn đảo đá vôi Vịnh Hạ Long',
-    titleEn: 'Dawn Across Ha Long Limestone Islands',
-    descVi: 'Chèo kayak len qua hang luồn tĩnh lặng và ngắm hoàng hôn buông trên mặt vịnh.',
-    descEn: 'Kayak through hidden lagoons and watch twilight settle over emerald waters.',
-    metaVi: 'Gợi ý 2 ngày',
-    metaEn: '2-day route',
-  },
-  {
-    key: 'fallback-da-lat',
+    id: 'da-lat',
     query: 'Đà Lạt',
+    matchKeywords: ['đà lạt', 'xuân hương', 'cầu đất'],
     image: '/images/editorial/da-lat.webp',
-    categoryVi: 'Cao nguyên',
-    categoryEn: 'Highlands',
-    badgeVi: 'Lâm Đồng',
-    badgeEn: 'Lam Dong',
-    locationVi: 'HỒ XUÂN HƯƠNG · ĐÀ LẠT',
-    locationEn: 'XUAN HUONG · DA LAT',
-    titleVi: 'Một ngày thong dong giữa đồi chè và hồ sương Đà Lạt',
-    titleEn: 'Tea Hills & Pine-Lined Lakes of Da Lat',
-    descVi: 'Thưởng thức cà phê rang mộc buổi sớm và săn mây trên những cung đèo cao nguyên.',
-    descEn: 'Sip locally roasted coffee by the lake before heading up to misty pine ridges.',
-    metaVi: 'Gợi ý 3 ngày',
-    metaEn: '3-day route',
-  },
-];
-
-const fieldNotes = [
-  {
-    image: '/images/editorial/ninh-binh.webp',
-    alt: 'Toàn cảnh núi đá vôi và đồng lúa Tam Cốc, Ninh Bình',
-    tagVi: 'THIÊN NHIÊN',
-    tagEn: 'NATURE',
-    name: 'Ninh Bình',
-    titleVi: 'Đi giữa miền non nước Tràng An – Tam Cốc',
-    titleEn: 'Between Limestone & Water in Ninh Binh',
-    descVi: 'Khung giờ chèo thuyền lý tưởng, điểm ngắm toàn cảnh từ Hang Múa và mùa lúa chín vàng.',
-    descEn: 'Best hours for boat rides, Hang Mua viewpoints, and golden harvest seasons.',
+    altVi: 'Hồ Xuân Hương và đồi thông trong sương sớm tại Đà Lạt',
+    altEn: 'Xuan Huong Lake and pine ridges in morning mist, Da Lat',
+    regionVi: 'Lâm Đồng',
+    regionEn: 'Lam Dong',
+    titleVi: 'Cao nguyên Đà Lạt',
+    titleEn: 'Da Lat Highlands',
+    descVi: 'Không khí se lạnh, đồi thông lộng gió và những góc cà phê bình yên bên hồ.',
+    descEn: 'Cool pine air, lakeside walks, and quiet coffee hills above the clouds.',
   },
   {
-    image: '/images/editorial/hoi-an.webp',
-    alt: 'Thuyền và đèn lồng trên sông Thu Bồn tại Hội An',
-    tagVi: 'VĂN HÓA',
-    tagEn: 'CULTURE',
-    name: 'Hội An',
-    titleVi: 'Hẹn nhau bên dòng Thu Bồn khi phố lên đèn',
-    titleEn: 'Lantern Hours Along the Thu Bon River',
-    descVi: 'Từ làng gốm Thanh Hà đến những quán cao lầu lâu đời ẩn mình trong ngõ nhỏ phố Hội.',
-    descEn: 'From Thanh Ha pottery village to heritage alleys and riverside night markets.',
+    id: 'hue',
+    query: 'Huế',
+    matchKeywords: ['huế', 'đại nội'],
+    image: '/images/editorial/hue.webp',
+    altVi: 'Cổng thành cổ kính tại Đại Nội Huế',
+    altEn: 'Historic citadel gate of the Imperial City of Hue',
+    regionVi: 'Thừa Thiên Huế',
+    regionEn: 'Hue',
+    titleVi: 'Cố đô Huế',
+    titleEn: 'Imperial Hue',
+    descVi: 'Quần thể di tích cung đình trầm mặc bên dòng Hương Giang thơ mộng.',
+    descEn: 'Royal citadels, garden temples, and tranquil river views along the Perfume River.',
   },
   {
-    image: '/images/editorial/ha-long.webp',
-    alt: 'Những đảo đá vôi giữa vịnh Hạ Long',
-    tagVi: 'BIỂN ĐẢO',
-    tagEn: 'COASTAL',
-    name: 'Hạ Long',
-    titleVi: 'Để biển xanh và những đảo đá dẫn lối hành trình',
-    titleEn: 'Sailing Through Limestone Karsts in Ha Long',
-    descVi: 'Cách chọn tuyến tham quan vịnh ít đông đúc, làng chài Cửa Vạn và điểm ngắm bình minh.',
-    descEn: 'Quiet bay routes, Cua Van floating village, and sunrise anchorages.',
-  },
-  {
-    image: '/images/editorial/ha-noi.webp',
-    alt: 'Hồ Hoàn Kiếm xanh mát giữa lòng thủ đô Hà Nội',
-    tagVi: 'DI SẢN',
-    tagEn: 'HERITAGE',
-    name: 'Hà Nội',
-    titleVi: 'Nhịp sống nghìn năm quanh Hồ Gươm & Phố Cổ',
-    titleEn: 'Morning Walks Around Hoan Kiem & Old Quarter',
-    descVi: 'Dạo bộ sáng quanh hồ Hoàn Kiếm, Văn Miếu và những góc cà phê trứng đậm chất Hà thành.',
-    descEn: 'Early walks by the lake, historic temples, and timeless Hanoi street cafés.',
+    id: 'da-nang',
+    query: 'Đà Nẵng',
+    matchKeywords: ['mỹ khê', 'đà nẵng', 'ngũ hành sơn'],
+    image: '/images/editorial/da-nang.webp',
+    altVi: 'Bãi biển Mỹ Khê với làn nước xanh và bãi cát mịn tại Đà Nẵng',
+    altEn: 'My Khe Beach coastline with clear water and sandy shore in Da Nang',
+    regionVi: 'Đà Nẵng',
+    regionEn: 'Da Nang',
+    titleVi: 'Biển xanh Đà Nẵng',
+    titleEn: 'Da Nang Coastline',
+    descVi: 'Bờ cát mịn kéo dài, bán đảo Sơn Trà và những cây cầu rực sáng về đêm.',
+    descEn: 'Sweeping sandy beaches, Son Tra Peninsula, and lively riverfront evenings.',
   },
 ];
 
@@ -267,10 +147,16 @@ interface MergedExploreCatalog {
   destinations: Resource[];
 }
 
-export function ExploreSection({ travel, onNavigateToTrip, onNavigate, busy = false }: ExploreSectionProps) {
+export function ExploreSection({
+  travel,
+  onNavigateToTrip,
+  onNavigateToTripSuggestions,
+  onNavigate,
+  busy = false,
+}: ExploreSectionProps) {
   const { showToast } = useToast();
   const { isAuthenticated } = useAuth();
-  const { locale, text, formatCurrency } = useAppPreferences();
+  const { locale, text } = useAppPreferences();
   const [places, setPlaces] = useState<Resource[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -287,13 +173,14 @@ export function ExploreSection({ travel, onNavigateToTrip, onNavigate, busy = fa
   const [destinationsList, setDestinationsList] = useState<Resource[]>([]);
   const [geographicUnits, setGeographicUnits] = useState<Resource[]>([]);
   const [expanded, setExpanded] = useState(false);
-  const [activeMoodIndex, setActiveMoodIndex] = useState(0);
-  const [quickQuery, setQuickQuery] = useState('');
+  const [activeSlideIndex, setActiveSlideIndex] = useState(0);
+  const [brokenSlides, setBrokenSlides] = useState<Set<string>>(new Set());
+  const touchStartX = useRef<number | null>(null);
+  const hoverTimerRef = useRef<number | null>(null);
   const masterCatalog = useRef<MergedExploreCatalog | null>(null);
   const openDataRef = useRef<Resource[]>([]);
   const requestId = useRef(0);
   const results = useRef<HTMLElement>(null);
-  const itineraryTrackRef = useRef<HTMLDivElement>(null);
 
   async function loadPlaces(searchQuery: string, categoryId: string, nextCursor?: string, forceRefresh = false) {
     const id = ++requestId.current;
@@ -360,7 +247,6 @@ export function ExploreSection({ travel, onNavigateToTrip, onNavigate, busy = fa
             return;
           }
 
-          // Render initial 12 places and taxonomy immediately instead of stalling on full cursor pagination
           setCategories(rawCats);
           setDestinationsList(rawDests);
           setGeographicUnits(rawGeos);
@@ -388,7 +274,7 @@ export function ExploreSection({ travel, onNavigateToTrip, onNavigate, busy = fa
                 setPlaces(merged.places);
               })
               .catch(() => {
-                // Initial 12 places remain usable if background hydration fails
+                // Keep initial subset usable if background hydration fails
               });
             return;
           }
@@ -453,6 +339,10 @@ export function ExploreSection({ travel, onNavigateToTrip, onNavigate, busy = fa
     void loadPlaces('', '');
     return () => {
       requestId.current++;
+      if (hoverTimerRef.current !== null) {
+        window.clearTimeout(hoverTimerRef.current);
+        hoverTimerRef.current = null;
+      }
     };
   }, [travel]);
 
@@ -470,7 +360,7 @@ export function ExploreSection({ travel, onNavigateToTrip, onNavigate, busy = fa
           }
         })
         .catch(() => {
-          if (active) showToast('Không thể tải danh sách yêu thích.', 'error');
+          if (active) showToast(text('Không thể tải danh sách yêu thích.', 'Could not load favorites.'), 'error');
         });
     }
     return () => {
@@ -511,7 +401,7 @@ export function ExploreSection({ travel, onNavigateToTrip, onNavigate, busy = fa
     setCategory('');
     setFilters({});
     appliedFilters.current = {};
-    setExpanded(true);
+    setExpanded(false);
     void loadPlaces('', '', undefined, true);
   }
 
@@ -535,13 +425,17 @@ export function ExploreSection({ travel, onNavigateToTrip, onNavigate, busy = fa
           openDataRef.current,
         ),
       );
-    } catch (error) {
-      showToast((error as Error).message || 'Không thể tải chi tiết địa điểm.', 'error');
+    } catch (err) {
+      showToast((err as Error).message || text('Không thể tải chi tiết địa điểm.', 'Could not load place details.'), 'error');
     }
   }
 
   async function favorite(place: Resource, next: boolean) {
     if (!isAuthenticated) {
+      showToast(
+        text('Vui lòng đăng nhập để lưu địa điểm yêu thích.', 'Please sign in to save favorite places.'),
+        'info',
+      );
       onNavigate?.('Tài khoản');
       throw new Error('Sign in required');
     }
@@ -559,9 +453,12 @@ export function ExploreSection({ travel, onNavigateToTrip, onNavigate, busy = fa
         else updated.delete(id);
         return updated;
       });
-      showToast(next ? 'Đã lưu địa điểm yêu thích.' : 'Đã bỏ lưu địa điểm.', 'success');
+      showToast(
+        next ? text('Đã lưu địa điểm yêu thích.', 'Saved to favorites.') : text('Đã bỏ lưu địa điểm.', 'Removed from favorites.'),
+        'success',
+      );
     } catch {
-      showToast('Chưa lưu được thay đổi. Vui lòng thử lại.', 'error');
+      showToast(text('Chưa lưu được thay đổi. Vui lòng thử lại.', 'Could not save change. Please try again.'), 'error');
       throw new Error('Favorite update failed');
     }
   }
@@ -585,50 +482,138 @@ export function ExploreSection({ travel, onNavigateToTrip, onNavigate, busy = fa
   const cleanDestinations = destinationsList.filter(row => !isTestCategory(row));
   const cleanGeographicUnits = geographicUnits.filter(row => !isTestCategory(row));
   const provinceCount = cleanGeographicUnits.filter(u => u.level === 'PROVINCE').length;
+  const hasMoreLocal = !expanded && destinations.length > 9;
+  const canLoadMore = hasMoreLocal || Boolean(cursor);
 
-  const photographedPlaces = destinations.filter(p => Boolean(placeImage(p))).slice(0, 6);
-  const scrollItineraries = (direction: -1 | 1) =>
-    itineraryTrackRef.current?.scrollBy({
-      left: direction * Math.max(280, itineraryTrackRef.current.clientWidth * 0.72),
-      behavior: 'smooth',
-    });
+  const activeSlide = HERO_SLIDES[activeSlideIndex] ?? HERO_SLIDES[0];
 
-  const nameOf = (place: Resource) =>
-    String(
-      locale === 'en'
-        ? place.name_en ?? place.name ?? place.title ?? 'Destination'
-        : place.name_vi ?? place.name ?? place.title ?? 'Điểm đến',
+  function findMatchedPlace(slide: HeroSlide): Resource | null {
+    const pool = masterCatalog.current?.places ?? destinations;
+    return (
+      pool.find(p => {
+        const id = String(p.place_id ?? p.id ?? '');
+        if (!id || isFixture(p)) return false;
+        const haystack = `${p.name ?? ''} ${p.name_vi ?? ''} ${p.name_en ?? ''}`.toLocaleLowerCase('vi');
+        return slide.matchKeywords.some(keyword => haystack.includes(keyword));
+      }) ?? null
     );
+  }
 
-  const formatHighlightPrice = (place: Resource) => {
-    const rawMin = place.price_min ?? place.price;
-    const min = rawMin == null || rawMin === '' || !Number.isFinite(Number(rawMin)) ? null : Number(rawMin);
-    if (min === null) return text('Xem chi tiết', 'Explore');
-    if (min === 0) return text('Miễn phí', 'Free');
-    return `${text('Từ', 'From')} ${formatCurrency(min, String(place.currency ?? 'VND'))}`;
-  };
+  function openSlideDestination(slide: HeroSlide) {
+    const matched = findMatchedPlace(slide);
+    if (matched) {
+      void selectPlace(matched);
+    } else {
+      quickExplore(slide.query);
+    }
+  }
 
-  function submitQuickSearch(event: FormEvent) {
-    event.preventDefault();
-    quickExplore(quickQuery || 'Việt Nam');
+  function stepSlide(delta: -1 | 1) {
+    setActiveSlideIndex(prev => (prev + delta + HERO_SLIDES.length) % HERO_SLIDES.length);
+  }
+
+  function clearSlideHoverTimer() {
+    if (hoverTimerRef.current !== null) {
+      window.clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+  }
+
+  function handleSlidePointerEnter(index: number, pointerType: string) {
+    if (pointerType !== 'mouse') return;
+    clearSlideHoverTimer();
+    hoverTimerRef.current = window.setTimeout(() => {
+      hoverTimerRef.current = null;
+      setActiveSlideIndex(index);
+    }, 65);
+  }
+
+  function handleGalleryKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key === 'ArrowRight') {
+      event.preventDefault();
+      stepSlide(1);
+    } else if (event.key === 'ArrowLeft') {
+      event.preventDefault();
+      stepSlide(-1);
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      setActiveSlideIndex(0);
+    } else if (event.key === 'End') {
+      event.preventDefault();
+      setActiveSlideIndex(HERO_SLIDES.length - 1);
+    }
+  }
+
+  function handleGalleryTouchStart(event: TouchEvent<HTMLDivElement>) {
+    touchStartX.current = event.touches[0]?.clientX ?? null;
+  }
+
+  function handleGalleryTouchEnd(event: TouchEvent<HTMLDivElement>) {
+    if (touchStartX.current === null) return;
+    const endX = event.changedTouches[0]?.clientX ?? touchStartX.current;
+    const delta = endX - touchStartX.current;
+    touchStartX.current = null;
+    if (Math.abs(delta) >= 36) {
+      stepSlide(delta < 0 ? 1 : -1);
+    }
   }
 
   return (
     <div className="travel-landing explore-voyage">
       <CinematicMotion />
 
-      {/* 1. FULL-BLEED ATMOSPHERIC HERO */}
-      <section className="ev-hero journey-hero" aria-labelledby="journey-title">
-        <img
-          className="journey-hero-photo"
-          src="/images/editorial/ha-long.webp"
-          alt={text('Những đảo đá vôi giữa vịnh Hạ Long', 'Limestone islands rising from Ha Long Bay')}
-          width="1600"
-          height="1067"
-          fetchPriority="high"
-        />
-        <div className="ev-hero-shade" aria-hidden="true" />
-        <div className="ev-wrap ev-hero-inner">
+      {/* 1. TWO-REGION HERO WITH SLIDING DESTINATION GALLERY & 3 PRIMARY ACTIONS */}
+      <section className="ev-hero-split journey-hero" aria-labelledby="journey-title">
+        <div className="ev-hero-pattern-dots" aria-hidden="true" />
+        <svg
+          className="ev-hero-motifs"
+          viewBox="0 0 1440 620"
+          fill="none"
+          preserveAspectRatio="xMidYMid slice"
+          aria-hidden="true"
+        >
+          {/* Topographic contour waves (top-left) */}
+          <path
+            className="ev-motif-contour"
+            d="M-60 150 C110 80 250 185 430 120 C560 72 640 -10 740 -30"
+          />
+          <path
+            className="ev-motif-contour"
+            d="M-80 215 C95 145 275 245 465 175 C605 124 685 38 800 5"
+          />
+          <path
+            className="ev-motif-contour"
+            d="M-90 280 C115 215 290 300 495 235 C635 190 730 105 860 65"
+          />
+          {/* Topographic contour waves (bottom-right) */}
+          <path
+            className="ev-motif-contour"
+            d="M840 650 C980 540 1160 590 1320 495 C1405 445 1465 390 1510 340"
+          />
+          <path
+            className="ev-motif-contour"
+            d="M930 660 C1060 580 1215 620 1365 535 C1435 495 1485 450 1525 405"
+          />
+          {/* Dashed travel route arc linking copy toward gallery */}
+          <path
+            className="ev-motif-route"
+            d="M112 520 C310 585 520 515 685 415 C785 354 830 225 910 150"
+            strokeDasharray="6 7"
+            strokeLinecap="round"
+          />
+          <circle className="ev-motif-node" cx="112" cy="520" r="4.5" />
+          <circle className="ev-motif-node" cx="556" cy="482" r="3.5" />
+          <circle className="ev-motif-node" cx="732" cy="382" r="4" />
+          {/* Minimalist compass rose (bottom-left) */}
+          <g className="ev-motif-compass" transform="translate(82 478)">
+            <circle cx="0" cy="0" r="48" />
+            <circle cx="0" cy="0" r="36" strokeDasharray="3 5" />
+            <line x1="0" y1="-58" x2="0" y2="58" />
+            <line x1="-58" y1="0" x2="58" y2="0" />
+            <polygon points="0,-32 6,0 0,32 -6,0" fill="currentColor" opacity="0.28" stroke="none" />
+          </g>
+        </svg>
+        <div className="ev-wrap ev-hero-split-grid">
           <div className="ev-hero-copy">
             <span className="ev-hero-eyebrow">{text('KHÁM PHÁ VIỆT NAM · SMARTTRAVEL', 'DISCOVER VIETNAM · SMARTTRAVEL')}</span>
             <h1 id="journey-title">
@@ -642,18 +627,13 @@ export function ExploreSection({ travel, onNavigateToTrip, onNavigate, busy = fa
                 </span>
               </span>
             </h1>
-            <div className="ev-hero-type-line" aria-live="off">
-              <Icon name="sparkle" size={14} />
-              <span className="ev-hero-type-prefix">{text('Gợi ý lúc này:', 'Now inspiring:')}</span>
-              <TypeCycleText phrases={locale === 'en' ? heroCyclingPhrasesEn : heroCyclingPhrasesVi} />
-            </div>
             <p className="ev-hero-subtitle">
               {text(
-                'Từ vịnh đảo kỳ vĩ đến phố cổ trầm mặc. Tìm điểm đến truyền cảm hứng và sắp xếp hành trình theo cách riêng của bạn.',
-                'From dramatic karst bays to timeless heritage lanes. Find places worth traveling for and shape a trip that feels yours.',
+                'Tìm kiếm điểm đến theo tỉnh thành và ngân sách, xem gợi ý phù hợp theo sở thích rồi sắp xếp hành trình từng ngày ngay trên một không gian.',
+                'Search destinations by province and budget, explore personalized recommendations, and organize your day-by-day itinerary in one workspace.',
               )}
             </p>
-            <div className="ev-hero-actions">
+            <div className="ev-hero-actions" role="group" aria-label={text('Hành động chính', 'Primary actions')}>
               <a
                 className="ev-btn-coral"
                 href="#diem-den"
@@ -671,59 +651,144 @@ export function ExploreSection({ travel, onNavigateToTrip, onNavigate, busy = fa
                 <Icon name="route" size={16} />
                 <span>{text('Tạo lịch trình', 'Plan a Trip')}</span>
               </button>
+              <button
+                type="button"
+                className="ev-hero-tertiary"
+                onClick={() => onNavigate?.('Gợi ý')}
+                title={text('Gợi ý địa điểm theo sở thích, thời tiết và ngân sách', 'Destination recommendations by preferences, weather, and budget')}
+              >
+                <Icon name="sparkle" size={16} />
+                <span>{text('Xem gợi ý AI', 'AI Recommendations')}</span>
+              </button>
             </div>
           </div>
 
-          <div className="ev-hero-meta">
-            <span className="ev-hero-index">01 / 09 · {text('Vịnh Hạ Long', 'Ha Long Bay')}</span>
-            <span className="ev-hero-scroll">{text('Cuộn để khám phá', 'Scroll to explore')}</span>
-            <a
-              className="journey-photo-location"
-              href="https://commons.wikimedia.org/wiki/File:Ha_Long_Bay,_Vietnam,_Islands.jpg"
-              target="_blank"
-              rel="noreferrer"
-            >
-              <Icon name="pin" size={14} />
-              <span>{text('Vịnh Hạ Long, Quảng Ninh', 'Ha Long Bay, Quang Ninh')}</span>
-            </a>
+          <div
+            className="ev-hero-gallery-wrap"
+            role="region"
+            aria-roledescription="carousel"
+            aria-label={text('Bộ sưu tập ảnh điểm đến Việt Nam', 'Vietnam destination photo gallery')}
+            onKeyDown={handleGalleryKeyDown}
+            onTouchStart={handleGalleryTouchStart}
+            onTouchEnd={handleGalleryTouchEnd}
+          >
+            <div className="ev-hero-gallery" role="list">
+              {HERO_SLIDES.map((slide, index) => {
+                const isActive = activeSlideIndex === index;
+                const title = locale === 'en' ? slide.titleEn : slide.titleVi;
+                const region = locale === 'en' ? slide.regionEn : slide.regionVi;
+                const desc = locale === 'en' ? slide.descEn : slide.descVi;
+                const matched = findMatchedPlace(slide);
+                const imgBroken = brokenSlides.has(slide.id);
+
+                return (
+                  <article
+                    key={slide.id}
+                    role="listitem"
+                    className={`ev-gallery-card ${isActive ? 'is-active' : ''}`}
+                    aria-current={isActive ? 'true' : undefined}
+                    onPointerEnter={e => handleSlidePointerEnter(index, e.pointerType)}
+                    onPointerLeave={clearSlideHoverTimer}
+                  >
+                    {!imgBroken ? (
+                      <img
+                        src={slide.image}
+                        alt={locale === 'en' ? slide.altEn : slide.altVi}
+                        width="900"
+                        height="1200"
+                        loading={index === 0 ? 'eager' : 'lazy'}
+                        fetchPriority={index === 0 ? 'high' : 'auto'}
+                        onError={() => setBrokenSlides(prev => new Set(prev).add(slide.id))}
+                      />
+                    ) : (
+                      <div className="ev-gallery-fallback" aria-hidden="true">
+                        <Icon name="compass" size={32} />
+                      </div>
+                    )}
+                    <div className="ev-gallery-shade" aria-hidden="true" />
+                    <div className="ev-gallery-body">
+                      <button
+                        type="button"
+                        className="ev-gallery-select"
+                        aria-expanded={isActive}
+                        aria-label={text(`Chọn ảnh ${title}`, `Select ${title}`)}
+                        onClick={() => setActiveSlideIndex(index)}
+                        onFocus={() => setActiveSlideIndex(index)}
+                      >
+                        <span className="ev-gallery-region">
+                          <Icon name="pin" size={12} />
+                          <span>{region}</span>
+                        </span>
+                        <h2 className="ev-gallery-title">{title}</h2>
+                      </button>
+                      <div className="ev-gallery-expandable" aria-hidden={!isActive}>
+                        <p className="ev-gallery-desc">{desc}</p>
+                        <button
+                          type="button"
+                          className="ev-gallery-open"
+                          tabIndex={isActive ? 0 : -1}
+                          onClick={() => openSlideDestination(slide)}
+                        >
+                          <span>
+                            {matched
+                              ? text('Xem chi tiết', 'View details')
+                              : text(`Khám phá ${region}`, `Explore ${region}`)}
+                          </span>
+                          <Icon name="arrow" size={14} />
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+
+            <div className="ev-hero-gallery-controls">
+              <div className="ev-gallery-status" aria-live="polite">
+                <span className="ev-gallery-counter">
+                  {String(activeSlideIndex + 1).padStart(2, '0')} / {String(HERO_SLIDES.length).padStart(2, '0')}
+                </span>
+                <span className="ev-gallery-current-name">
+                  {locale === 'en' ? activeSlide.titleEn : activeSlide.titleVi}
+                </span>
+              </div>
+              <div className="ev-gallery-dots" role="tablist" aria-label={text('Chọn ảnh điểm đến', 'Select slide')}>
+                {HERO_SLIDES.map((slide, idx) => (
+                  <button
+                    key={slide.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={activeSlideIndex === idx}
+                    aria-label={text(`Ảnh ${idx + 1}: ${slide.titleVi}`, `Slide ${idx + 1}: ${slide.titleEn}`)}
+                    className={`ev-gallery-dot ${activeSlideIndex === idx ? 'is-active' : ''}`}
+                    onClick={() => setActiveSlideIndex(idx)}
+                  />
+                ))}
+              </div>
+              <div className="ev-gallery-arrows">
+                <button
+                  type="button"
+                  className="ev-gallery-arrow"
+                  aria-label={text('Ảnh trước', 'Previous destination')}
+                  onClick={() => stepSlide(-1)}
+                >
+                  <Icon name="arrowLeft" size={16} />
+                </button>
+                <button
+                  type="button"
+                  className="ev-gallery-arrow"
+                  aria-label={text('Ảnh tiếp theo', 'Next destination')}
+                  onClick={() => stepSlide(1)}
+                >
+                  <Icon name="arrow" size={16} />
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       </section>
 
-      {/* 2. SLIM CONTINUOUS DESTINATION MARQUEE TICKER */}
-      <nav className="ev-ticker" aria-label={text('Điểm đến nhanh', 'Quick destination picks')}>
-        <div className="ev-ticker-track">
-          <div className="ev-ticker-group">
-            {tickerDestinations.map(item => (
-              <button
-                key={item.label}
-                type="button"
-                className="ev-ticker-item"
-                onClick={() => quickExplore(item.query)}
-              >
-                <span className="ev-ticker-dot" aria-hidden="true" />
-                <span>{item.label}</span>
-              </button>
-            ))}
-          </div>
-          <div className="ev-ticker-group" aria-hidden="true">
-            {tickerDestinations.map(item => (
-              <button
-                key={`${item.label}-dup`}
-                type="button"
-                tabIndex={-1}
-                className="ev-ticker-item"
-                onClick={() => quickExplore(item.query)}
-              >
-                <span className="ev-ticker-dot" aria-hidden="true" />
-                <span>{item.label}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-      </nav>
-
-      {/* 3. SECTION 1 — DESTINATION EXPLORER + 3x3 PHOTO CARD GRID */}
+      {/* 2. DESTINATION EXPLORER + 3x3 PHOTO CARD GRID */}
       <section
         className="ev-section ev-section-light"
         ref={results}
@@ -734,7 +799,7 @@ export function ExploreSection({ travel, onNavigateToTrip, onNavigate, busy = fa
         <div className="ev-wrap">
           <div className="ev-section-header">
             <div className="ev-section-heading-group" data-ev-reveal="float">
-              <span className="ev-eyebrow">{text('BẢN ĐỒ ĐIỂM ĐẾN', 'TOP DESTINATIONS')}</span>
+              <span className="ev-eyebrow">{text('KHÁM PHÁ ĐIỂM ĐẾN', 'TOP DESTINATIONS')}</span>
               <h2 id="destinations-title">
                 {text('Bản đồ sẽ đưa bạn', 'Where will the map')}
                 <br />
@@ -865,8 +930,8 @@ export function ExploreSection({ travel, onNavigateToTrip, onNavigate, busy = fa
                   description={
                     fixtures.length
                       ? text(
-                          'Danh mục Catalog đang chờ nạp điểm đến thực tế. Bạn có thể mở dữ liệu kiểm thử bên dưới hoặc khám phá các miền đất biên tập.',
-                          'The catalog is waiting for live destinations. You can view the test records below or browse our editorial picks.',
+                          'Danh mục Catalog đang chờ nạp điểm đến thực tế. Bạn có thể mở dữ liệu kiểm thử bên dưới hoặc điều chỉnh bộ lọc.',
+                          'The catalog is waiting for live destinations. You can view the test records below or adjust your filters.',
                         )
                       : text('Thử một từ khóa khác hoặc chọn lại bộ lọc.', 'Try another search or adjust your filters.')
                   }
@@ -903,15 +968,22 @@ export function ExploreSection({ travel, onNavigateToTrip, onNavigate, busy = fa
             </>
           )}
 
-          {!error && visible.length > 0 && (
+          {!error && visible.length > 0 && canLoadMore && (
             <div className="journey-more">
               <button
                 type="button"
                 className="ev-pill-dark"
-                disabled={busy}
-                onClick={() => onNavigate?.('Gợi ý')}
+                disabled={busy || loading}
+                onClick={() => {
+                  if (hasMoreLocal) setExpanded(true);
+                  else if (cursor) void loadPlaces(appliedQuery, category, cursor);
+                }}
               >
-                <span>{text('Xem thêm điểm đến', 'Explore more recommendations')}</span>
+                <span>
+                  {loading
+                    ? text('Đang tải thêm...', 'Loading more...')
+                    : text('Xem thêm điểm đến', 'Load more destinations')}
+                </span>
                 <Icon name="arrow" size={16} />
               </button>
             </div>
@@ -919,567 +991,294 @@ export function ExploreSection({ travel, onNavigateToTrip, onNavigate, busy = fa
         </div>
       </section>
 
-      {/* 4. SECTION 2 — TRAVEL MOOD ACCORDION ("Pick a feeling, we'll find the place") */}
-      <section className="ev-section ev-section-light ev-moods" aria-labelledby="moods-title">
-        <div className="ev-wrap">
-          <div className="ev-section-header">
-            <div className="ev-section-heading-group" data-ev-reveal="float">
-              <span className="ev-eyebrow">{text('PHONG CÁCH DU LỊCH', 'TRAVEL STYLES')}</span>
-              <h2 id="moods-title">
-                {text('Chọn một ', 'Pick a ')}
-                <em>{text('cảm hứng,', 'feeling,')}</em>
-                <br />
-                {text('chúng tôi tìm điểm đến.', "we'll find the place.")}
-              </h2>
-              <p className="ev-section-lead">
-                {text(
-                  'Chọn không gian bạn đang tìm kiếm để lọc nhanh các điểm đến phù hợp nhất.',
-                  'Select a travel mood to highlight destinations matching your rhythm.',
-                )}
-              </p>
-            </div>
-            <button type="button" className="ev-pill-outline" onClick={() => onNavigate?.('Gợi ý')}>
-              <Icon name="sparkle" size={16} />
-              <span>{text('Xem gợi ý AI', 'AI Recommendations')}</span>
-            </button>
-          </div>
-
-          <div className="ev-mood-accordion" role="list" aria-label={text('Phong cách du lịch', 'Travel moods')}>
-            {travelMoods.map((mood, index) => {
-              const isActive = activeMoodIndex === index;
-              return (
-                <article
-                  key={mood.id}
-                  role="listitem"
-                  className={`ev-mood-card ${isActive ? 'is-active' : ''}`}
-                  onMouseEnter={() => setActiveMoodIndex(index)}
-                >
-                  <img src={mood.image} alt={mood.alt} loading="lazy" width="900" height="600" />
-                  <div className="ev-mood-shade" aria-hidden="true" />
-                  {isActive && (
-                    <button
-                      type="button"
-                      className="ev-mood-action-dot"
-                      aria-label={text(`Khám phá ${mood.titleVi}`, `Explore ${mood.titleEn}`)}
-                      onClick={() => quickExplore(mood.query)}
-                    >
-                      <Icon name="arrow" size={16} />
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className="ev-mood-trigger"
-                    aria-expanded={isActive}
-                    onClick={() => {
-                      if (isActive) quickExplore(mood.query);
-                      else setActiveMoodIndex(index);
-                    }}
-                  >
-                    <span className="ev-mood-icon" aria-hidden="true">
-                      <Icon name={mood.icon} size={17} />
-                    </span>
-                    <h3>{locale === 'en' ? mood.titleEn : mood.titleVi}</h3>
-                    {isActive && (
-                      <p className="ev-mood-desc">{locale === 'en' ? mood.descEn : mood.descVi}</p>
-                    )}
-                  </button>
-                </article>
-              );
-            })}
-          </div>
-        </div>
-      </section>
-
-      {/* 5. SECTION 3 — FEATURED ITINERARIES / HIGHLIGHTS CAROUSEL */}
-      <section className="ev-section ev-section-white" aria-labelledby="itineraries-title">
-        <div className="ev-wrap">
-          <div className="ev-section-header">
-            <div className="ev-section-heading-group" data-ev-reveal="float">
-              <span className="ev-eyebrow">{text('HÀNH TRÌNH NỔI BẬT', 'CURATED HIGHLIGHTS')}</span>
-              <h2 id="itineraries-title">
-                {text('Những điểm dừng du khách', 'Itineraries our travelers')}
-                <br />
-                {text('không ngừng ', "can't stop ")}
-                <em>{text('nhắc đến.', 'talking about.')}</em>
-              </h2>
-              <p className="ev-section-lead">
-                {text(
-                  'Chọn một điểm đến tiêu biểu để xem chi tiết, đánh giá cộng đồng hoặc thêm thẳng vào lịch trình.',
-                  'Pick a standout stop to inspect community reviews, pricing, and route details.',
-                )}
-              </p>
-            </div>
-            <button type="button" className="ev-pill-outline" onClick={() => onNavigateToTrip?.()}>
-              <Icon name="route" size={16} />
-              <span>{text('Lập lịch trình', 'Plan a Trip')}</span>
-            </button>
-          </div>
-
-          <div className="ev-itinerary-track" ref={itineraryTrackRef}>
-            {photographedPlaces.length >= 4
-              ? photographedPlaces.map(place => {
-                  const id = String(place.place_id ?? place.id);
-                  const img = placeImage(place);
-                  const rawRating = place.rating ?? place.average_rating ?? place.rating_avg;
-                  const ratingVal =
-                    rawRating != null && rawRating !== '' && Number.isFinite(Number(rawRating))
-                      ? Number(rawRating)
-                      : null;
-                  const categoryLabel =
-                    typeof place.category_name === 'string'
-                      ? String(locale === 'en' ? place.category_name_en ?? place.category_name : place.category_name)
-                      : text('Điểm đến', 'Destination');
-
-                  return (
-                    <article key={id} className="ev-itinerary-card">
-                      <div className="ev-itinerary-media">
-                        <img
-                          src={img}
-                          alt={nameOf(place)}
-                          loading="lazy"
-                          referrerPolicy="no-referrer"
-                          width="640"
-                          height="400"
-                          onError={e => {
-                            e.currentTarget.style.visibility = 'hidden';
-                          }}
-                        />
-                        <span className="ev-itinerary-badge">{categoryLabel}</span>
-                        {ratingVal !== null && (
-                          <span className="ev-itinerary-rating">
-                            <Icon name="star" size={12} weight="fill" />
-                            {ratingVal.toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-US')}
-                          </span>
-                        )}
-                      </div>
-                      <div className="ev-itinerary-body">
-                        <span className="ev-itinerary-loc">
-                          {typeof place.address === 'string' && place.address
-                            ? place.address
-                            : text('Việt Nam', 'Vietnam')}
-                        </span>
-                        <h3>{nameOf(place)}</h3>
-                        <p>
-                          {typeof place.description === 'string' && place.description
-                            ? place.description
-                            : text(
-                                'Xem thông tin chi tiết, vị trí trên bản đồ và đánh giá từ du khách.',
-                                'View full details, map coordinates, and traveler reviews.',
-                              )}
-                        </p>
-                        <div className="ev-itinerary-footer">
-                          <div className="ev-itinerary-price">
-                            <span>{text('Tham khảo', 'Estimate')}</span>
-                            <strong>{formatHighlightPrice(place)}</strong>
-                          </div>
-                          <button
-                            type="button"
-                            className="ev-circle-arrow"
-                            aria-label={`${text('Xem chi tiết', 'View details')} ${nameOf(place)}`}
-                            onClick={() => void selectPlace(place)}
-                          >
-                            <Icon name="arrow" size={15} />
-                          </button>
-                        </div>
-                      </div>
-                    </article>
-                  );
-                })
-              : curatedHighlightFallbacks.map(item => (
-                  <article key={item.key} className="ev-itinerary-card">
-                    <div className="ev-itinerary-media">
-                      <img
-                        src={item.image}
-                        alt={locale === 'en' ? item.titleEn : item.titleVi}
-                        loading="lazy"
-                        width="640"
-                        height="400"
-                      />
-                      <span className="ev-itinerary-badge">
-                        {locale === 'en' ? item.categoryEn : item.categoryVi}
-                      </span>
-                      <span className="ev-itinerary-rating">
-                        {locale === 'en' ? item.badgeEn : item.badgeVi}
-                      </span>
-                    </div>
-                    <div className="ev-itinerary-body">
-                      <span className="ev-itinerary-loc">
-                        {locale === 'en' ? item.locationEn : item.locationVi}
-                      </span>
-                      <h3>{locale === 'en' ? item.titleEn : item.titleVi}</h3>
-                      <p>{locale === 'en' ? item.descEn : item.descVi}</p>
-                      <div className="ev-itinerary-footer">
-                        <div className="ev-itinerary-price">
-                          <span>{text('Lộ trình', 'Route')}</span>
-                          <strong>{locale === 'en' ? item.metaEn : item.metaVi}</strong>
-                        </div>
-                        <button
-                          type="button"
-                          className="ev-circle-arrow"
-                          aria-label={text(`Khám phá ${item.query}`, `Explore ${item.query}`)}
-                          onClick={() => quickExplore(item.query)}
-                        >
-                          <Icon name="arrow" size={15} />
-                        </button>
-                      </div>
-                    </div>
-                  </article>
-                ))}
-          </div>
-
-          <div className="ev-itinerary-controls">
-            <button
-              type="button"
-              className="ev-navy-circle"
-              aria-label={text('Cuộn sang trái', 'Scroll left')}
-              onClick={() => scrollItineraries(-1)}
-            >
-              <Icon name="arrowLeft" size={16} />
-            </button>
-            <button
-              type="button"
-              className="ev-navy-circle"
-              aria-label={text('Cuộn sang phải', 'Scroll right')}
-              onClick={() => scrollItineraries(1)}
-            >
-              <Icon name="arrow" size={16} />
-            </button>
-          </div>
-        </div>
-      </section>
-
-      {/* 6. SECTION 4 — VALUE PROPOSITION SPLIT SHOWCASE */}
-      <section className="ev-section ev-section-white ev-value-section" aria-labelledby="plan-title">
-        <div className="ev-wrap ev-value-grid">
-          <div className="ev-value-visual">
-            <div className="ev-value-photo-frame">
-              <img
-                src="/images/editorial/hoi-an.webp"
-                alt={text('Thuyền và đèn lồng trên sông Thu Bồn tại Hội An', 'Lantern boats on the Thu Bon river in Hoi An')}
-                width="1200"
-                height="1600"
-                loading="lazy"
-              />
-            </div>
-            <div className="ev-float-rating">
-              <strong>4.9 <Icon name="star" size={14} weight="fill" /></strong>
-              <span>{text('Đánh giá thực từ du khách', 'Verified traveler notes')}</span>
-            </div>
-            <div className="ev-float-quote">
-              <p>
-                <TypeRevealText
-                  text={text(
-                    '“Tìm điểm đến, xem bản đồ & sắp xếp lịch trình theo ngày — tất cả trong một không gian.”',
-                    '“Discover places, explore maps & organize every day of your trip in one place.”',
-                  )}
-                  speedMs={22}
-                  caretColor="coral"
-                />
-              </p>
-              <span>SmartTravel VN</span>
-            </div>
-          </div>
-
-          <div className="ev-value-copy" data-ev-reveal="float">
-            <span className="ev-eyebrow">{text('CHUYẾN ĐI THEO CÁCH CỦA BẠN', 'THE SMARTTRAVEL DIFFERENCE')}</span>
+      {/* 3. MERGED CONCISE GUIDE SECTION — "CHUYẾN ĐI THEO CÁCH CỦA BẠN" */}
+      <section className="ev-section ev-section-white ev-guide-section" aria-labelledby="plan-title">
+        <div className="ev-wrap ev-guide-grid">
+          <div className="ev-guide-copy" data-ev-reveal="float">
+            <span className="ev-eyebrow">{text('CÁCH SỬ DỤNG', 'HOW IT WORKS')}</span>
             <h2 id="plan-title">
-              {text('Không chỉ gợi ý điểm đến.', 'We design the days')}
-              <br />
-              {text('Thiết kế những ngày bạn sẽ ', "you'll ")}
-              <em>{text('kể mãi', 'remember')}</em>
-              {text(' về sau.', ' for decades.')}
+              {text('Chuyến đi ', 'Your trip, ')}
+              <em>{text('theo cách của bạn.', 'your way.')}</em>
             </h2>
-            <p className="ev-value-desc">
+            <p className="ev-guide-lead">
               {text(
-                'Chọn nơi muốn ghé, lọc theo ngân sách và vị trí thực tế, lưu vào bộ sưu tập cá nhân rồi sắp xếp từng ngày với bản đồ trực quan.',
-                'Filter destinations by region, price, and coordinates, bookmark favorites into collections, and turn them into day-by-day itineraries.',
+                'Ba bước gọn nhẹ để biến danh sách điểm muốn đến thành lịch trình rõ ràng.',
+                'Three simple steps to turn saved places into a clear itinerary.',
               )}
             </p>
 
-            <ul className="ev-value-list">
-              <li data-ev-reveal="float-stagger" style={{ '--ev-delay': '60ms' } as CSSProperties}>
-                <span className="ev-check-badge" aria-hidden="true">
-                  <Icon name="check" size={14} />
+            <ol className="ev-steps-list">
+              <li data-ev-reveal="float-stagger" style={{ '--ev-delay': '40ms' } as CSSProperties}>
+                <span className="ev-step-badge" aria-hidden="true">
+                  <Icon name="search" size={16} />
                 </span>
                 <div>
-                  <strong>{text('Tìm kiếm & lọc chuyên sâu', 'Curated multi-criteria search')}</strong>
+                  <strong>{text('Chọn điểm đến', 'Pick destinations')}</strong>
                   <p>
                     {text(
-                      'Kết hợp tỉnh thành, khu vực du lịch, khoảng giá và bán kính tọa độ thực tế.',
-                      'Combine provinces, travel areas, price ranges, ratings, and geo-radius filters.',
+                      'Tìm theo tỉnh thành, danh mục, ngân sách hoặc xem gợi ý phù hợp sở thích.',
+                      'Filter by province, category, budget, or browse tailored recommendations.',
                     )}
                   </p>
                 </div>
               </li>
-              <li data-ev-reveal="float-stagger" style={{ '--ev-delay': '140ms' } as CSSProperties}>
-                <span className="ev-check-badge" aria-hidden="true">
-                  <Icon name="check" size={14} />
+              <li data-ev-reveal="float-stagger" style={{ '--ev-delay': '110ms' } as CSSProperties}>
+                <span className="ev-step-badge" aria-hidden="true">
+                  <Icon name="route" size={16} />
                 </span>
                 <div>
-                  <strong>{text('Lịch trình theo ngày & Bản đồ', 'Day-by-day planner & Live map')}</strong>
+                  <strong>{text('Sắp xếp từng ngày', 'Arrange each day')}</strong>
                   <p>
                     {text(
-                      'Thêm điểm đến vào từng ngày trong chuyến đi và quan sát lộ trình trên bản đồ Leaflet.',
-                      'Arrange stops across days and inspect every coordinate on an interactive map.',
+                      'Thêm điểm dừng vào từng ngày tham quan và theo dõi vị trí trực quan trên bản đồ.',
+                      'Place stops across daily slots and inspect coordinates on the trip map.',
                     )}
                   </p>
                 </div>
               </li>
-              <li data-ev-reveal="float-stagger" style={{ '--ev-delay': '220ms' } as CSSProperties}>
-                <span className="ev-check-badge" aria-hidden="true">
-                  <Icon name="check" size={14} />
+              <li data-ev-reveal="float-stagger" style={{ '--ev-delay': '180ms' } as CSSProperties}>
+                <span className="ev-step-badge" aria-hidden="true">
+                  <Icon name="check" size={16} />
                 </span>
                 <div>
-                  <strong>{text('Bộ sưu tập & Gợi ý thông minh', 'Collections & Smart ranking')}</strong>
+                  <strong>{text('Lưu và tiếp tục chỉnh sửa', 'Save and refine anytime')}</strong>
                   <p>
                     {text(
-                      'Lưu lại nơi yêu thích, chia sẻ đánh giá cộng đồng và khám phá gợi ý theo ngữ cảnh.',
-                      'Save favorite places, contribute real reviews, and explore context-aware picks.',
+                      'Lưu lịch trình trong tài khoản cá nhân để mở lại và điều chỉnh khi kế hoạch đổi.',
+                      'Keep your itinerary in your account to revisit and update whenever plans change.',
                     )}
                   </p>
                 </div>
               </li>
-            </ul>
+            </ol>
 
-            <button type="button" className="ev-underline-cta" onClick={() => onNavigateToTrip?.()}>
-              <span>{text('Bắt đầu tạo lịch trình', 'Start planning your trip')}</span>
+            <button
+              type="button"
+              className="ev-underline-cta"
+              onClick={() => {
+                if (onNavigateToTripSuggestions) onNavigateToTripSuggestions();
+                else onNavigateToTrip?.();
+              }}
+            >
+              <span>{text('Xem gợi ý lịch trình', 'Browse itinerary suggestions')}</span>
               <Icon name="arrow" size={16} />
             </button>
+          </div>
+
+          <div className="ev-guide-visual" data-ev-reveal="float">
+            <img
+              src="/images/editorial/hoi-an.webp"
+              alt={text('Phố cổ Hội An bên dòng sông Thu Bồn rực sáng đèn lồng', 'Lantern-lit Hoi An Old Town along the Thu Bon River')}
+              width="960"
+              height="680"
+              loading="lazy"
+            />
           </div>
         </div>
       </section>
 
-      {/* 7. SECTION 5 — DEEP OCEAN NAVY CONFIDENCE BAND & COMMUNITY TESTIMONIAL */}
-      <section className="ev-navy-band" aria-labelledby="confidence-title">
+      {/* 3B. COLLECTIONS FEATURE SHOWCASE — REVERSED (IMAGE LEFT, COPY RIGHT) */}
+      <section
+        className="ev-section ev-section-light ev-guide-section ev-guide-collections"
+        aria-labelledby="collections-guide-title"
+      >
+        <div className="ev-wrap ev-guide-grid ev-guide-grid--reversed">
+          <div className="ev-guide-copy" data-ev-reveal="float">
+            <span className="ev-eyebrow">{text('BỘ SƯU TẬP CÁ NHÂN', 'CURATED COLLECTIONS')}</span>
+            <h2 id="collections-guide-title">
+              {text('Lưu giữ cảm hứng ', 'Organize places ')}
+              <em>{text('theo chủ đề riêng.', 'your own way.')}</em>
+            </h2>
+            <p className="ev-guide-lead">
+              {text(
+                'Gom các địa điểm yêu thích thành từng danh sách theo tỉnh thành hoặc mục đích chuyến đi để mở lại bất cứ lúc nào.',
+                'Group favorite spots into lists by province or trip theme so you can revisit them anytime.',
+              )}
+            </p>
+
+            <ol className="ev-steps-list">
+              <li data-ev-reveal="float-stagger" style={{ '--ev-delay': '40ms' } as CSSProperties}>
+                <span className="ev-step-badge" aria-hidden="true">
+                  <Icon name="layers" size={16} />
+                </span>
+                <div>
+                  <strong>{text('Phân nhóm theo tỉnh và chủ đề', 'Group by province and theme')}</strong>
+                  <p>
+                    {text(
+                      'Tạo nhiều bộ sưu tập riêng theo tỉnh thành, mùa du lịch hoặc phong cách bạn yêu thích.',
+                      'Create tailored lists by province, travel season, or the atmosphere you enjoy.',
+                    )}
+                  </p>
+                </div>
+              </li>
+              <li data-ev-reveal="float-stagger" style={{ '--ev-delay': '110ms' } as CSSProperties}>
+                <span className="ev-step-badge" aria-hidden="true">
+                  <Icon name="pin" size={16} />
+                </span>
+                <div>
+                  <strong>{text('Lưu ghi chú và sắp xếp ưu tiên', 'Save notes and reorder stops')}</strong>
+                  <p>
+                    {text(
+                      'Thêm địa điểm thực tế từ danh mục, ghi chú điểm cần nhớ và sắp lại thứ tự dễ dàng.',
+                      'Add real catalog places, keep personal notes, and adjust their priority order.',
+                    )}
+                  </p>
+                </div>
+              </li>
+              <li data-ev-reveal="float-stagger" style={{ '--ev-delay': '180ms' } as CSSProperties}>
+                <span className="ev-step-badge" aria-hidden="true">
+                  <Icon name="share" size={16} />
+                </span>
+                <div>
+                  <strong>{text('Riêng tư hoặc chia sẻ công khai', 'Keep private or share publicly')}</strong>
+                  <p>
+                    {text(
+                      'Chủ động đặt chế độ riêng tư cá nhân hoặc công khai để chia sẻ cùng bạn đồng hành.',
+                      'Choose private lists for personal planning or public collections for travel companions.',
+                    )}
+                  </p>
+                </div>
+              </li>
+            </ol>
+
+            <button
+              type="button"
+              className="ev-underline-cta"
+              onClick={() => onNavigate?.('Bộ sưu tập')}
+            >
+              <span>{text('Khám phá Bộ sưu tập', 'Explore collections')}</span>
+              <Icon name="arrow" size={16} />
+            </button>
+          </div>
+
+          <div className="ev-guide-visual" data-ev-reveal="float">
+            <img
+              src="/images/editorial/da-nang.webp"
+              alt={text('Bãi biển Mỹ Khê với làn nước xanh và bãi cát mịn tại Đà Nẵng', 'My Khe Beach coastline in Da Nang')}
+              width="960"
+              height="680"
+              loading="lazy"
+            />
+          </div>
+        </div>
+      </section>
+
+      {/* 3C. RECOMMENDATIONS FEATURE SHOWCASE — ZIG-ZAG (COPY LEFT, IMAGE RIGHT) */}
+      <section
+        className="ev-section ev-section-white ev-guide-section ev-guide-recommendations"
+        aria-labelledby="recommendations-guide-title"
+      >
+        <div className="ev-wrap ev-guide-grid">
+          <div className="ev-guide-copy" data-ev-reveal="float">
+            <span className="ev-eyebrow">{text('GỢI Ý THÔNG MINH', 'SMART RECOMMENDATIONS')}</span>
+            <h2 id="recommendations-guide-title">
+              {text('Gợi ý điểm đến ', 'Recommendations ')}
+              <em>{text('đúng nhịp hành trình.', 'tuned to your trip.')}</em>
+            </h2>
+            <p className="ev-guide-lead">
+              {text(
+                'Xếp hạng điểm đến phù hợp theo sở thích, thời tiết thực tế và ngân sách, rồi đưa thẳng vào lịch trình của bạn.',
+                'Rank destinations by preferences, real weather, and budget, then add them straight to your itinerary.',
+              )}
+            </p>
+
+            <ol className="ev-steps-list">
+              <li data-ev-reveal="float-stagger" style={{ '--ev-delay': '40ms' } as CSSProperties}>
+                <span className="ev-step-badge" aria-hidden="true">
+                  <Icon name="filter" size={16} />
+                </span>
+                <div>
+                  <strong>{text('Lọc theo sở thích và ngân sách', 'Filter by taste and budget')}</strong>
+                  <p>
+                    {text(
+                      'Chọn trải nghiệm mong muốn như biển, núi, di sản, ẩm thực cùng khung giờ và mức chi tiêu phù hợp.',
+                      'Pick desired experiences like sea, mountain, heritage, or street food with your time slot and budget.',
+                    )}
+                  </p>
+                </div>
+              </li>
+              <li data-ev-reveal="float-stagger" style={{ '--ev-delay': '110ms' } as CSSProperties}>
+                <span className="ev-step-badge" aria-hidden="true">
+                  <Icon name="sparkle" size={16} />
+                </span>
+                <div>
+                  <strong>{text('Xếp hạng kèm ngữ cảnh thời tiết', 'Weather-aware ranking')}</strong>
+                  <p>
+                    {text(
+                      'Kết hợp đặc điểm địa điểm, đánh giá thực tế và điều kiện thời tiết hiện hành tại khu vực.',
+                      'Combine place attributes, verified traveler reviews, and current local weather conditions.',
+                    )}
+                  </p>
+                </div>
+              </li>
+              <li data-ev-reveal="float-stagger" style={{ '--ev-delay': '180ms' } as CSSProperties}>
+                <span className="ev-step-badge" aria-hidden="true">
+                  <Icon name="route" size={16} />
+                </span>
+                <div>
+                  <strong>{text('Đưa thẳng vào chuyến đi', 'Add straight to your trip')}</strong>
+                  <p>
+                    {text(
+                      'Thêm địa điểm gợi ý trực tiếp vào ngày tham quan trong lịch trình cá nhân chỉ với một thao tác.',
+                      'Send recommended spots directly into a trip day in one click without re-searching.',
+                    )}
+                  </p>
+                </div>
+              </li>
+            </ol>
+
+            <button
+              type="button"
+              className="ev-underline-cta"
+              onClick={() => onNavigate?.('Gợi ý')}
+            >
+              <span>{text('Mở trang Gợi ý', 'Open Recommendations')}</span>
+              <Icon name="arrow" size={16} />
+            </button>
+          </div>
+
+          <div className="ev-guide-visual" data-ev-reveal="float">
+            <img
+              src="/images/editorial/da-lat.webp"
+              alt={text('Hồ Xuân Hương và rừng thông trong sương sớm tại Đà Lạt', 'Xuan Huong Lake and pine hills in Da Lat')}
+              width="960"
+              height="680"
+              loading="lazy"
+            />
+          </div>
+        </div>
+      </section>
+
+      {/* 4. COMPACT COMMUNITY & CATALOG OVERVIEW BAND */}
+      <section className="ev-navy-band ev-navy-compact" aria-labelledby="confidence-title">
         <div className="ev-wrap">
           <div className="ev-navy-header" data-ev-reveal="float">
             <div>
               <span className="ev-eyebrow ev-eyebrow-coral">
-                {text('ĐỒNG HÀNH TRÊN MỌI CUNG ĐƯỜNG', 'WHY TRAVELERS TRUST SMARTTRAVEL')}
+                {text('CỘNG ĐỒNG DU KHÁCH', 'TRAVELER COMMUNITY')}
               </span>
               <h2 id="confidence-title">
-                {text('Vững tâm trên ', 'Confidence built')}
-                <br />
-                <em>{text('mọi', 'into every')}</em>
-                {text(' chặng đường.', ' mile.')}
+                {text('Dữ liệu minh bạch từ ', 'Grounded in ')}
+                <em>{text('trải nghiệm thực.', 'real journeys.')}</em>
               </h2>
             </div>
-            <p className="ev-navy-lead">
-              <TypeRevealText
-                text={text(
-                  'Dữ liệu địa điểm minh bạch, tích hợp bản đồ thực tế và cộng đồng chia sẻ trải nghiệm bản địa khắp Việt Nam.',
-                  'Transparent destination records, live map coordinates, and authentic notes from travelers across Vietnam.',
-                )}
-                speedMs={20}
-                caretColor="sky"
-              />
-            </p>
-          </div>
-
-          <div className="ev-stats-grid">
-            <div className="ev-stat-item" data-ev-reveal="float-stagger" style={{ '--ev-delay': '40ms' } as CSSProperties}>
-              <strong>{destinations.length > 0 ? `${destinations.length}+` : '—'}</strong>
-              <span>{text('Điểm đến khả dụng', 'Catalog destinations')}</span>
+            <div className="ev-compact-stats">
+              <div className="ev-stat-item">
+                <strong>{destinations.length > 0 ? `${destinations.length}+` : '—'}</strong>
+                <span>{text('Điểm đến khả dụng', 'Catalog places')}</span>
+              </div>
+              <div className="ev-stat-item">
+                <strong>{provinceCount > 0 ? provinceCount : '—'}</strong>
+                <span>{text('Tỉnh thành có dữ liệu', 'Covered provinces')}</span>
+              </div>
+              <div className="ev-stat-item">
+                <strong>{cleanCategories.length > 0 ? cleanCategories.length : '—'}</strong>
+                <span>{text('Danh mục trải nghiệm', 'Categories')}</span>
+              </div>
             </div>
-            <div className="ev-stat-item" data-ev-reveal="float-stagger" style={{ '--ev-delay': '110ms' } as CSSProperties}>
-              <strong>{provinceCount > 0 ? provinceCount : '63'}</strong>
-              <span>{text('Tỉnh thành & khu vực', 'Provinces & regions')}</span>
-            </div>
-            <div className="ev-stat-item" data-ev-reveal="float-stagger" style={{ '--ev-delay': '180ms' } as CSSProperties}>
-              <strong>{cleanCategories.length > 0 ? cleanCategories.length : '6+'}</strong>
-              <span>{text('Danh mục trải nghiệm', 'Experience categories')}</span>
-            </div>
-            <div className="ev-stat-item" data-ev-reveal="float-stagger" style={{ '--ev-delay': '250ms' } as CSSProperties}>
-              <strong>24/7</strong>
-              <span>{text('Lập lịch trình & đồng bộ', 'Trip planning & sync')}</span>
-            </div>
-          </div>
-
-          <div className="ev-trust-grid">
-            <button type="button" className="ev-trust-card" data-ev-reveal="float-stagger" style={{ '--ev-delay': '60ms' } as CSSProperties} onClick={() => onNavigate?.('Bản đồ')}>
-              <span className="ev-trust-icon" aria-hidden="true">
-                <Icon name="map" size={18} />
-              </span>
-              <h3>{text('Bản đồ tương tác', 'Interactive Map')}</h3>
-              <p>
-                {text(
-                  'Xem tọa độ thực tế và khám phá các điểm lân cận trực quan theo khu vực.',
-                  'Inspect real coordinates and nearby spots visually across Vietnam.',
-                )}
-              </p>
-            </button>
-            <button type="button" className="ev-trust-card" data-ev-reveal="float-stagger" style={{ '--ev-delay': '130ms' } as CSSProperties} onClick={() => onNavigate?.('Gợi ý')}>
-              <span className="ev-trust-icon" aria-hidden="true">
-                <Icon name="sparkle" size={18} />
-              </span>
-              <h3>{text('Gợi ý theo nhu cầu', 'Smart Ranking')}</h3>
-              <p>
-                {text(
-                  'Xếp hạng điểm đến phù hợp thời tiết, sở thích và ngân sách cá nhân.',
-                  'Context-aware destination ranking tuned to preferences and budget.',
-                )}
-              </p>
-            </button>
-            <button type="button" className="ev-trust-card" data-ev-reveal="float-stagger" style={{ '--ev-delay': '200ms' } as CSSProperties} onClick={() => onNavigate?.('Bộ sưu tập')}>
-              <span className="ev-trust-icon" aria-hidden="true">
-                <Icon name="layers" size={18} />
-              </span>
-              <h3>{text('Bộ sưu tập riêng', 'Curated Collections')}</h3>
-              <p>
-                {text(
-                  'Lưu giữ danh sách điểm đến yêu thích theo tỉnh thành cho từng mùa đi.',
-                  'Organize favorite places by province for every upcoming getaway.',
-                )}
-              </p>
-            </button>
-            <button type="button" className="ev-trust-card" data-ev-reveal="float-stagger" style={{ '--ev-delay': '270ms' } as CSSProperties} onClick={() => onNavigateToTrip?.()}>
-              <span className="ev-trust-icon" aria-hidden="true">
-                <Icon name="route" size={18} />
-              </span>
-              <h3>{text('Lịch trình chi tiết', 'Trip Timeline')}</h3>
-              <p>
-                {text(
-                  'Sắp xếp các chặng theo ngày, ghi chú và theo dõi lộ trình dễ dàng.',
-                  'Structure daily stops, notes, and travel segments effortlessly.',
-                )}
-              </p>
-            </button>
           </div>
 
           <CommunityStories travel={travel} places={destinations} />
-        </div>
-      </section>
-
-      {/* 8. SECTION 6 — FIELD NOTES / EDITORIAL GUIDES */}
-      <section className="ev-section ev-section-light" aria-labelledby="editorial-title">
-        <div className="ev-wrap">
-          <div className="ev-section-header">
-            <div className="ev-section-heading-group" data-ev-reveal="float">
-              <span className="ev-eyebrow">{text('CẨM NANG & ĐIỂM ĐẾN BIÊN TẬP', 'THE JOURNAL')}</span>
-              <h2 id="editorial-title">
-                {text('Ghi chép cho người', 'Field notes for the')}
-                <br />
-                <em>{text('đam mê xê dịch.', 'well-traveled.')}</em>
-              </h2>
-              <p className="ev-section-lead">
-                {text(
-                  'Những miền đất giàu bản sắc để khơi gợi cảm hứng cho chuyến đi tiếp theo.',
-                  'Editorial stories and destination snapshots across Vietnam.',
-                )}
-              </p>
-            </div>
-            <button type="button" className="ev-pill-outline" onClick={() => onNavigate?.('Bộ sưu tập')}>
-              <Icon name="layers" size={16} />
-              <span>{text('Mở bộ sưu tập', 'Open Collections')}</span>
-            </button>
-          </div>
-
-          <div className="ev-notes-grid">
-            {fieldNotes.map(note => (
-              <article key={note.name} className="ev-note-card">
-                <div className="ev-note-media">
-                  <img src={note.image} alt={note.alt} loading="lazy" width="800" height="540" />
-                  <span className="ev-note-tag">{locale === 'en' ? note.tagEn : note.tagVi}</span>
-                </div>
-                <div className="ev-note-body">
-                  <h3>{locale === 'en' ? note.titleEn : note.titleVi}</h3>
-                  <p>{locale === 'en' ? note.descEn : note.descVi}</p>
-                  <div className="ev-note-footer">
-                    <span>{note.name}</span>
-                    <button
-                      type="button"
-                      className="ev-note-link"
-                      onClick={() => quickExplore(note.name)}
-                    >
-                      <span>{text(`Khám phá`, `Explore`)}</span>
-                      <Icon name="arrow" size={14} />
-                    </button>
-                  </div>
-                </div>
-              </article>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* 9. SECTION 7 — FULL-BLEED FINALE CTA */}
-      <section className="ev-finale cinematic-finale" aria-labelledby="finale-title">
-        <img
-          src="/images/editorial/marble-mountains.webp"
-          alt={text('Danh thắng Ngũ Hành Sơn hùng vĩ tại Đà Nẵng', 'Marble Mountains landscape in Da Nang')}
-          loading="lazy"
-          width="1280"
-          height="783"
-        />
-        <div className="ev-finale-shade" aria-hidden="true" />
-        <div className="ev-finale-content" data-ev-reveal="float">
-          <span className="ev-hero-eyebrow">{text('HÀNH TRÌNH CÒN Ở PHÍA TRƯỚC', 'READY TO EXPLORE?')}</span>
-          <h2 id="finale-title">
-            {text('Hành trình tiếp theo', 'Your Next Adventure')}
-            <br />
-            {text('Bắt đầu ', 'Starts ')}
-            <em>{text('tại đây.', 'here.')}</em>
-          </h2>
-          <p>
-            <TypeRevealText
-              text={text(
-                'Lưu những điểm đến bạn yêu, kiểm tra trên bản đồ và dựng lịch trình hoàn chỉnh chỉ trong vài phút.',
-                'Save the places you love, verify routes on the map, and shape your next itinerary in minutes.',
-              )}
-              speedMs={20}
-              caretColor="coral"
-            />
-          </p>
-          <div className="ev-finale-actions">
-            <button type="button" className="ev-btn-coral" onClick={() => onNavigateToTrip?.()}>
-              <span>{text('Lập lịch trình ngay', 'Start Planning')}</span>
-              <span className="ev-btn-coral-badge" aria-hidden="true">
-                <Icon name="arrow" size={14} />
-              </span>
-            </button>
-            <button type="button" className="ev-btn-glass" onClick={() => onNavigate?.('Bản đồ')}>
-              <span>{text('Xem bản đồ', 'Explore Map')}</span>
-            </button>
-          </div>
-        </div>
-      </section>
-
-      {/* 10. SECTION 8 — DEEP NAVY QUICK DISCOVERY STRIP */}
-      <section className="ev-newsletter-band" aria-label={text('Tìm kiếm nhanh điểm đến', 'Quick destination discovery')}>
-        <div className="ev-wrap ev-newsletter-inner">
-          <div className="ev-newsletter-copy" data-ev-reveal="float">
-            <span className="ev-eyebrow ev-eyebrow-coral">
-              {text('KHÁM PHÁ NHANH', 'QUICK DISCOVERY')}
-            </span>
-            <h2>
-              {text('Hành trình, mùa đẹp', 'Journeys, secret')}
-              <br />
-              {text('& điểm đến ẩn giấu', 'seasons & hidden')}
-              <br />
-              {text('— dành riêng cho bạn.', 'gems — on demand.')}
-            </h2>
-          </div>
-
-          <form className="ev-newsletter-form" onSubmit={submitQuickSearch}>
-            <div className="ev-newsletter-input-wrap">
-              <input
-                type="search"
-                value={quickQuery}
-                onChange={e => setQuickQuery(e.target.value)}
-                placeholder={text('Nhập điểm đến: Hội An, Đà Lạt, Phú Quốc...', 'Enter a place: Hoi An, Da Lat, Ha Long...')}
-                aria-label={text('Tìm nhanh điểm đến', 'Quick destination search')}
-              />
-              <button type="submit" className="ev-newsletter-btn">
-                {text('Khám phá', 'Explore')}
-              </button>
-            </div>
-            <p className="ev-newsletter-hint">
-              {text(
-                'Tìm ngay trong danh mục SmartTravel VN và cuộn tới kết quả.',
-                'Searches the live SmartTravel VN catalog immediately.',
-              )}
-            </p>
-          </form>
         </div>
       </section>
     </div>

@@ -100,7 +100,7 @@ export function PlaceCard({ place, isFavorite = false, onToggleFavorite, onSelec
               <button
                 type="button"
                 className="place-card-favorite-btn"
-                aria-label={`${favorite ? 'Bỏ lưu' : 'Lưu'} ${name}`}
+                aria-label={text(`${favorite ? 'Bỏ lưu' : 'Lưu'} ${name}`, `${favorite ? 'Remove' : 'Save'} ${name}`)}
                 aria-pressed={favorite}
                 onClick={event => {
                   event.stopPropagation();
@@ -161,7 +161,7 @@ export function PlaceCard({ place, isFavorite = false, onToggleFavorite, onSelec
     <article className="travel-card place-card" data-place-id={placeId}>
       <div className="place-card-img-wrapper">
         {imageUrl ? <img src={imageUrl} alt={name} className="place-card-img" width="640" height="480" loading="lazy" referrerPolicy="no-referrer" onError={() => setImageIndex(index => index + 1)} /> : <div className="place-photo-missing"><Icon name="map" size={36} /><span>{text('Ảnh địa điểm đang được cập nhật', 'Destination photo coming soon')}</span></div>}
-        {onToggleFavorite && <button type="button" className="place-card-favorite-btn" aria-label={`${favorite ? 'Bỏ lưu' : 'Lưu'} ${name}`} aria-pressed={favorite} onClick={() => void handleFavoriteClick()} disabled={busy || toggling || favoriteDisabled}><Icon name="heart" size={20} /></button>}
+        {onToggleFavorite && <button type="button" className="place-card-favorite-btn" aria-label={text(`${favorite ? 'Bỏ lưu' : 'Lưu'} ${name}`, `${favorite ? 'Remove' : 'Save'} ${name}`)} aria-pressed={favorite} onClick={() => void handleFavoriteClick()} disabled={busy || toggling || favoriteDisabled}><Icon name="heart" size={20} /></button>}
       </div>
       <div className="destination-copy">
         {typeof place.category_name === 'string' && <span className="destination-category">{String(locale === 'en' ? place.category_name_en ?? place.category_name : place.category_name)}</span>}

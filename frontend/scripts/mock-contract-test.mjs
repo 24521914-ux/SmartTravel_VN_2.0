@@ -341,3 +341,26 @@ test('requestWithMeta exposes X-Email-Verification-Required header and authPolic
   const fallbackGoogle = resolveSocialProviderId('google', null, 'fallback-client-id');
   assert.deepEqual(fallbackGoogle, { enabled: true, id: 'fallback-client-id', source: 'fallback' });
 });
+
+test('stale bearer on public catalog GET retries anonymously after throwing refresh', async () => {
+  const tokens = memoryTokenStore(pair('expired'));
+  const authHeaders = [];
+  const api = new ApiClient({
+    tokenStore: tokens,
+    refreshSession: async () => {
+      tokens.set(null);
+      throw new Error('SESSION_EXPIRED');
+    },
+    fetchImpl: async (_url, options) => {
+      authHeaders.push(options.headers.Authorization ?? null);
+      if (options.headers.Authorization) {
+        return new Response(JSON.stringify({ code: 'UNAUTHORIZED', message: 'Expired' }), { status: 401 });
+      }
+      return response({ items: [{ place_id: 'pub-1', name: 'Hội An' }], next_cursor: null });
+    }
+  });
+  const result = await api.request('catalog', '/api/v1/places?limit=12');
+  assert.deepEqual(authHeaders, ['Bearer access-expired', null]);
+  assert.equal(result.items.length, 1);
+  assert.equal(tokens.get(), null);
+});

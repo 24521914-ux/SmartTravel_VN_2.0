@@ -46,9 +46,8 @@ export function AppHeader({
   const tabs = [
     { id: 'Khám phá', label: text('Khám phá', 'Explore'), icon: 'compass' },
     { id: 'Gợi ý', label: text('Gợi ý', 'Recommendations'), icon: 'sparkle' },
-    { id: 'Bản đồ', label: text('Bản đồ', 'Map'), icon: 'map' },
-    { id: 'Bộ sưu tập', label: text('Bộ sưu tập', 'Collections'), icon: 'layers' },
     { id: 'Chuyến đi', label: text('Chuyến đi', 'Trips'), icon: 'route' },
+    { id: 'Bộ sưu tập', label: text('Bộ sưu tập', 'Collections'), icon: 'layers' },
     { id: 'Tài khoản', label: text('Tài khoản', 'Account'), icon: 'user' },
     ...(isAuthenticated ? [{ id: 'Thông báo', label: text('Thông báo', 'Notifications'), icon: 'bell' }] : []),
     ...(isAuthenticated ? [{ id: 'Đóng góp', label: text('Đóng góp', 'Contribute'), icon: 'pin' }] : []),
@@ -154,6 +153,8 @@ export function AppHeader({
               <button
                 type="button"
                 className="nav-auth-btn"
+                aria-label={text('Đăng nhập tài khoản', 'Sign in to your account')}
+                title={text('Đăng nhập', 'Sign in')}
                 onClick={() => {
                   if (onOpenAuthModal) onOpenAuthModal();
                   else onNavigate('Tài khoản');

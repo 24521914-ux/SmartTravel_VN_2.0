@@ -3,6 +3,20 @@ import { ApiError, type ApiErrorBody, type RequestOptions, type ServiceName } fr
 
 const DEFAULT_ERROR: ApiErrorBody = { code: 'CLIENT_ERROR', message: 'Unexpected API response', traceId: 'unavailable', fieldErrors: [] };
 
+function isPublicReadPath(service: ServiceName, path: string): boolean {
+  const clean = path.split('?')[0];
+  if (service === 'catalog') {
+    return /^\/?api\/v1\/(places(\/[^/]+(\/offerings)?)?|categories|destinations|geographic-units|tags|amenities|offerings|media\/[^/]+|contribute-files\/[^/]+)$/.test(clean);
+  }
+  if (service === 'community') {
+    return /^\/?api\/v1\/(places\/[^/]+\/reviews|collections\/[^/]+(\/items)?|review-media\/[^/]+)$/.test(clean);
+  }
+  if (service === 'intelligence') {
+    return /^\/?api\/v1\/recommendations\/stats$/.test(clean);
+  }
+  return false;
+}
+
 export interface ApiClientOptions {
   baseUrl?: string;
   tokenStore?: TokenStore;
@@ -60,8 +74,9 @@ export class ApiClient {
     if (options.idempotencyKey) headers['Idempotency-Key'] = options.idempotencyKey;
 
     try {
+      const method = options.method ?? (options.body === undefined && !options.multipart ? 'GET' : 'POST');
       const send = () => this.fetchImpl(`${this.baseUrl}/${service}${path.startsWith('/') ? path : `/${path}`}`, {
-        method: options.method ?? (options.body === undefined && !options.multipart ? 'GET' : 'POST'),
+        method,
         headers,
         body: options.multipart ?? (options.body === undefined ? undefined : JSON.stringify(options.body)),
         signal: controller.signal,
@@ -69,6 +84,7 @@ export class ApiClient {
         cache: 'no-store'
       });
       let response = await send();
+      let refreshError: unknown;
       if (response.status === 401 && auth && options.authenticated !== false && this.refreshSession) {
         if (!this.refreshFlight && bearer(this.tokenStore?.get() ?? null) === auth) {
           const flight = this.refreshSession().finally(() => {
@@ -79,15 +95,27 @@ export class ApiClient {
         }
         const flight = this.refreshFlight;
         if (flight && this.refreshFlightAuth === auth) {
-          const pair = await flight;
-          const current = this.tokenStore?.get();
-          const refreshed = bearer(current ?? null);
-          // A login during the refresh owns a different session. Never replay
-          // an old user's write using that new user's credentials.
-          const rotatedAccess = pair && typeof pair === 'object' && 'access_token' in pair ? pair.access_token : current?.access_token;
-          if (refreshed && current?.access_token === rotatedAccess) { headers.Authorization = refreshed; response = await send(); }
+          try {
+            const pair = await flight;
+            const current = this.tokenStore?.get();
+            const refreshed = bearer(current ?? null);
+            // A login during the refresh owns a different session. Never replay
+            // an old user's write using that new user's credentials.
+            const rotatedAccess = pair && typeof pair === 'object' && 'access_token' in pair ? pair.access_token : current?.access_token;
+            if (refreshed && current?.access_token === rotatedAccess) { headers.Authorization = refreshed; response = await send(); }
+          } catch (err) {
+            refreshError = err;
+          }
         }
       }
+      // If an expired/stale token failed refresh on a public GET endpoint, retry once anonymously
+      // so public landing/explore pages never break due to leftover localStorage tokens.
+      if (response.status === 401 && auth && method === 'GET' && !this.tokenStore?.get() && isPublicReadPath(service, path)) {
+        delete headers.Authorization;
+        response = await send();
+        refreshError = undefined;
+      }
+      if (refreshError !== undefined) throw refreshError;
       if (response.status === 204) return { data: undefined as TResponse, headers: response.headers, status: response.status };
       const text = await response.text();
       let json: unknown;

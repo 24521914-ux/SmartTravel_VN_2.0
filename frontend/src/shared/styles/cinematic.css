@@ -264,7 +264,16 @@ body {
 .nav-actions {
   display: flex;
   align-items: center;
+  justify-self: end;
+  min-width: 0;
   gap: 6px;
+}
+
+.header-account-name {
+  max-width: 118px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .nav-auth-btn {
@@ -1132,7 +1141,7 @@ body {
    8. RESPONSIVE BREAKPOINTS
    ========================================================================== */
 
-@media (max-width: 1024px) {
+@media (max-width: 1080px) {
   .liquid-glass-header,
   .liquid-glass-header.is-immersive:not(.is-scrolled) {
     padding: 10px 14px;

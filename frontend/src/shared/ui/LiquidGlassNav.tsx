@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useLayoutEffect } from 'react';
 import { Icon } from './Icon';
+import { useAppPreferences } from '../../app/providers/AppPreferences';
 
 export interface TabItem {
   id: string;
@@ -11,9 +12,8 @@ export interface TabItem {
 export const DEFAULT_TABS: TabItem[] = [
   { id: 'Khám phá', label: 'Khám phá', icon: 'compass' },
   { id: 'Gợi ý', label: 'Gợi ý', icon: 'sparkle' },
-  { id: 'Bản đồ', label: 'Bản đồ', icon: 'map' },
-  { id: 'Bộ sưu tập', label: 'Bộ sưu tập', icon: 'layers' },
   { id: 'Chuyến đi', label: 'Chuyến đi', icon: 'route' },
+  { id: 'Bộ sưu tập', label: 'Bộ sưu tập', icon: 'layers' },
   { id: 'Thông báo', label: 'Thông báo', icon: 'bell' },
   { id: 'Tài khoản', label: 'Tài khoản', icon: 'user' },
   { id: 'Doanh nghiệp', label: 'Doanh nghiệp', icon: 'building' },
@@ -36,12 +36,16 @@ export function LiquidGlassNav({
   isMenuOpen = false,
   onCloseMenu
 }: LiquidGlassNavProps) {
+  const { text } = useAppPreferences();
   const [more, setMore] = useState(false);
   const root = useRef<HTMLElement>(null);
   const primaryContainerRef = useRef<HTMLDivElement>(null);
   const [indicatorStyle, setIndicatorStyle] = useState<{ left: number; width: number } | null>(null);
 
-  const primary = tabs.filter(t => ['Khám phá', 'Gợi ý', 'Bản đồ', 'Bộ sưu tập', 'Chuyến đi'].includes(t.id));
+  const primaryOrder = ['Khám phá', 'Gợi ý', 'Chuyến đi', 'Bộ sưu tập'];
+  const primary = primaryOrder
+    .map(id => tabs.find(t => t.id === id))
+    .filter((t): t is TabItem => Boolean(t));
   const secondary = tabs.filter(t => !primary.some(p => p.id === t.id));
 
   // Shared active indicator animation on primary tabs
@@ -109,7 +113,7 @@ export function LiquidGlassNav({
       id="app-navigation"
       ref={root}
       className={`liquid-nav ${isMenuOpen ? 'open' : ''}`}
-      aria-label="Điều hướng ứng dụng"
+      aria-label={text('Điều hướng ứng dụng', 'Application navigation')}
       onKeyDown={event => {
         if (event.key === 'Escape') {
           setMore(false);
@@ -145,7 +149,7 @@ export function LiquidGlassNav({
             aria-controls="additional-navigation"
             onClick={() => setMore(!more)}
           >
-            <span>{secondary.find(t => t.id === activeTab)?.label ?? 'Thêm'}</span>
+            <span>{secondary.find(t => t.id === activeTab)?.label ?? text('Thêm', 'More')}</span>
             <Icon name="chevronDown" size={12} />
           </button>
           <div
