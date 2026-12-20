@@ -30,6 +30,33 @@ public class ContributionRepository {
     @Transactional public Document moderate(String id,String reviewer,long expected,String action,String reason){var row=mongo.findOne(id(id),Document.class,"contributions");if(row==null)throw new ResponseStatusException(HttpStatus.NOT_FOUND);vn.smarttravel.community.infrastructure.persistence.repository.UserMutationFence.acquire(mongo,row.getString("user_id"));if(!row.get("status").equals("PENDING")||((Number)row.get("version")).longValue()!=expected)throw new ResponseStatusException(HttpStatus.CONFLICT);if(reason==null||reason.isBlank()||!Set.of("APPROVE","REJECT").contains(action))throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         row.put("reason",reason);row.put("approved_by",reviewer);if(action.equals("APPROVE")){String command=UUID.randomUUID().toString();row.put("command_id",command);row.put("status","APPLYING");var commandPayload=new LinkedHashMap<String,Object>();commandPayload.put("command_id",command);commandPayload.put("contribution_id",id);commandPayload.put("approved_by",reviewer);commandPayload.put("type",row.get("type"));commandPayload.put("target_id",row.get("target_id"));commandPayload.put("expected_version",row.get("expected_version"));commandPayload.put("validated_fields",row.get("payload"));events.emit("community.contribution.apply-requested.v1",id,expected+1,commandPayload);}else row.put("status","REJECTED");replace(row,expected);audit(id,reviewer,action);return row;
     }
+    public Map<String,Object> findOwnerForCommand(String contributionId, String commandId) {
+        String canonicalContribution;
+        String canonicalCommand;
+        try {
+            canonicalContribution = UUID.fromString(contributionId).toString();
+            canonicalCommand = UUID.fromString(commandId).toString();
+        } catch (IllegalArgumentException | NullPointerException error) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "INVALID_INPUT");
+        }
+        var row = mongo.findOne(Query.query(Criteria.where("_id").is(canonicalContribution)), Document.class, "contributions");
+        if (row == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "CONTRIBUTION_NOT_FOUND");
+        }
+        String storedCommand = row.getString("command_id");
+        if (storedCommand == null || !canonicalCommand.equals(storedCommand)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "CONTRIBUTION_COMMAND_MISMATCH");
+        }
+        var out = new LinkedHashMap<String, Object>();
+        out.put("contribution_id", canonicalContribution);
+        out.put("command_id", canonicalCommand);
+        out.put("user_id", row.getString("user_id"));
+        out.put("approved_by", row.getString("approved_by"));
+        out.put("status", row.getString("status"));
+        out.put("command_matched", true);
+        return out;
+    }
+
     @Transactional public boolean result(String event,String command,String contribution,boolean applied,Map<String,Object> payload){
         UUID.fromString(event);var inbox=Query.query(Criteria.where("_id").is("contribution:"+event));if(mongo.exists(inbox,"inbox_events"))return false;
         var row=mongo.findOne(Query.query(Criteria.where("_id").is(contribution).and("command_id").is(command)),Document.class,"contributions");if(row==null)throw new ResponseStatusException(HttpStatus.CONFLICT,"Unknown command");

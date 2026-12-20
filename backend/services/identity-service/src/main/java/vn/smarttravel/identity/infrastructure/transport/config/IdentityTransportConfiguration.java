@@ -36,8 +36,20 @@ public class IdentityTransportConfiguration {
             var capture=QueueBuilder.durable("identity.p01.capture").build();
             declarations.add(capture); declarations.add(BindingBuilder.bind(capture).to(outbound).with("identity.#"));
         }
-        for(String type:java.util.List.of("catalog.category.changed.v1","catalog.business-claim.reviewed.v1","community.review.changed.v1","trip.changed.v1","domain.user-data-deleted.v1"))
+        var types = new java.util.ArrayList<>(java.util.List.of(
+                "catalog.category.changed.v1",
+                "catalog.business-claim.reviewed.v1",
+                "community.review.changed.v1",
+                "trip.changed.v1",
+                "domain.user-data-deleted.v1"));
+        if (environment.getProperty("identity.notifications.extended-events-enabled", Boolean.class, true)) {
+            types.add("catalog.contribution.applied.v1");
+            types.add("catalog.contribution.rejected.v1");
+            types.add("intelligence.model.deployed.v1");
+        }
+        for (String type : types) {
             declarations.add(BindingBuilder.bind(inbox).to(inbound).with(type));
+        }
         return new Declarables(declarations);
     }
     @Bean SimpleRabbitListenerContainerFactory identityListenerFactory(ConnectionFactory connection, MeterRegistry metrics) {

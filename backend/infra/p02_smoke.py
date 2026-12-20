@@ -134,6 +134,68 @@ def smoke():
     eventually(lambda: call('identity', '/api/v1/me/notifications', token=user),
                lambda v: bool(v['items']), 'real domain event -> Identity notification')
 
+    # F-01 E2E: Community contribution (ADD -> APPLIED, EDIT protected field -> REJECTED) -> Catalog -> RabbitMQ -> Identity notifications
+    def rich_notifications(actor_token):
+        code, data, _ = request(
+            GATEWAY,
+            '/api/identity/api/v1/me/notifications?rich=true&limit=50',
+            'GET',
+            None,
+            actor_token,
+            {'X-Correlation-ID': TRACE},
+        )
+        assert code == 200, f'identity rich notifications expected 200, got {code}'
+        return data
+
+    add_contrib = call('community', '/api/v1/contributions', 'POST', {
+        'type': 'ADD',
+        'target_id': None,
+        'expected_version': 0,
+        'fields': {
+            'name': 'P02 contribution ' + run_id,
+            'latitude': 16.05,
+            'longitude': 108.15,
+            'category_ids': [category],
+            'price': 20000,
+            'currency': 'VND',
+            'opening_hours': [
+                {'weekday': 0, 'open': '09:00', 'close': '17:00', 'overnight': False}
+            ],
+        }
+    }, user, expected=201, key=run_id + '-contrib-add')
+    add_contrib_id = add_contrib['contribution_id']
+    call('community', '/api/v1/admin/contributions/' + add_contrib_id + '/moderate', 'POST',
+         {'action': 'APPROVE', 'reason': 'P02 F-01 applied E2E'}, admin, expected=202, version=add_contrib['version'])
+    eventually(
+        lambda: rich_notifications(user),
+        lambda v: any(
+            item.get('notification_type') == 'catalog.contribution.applied.v1'
+            and item.get('object_id') == add_contrib_id
+            for item in v.get('items', [])
+        ),
+        'Community ADD contribution -> Catalog applied -> Identity contributor notification (F-01)',
+        seconds=45,
+    )
+
+    rej_contrib = call('community', '/api/v1/contributions', 'POST', {
+        'type': 'EDIT',
+        'target_id': place_id,
+        'expected_version': place['version'],
+        'fields': {'price': 15000, 'currency': 'VND'}
+    }, user, expected=201, key=run_id + '-contrib-rej')
+    rej_contrib_id = rej_contrib['contribution_id']
+    call('community', '/api/v1/admin/contributions/' + rej_contrib_id + '/moderate', 'POST',
+         {'action': 'APPROVE', 'reason': 'P02 F-01 rejected E2E'}, admin, expected=202, version=rej_contrib['version'])
+    eventually(
+        lambda: (rich_notifications(user), rich_notifications(admin)),
+        lambda pair: (
+            any(i.get('notification_type') == 'catalog.contribution.rejected.v1' and i.get('object_id') == rej_contrib_id for i in pair[0].get('items', []))
+            and any(i.get('notification_type') == 'catalog.contribution.rejected.v1' and i.get('object_id') == rej_contrib_id for i in pair[1].get('items', []))
+        ),
+        'Community EDIT protected contribution -> Catalog rejected -> Identity contributor+reviewer notifications (F-01)',
+        seconds=45,
+    )
+
     source = call('ingestion', '/api/v1/admin/data-sources', 'POST',
                   {'name': 'P02 source '+run_id, 'uri': 'http://source-sandbox:8080/records?run='+run_id,
                    'secret_reference': 'none', 'license_version': 'synthetic-p02-v1',

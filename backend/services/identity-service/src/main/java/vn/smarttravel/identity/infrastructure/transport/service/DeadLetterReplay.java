@@ -26,8 +26,10 @@ public class DeadLetterReplay {
                         || !(death.get("routing-keys") instanceof List<?> keys) || keys.isEmpty())
                     throw new IllegalArgumentException("DLQ event has no original routing metadata");
                 String routing=keys.getFirst().toString();
-                if(!Set.of("catalog.category.changed.v1","catalog.business-claim.reviewed.v1", "community.review.changed.v1",
-                        "trip.changed.v1","domain.user-data-deleted.v1").contains(routing))
+                if(!Set.of("catalog.category.changed.v1","catalog.business-claim.reviewed.v1",
+                        "catalog.contribution.applied.v1","catalog.contribution.rejected.v1",
+                        "community.review.changed.v1","trip.changed.v1","domain.user-data-deleted.v1",
+                        "intelligence.model.deployed.v1").contains(routing))
                     throw new IllegalArgumentException("DLQ original routing key is unsupported");
                 String id=delivery.getProps().getMessageId();
                 tx.executeWithoutResult(status -> repository.auditReplay(id==null?"unidentified":id));
