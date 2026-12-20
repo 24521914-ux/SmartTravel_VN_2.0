@@ -28,6 +28,28 @@ export default defineConfig(({ mode }) => {
     'http://127.0.0.1:58080'
   ).replace(/\/+$/, '');
 
+  const apiProxy = {
+    '/api': {
+      target,
+      changeOrigin: true,
+      configure(proxy: any) {
+        proxy.on('error', (_err: any, _req: any, res: any) => {
+          if (res && 'writeHead' in res && !res.headersSent) {
+            res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(
+              JSON.stringify({
+                code: 'GATEWAY_UNAVAILABLE',
+                message: `Unable to connect to API Gateway at ${target}. Ensure backend containers are running.`,
+                traceId: 'vite-proxy',
+                fieldErrors: [],
+              }),
+            );
+          }
+        });
+      },
+    },
+  };
+
   return {
     plugins: [react()],
     server: {
@@ -35,27 +57,13 @@ export default defineConfig(({ mode }) => {
       port: 5173,
       strictPort: true,
       // The application uses the real integration Gateway. P00 fixtures are opt-in.
-      proxy: {
-        '/api': {
-          target,
-          changeOrigin: true,
-          configure(proxy) {
-            proxy.on('error', (_err, _req, res) => {
-              if (res && 'writeHead' in res && !res.headersSent) {
-                res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8' });
-                res.end(
-                  JSON.stringify({
-                    code: 'GATEWAY_UNAVAILABLE',
-                    message: `Unable to connect to API Gateway at ${target}. Ensure backend containers are running.`,
-                    traceId: 'vite-proxy',
-                    fieldErrors: [],
-                  }),
-                );
-              }
-            });
-          },
-        },
-      },
+      proxy: apiProxy,
+    },
+    preview: {
+      host: '127.0.0.1',
+      port: 5179,
+      strictPort: true,
+      proxy: apiProxy,
     },
   };
 });

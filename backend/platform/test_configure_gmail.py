@@ -63,7 +63,10 @@ class ConfigureGmailTests(unittest.TestCase):
             self.assertEqual(updated_root["IDENTITY_NOTIFICATION_EMAIL_ENABLED"], "true")
             self.assertEqual(updated_root["GOOGLE_CLIENT_ID"], "12345.apps.googleusercontent.com")
             self.assertEqual(updated_fe["VITE_LOCAL_MAILBOX_URL"], "")
-            self.assertEqual(updated_fe["VITE_EMAIL_VERIFICATION_REQUIRED"], "true")
+            self.assertNotIn("VITE_EMAIL_VERIFICATION_REQUIRED", updated_fe)
+            synced_var_names = [c.args[0][3] for c in run.call_args_list if c.args[0][:3] == ["gh", "variable", "set"]]
+            self.assertIn("IDENTITY_EMAIL_VERIFICATION_REQUIRED", synced_var_names)
+            self.assertNotIn("VITE_EMAIL_VERIFICATION_REQUIRED", synced_var_names)
             secret_call = run.call_args_list[-1]
             self.assertEqual(secret_call.args[0], ["gh", "secret", "set", "MAIL_PASSWORD"])
             self.assertEqual(secret_call.kwargs["input"], "abcdefghijklmnop")

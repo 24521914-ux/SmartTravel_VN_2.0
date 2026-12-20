@@ -1,10 +1,14 @@
 package vn.smarttravel.identity.infrastructure.transport.integration;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sun.net.httpserver.HttpServer;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.*;
@@ -15,6 +19,8 @@ import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.support.TransactionTemplate;
 import vn.smarttravel.identity.infrastructure.persistence.service.IdentityMutations;
@@ -28,6 +34,54 @@ import static org.awaitility.Awaitility.await;
 @ActiveProfiles("test")
 @EnabledIfEnvironmentVariable(named="IDENTITY_TRANSPORT_TESTS",matches="true")
 class BrokerDatabaseTests {
+    static HttpServer communityStub;
+    static final Map<String, Map<String, Object>> stubOwners = new ConcurrentHashMap<>();
+    static final AtomicInteger stubForceStatus = new AtomicInteger(0);
+
+    @DynamicPropertySource
+    static void registerCommunityStub(DynamicPropertyRegistry registry) throws Exception {
+        if (communityStub == null) {
+            var mapper = new ObjectMapper();
+            communityStub = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+            communityStub.createContext("/internal/v1/contributions/", exchange -> {
+                int forced = stubForceStatus.get();
+                if (forced > 0) {
+                    byte[] err = ("{\"code\":\"FORCED_" + forced + "\"}").getBytes(StandardCharsets.UTF_8);
+                    exchange.getResponseHeaders().add("Content-Type", "application/json");
+                    exchange.sendResponseHeaders(forced, err.length);
+                    try (var os = exchange.getResponseBody()) { os.write(err); }
+                    return;
+                }
+                String path = exchange.getRequestURI().getPath();
+                String[] parts = path.split("/");
+                String contribId = parts.length >= 5 ? parts[4] : "";
+                String query = exchange.getRequestURI().getQuery();
+                String cmdId = (query != null && query.startsWith("command_id=")) ? query.substring("command_id=".length()) : "";
+                var row = stubOwners.get(contribId + ":" + cmdId);
+                if (row == null) {
+                    byte[] err = "{\"code\":\"CONTRIBUTION_NOT_FOUND\"}".getBytes(StandardCharsets.UTF_8);
+                    exchange.getResponseHeaders().add("Content-Type", "application/json");
+                    exchange.sendResponseHeaders(404, err.length);
+                    try (var os = exchange.getResponseBody()) { os.write(err); }
+                    return;
+                }
+                byte[] ok = mapper.writeValueAsBytes(row);
+                exchange.getResponseHeaders().add("Content-Type", "application/json");
+                exchange.sendResponseHeaders(200, ok.length);
+                try (var os = exchange.getResponseBody()) { os.write(ok); }
+            });
+            communityStub.start();
+        }
+        registry.add("identity.community.base-url", () -> "http://127.0.0.1:" + communityStub.getAddress().getPort());
+    }
+
+    @AfterAll
+    static void stopStub() {
+        if (communityStub != null) {
+            communityStub.stop(0);
+            communityStub = null;
+        }
+    }
     @Autowired ObjectMapper json;
     @Autowired JdbcTemplate db;
     @Autowired IdentityMutations mutations;
@@ -45,6 +99,8 @@ class BrokerDatabaseTests {
     @MockitoBean JavaMailSender mail;
 
     @BeforeEach void operatorConnection() {
+        stubForceStatus.set(0);
+        stubOwners.clear();
         operatorConnection=new CachingConnectionFactory(host,port); operatorConnection.setUsername("platform_admin");
         operatorConnection.setPassword(System.getenv("BROKER_ADMIN_PASSWORD")); operatorConnection.setVirtualHost(vhost);
         operatorConnection.setPublisherConfirmType(CachingConnectionFactory.ConfirmType.CORRELATED); operatorConnection.setPublisherReturns(true);
@@ -164,5 +220,127 @@ class BrokerDatabaseTests {
             assertThatThrownBy(() -> publisher.publish("identity.events","identity.user.status-changed.v1",new byte[0],UUID.randomUUID().toString()))
                     .isInstanceOf(RuntimeException.class);
         } finally { connection.destroy(); }
+    }
+
+    @Test void contributionAppliedRejectedAndModelDeployedHandleRecipientsDedupAndDlqReplay() throws Exception {
+        UUID contributor = user();
+        UUID reviewer = user();
+        UUID activeAdmin1 = user();
+        UUID activeAdmin2 = user();
+        UUID suspendedAdmin = UUID.randomUUID();
+        db.update("INSERT INTO identity.users(user_id,email,password_hash,display_name,status) VALUES (?,?,'!','Suspended admin','SUSPENDED')",
+                suspendedAdmin, "suspended-admin-" + suspendedAdmin + "@example.invalid");
+        db.update("INSERT INTO identity.user_preferences(user_id) VALUES (?)", suspendedAdmin);
+        for (UUID a : List.of(activeAdmin1, activeAdmin2, suspendedAdmin)) {
+            db.update("INSERT INTO identity.user_roles(user_id,role_code) VALUES (?,'ADMIN') ON CONFLICT DO NOTHING", a);
+        }
+
+        // 1. catalog.contribution.applied.v1 (delivered twice with same event_id -> exactly 1 notification)
+        UUID contrib1 = UUID.randomUUID(), cmd1 = UUID.randomUUID(), place1 = UUID.randomUUID();
+        stubOwners.put(contrib1 + ":" + cmd1, Map.of(
+                "contribution_id", contrib1, "command_id", cmd1, "user_id", contributor, "approved_by", reviewer, "status", "APPLYING"));
+        var applied = json.createObjectNode();
+        UUID appliedEventId = UUID.randomUUID();
+        applied.put("event_id", appliedEventId.toString()).put("event_type", "catalog.contribution.applied.v1").put("schema_version", 1)
+                .put("aggregate_type", "contribution").put("aggregate_id", contrib1.toString()).put("aggregate_version", 1)
+                .put("occurred_at", java.time.Instant.now().toString()).put("producer", "catalog")
+                .put("correlation_id", UUID.randomUUID().toString()).putNull("causation_id")
+                .put("traceparent", "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01");
+        applied.putObject("payload").put("command_id", cmd1.toString()).put("contribution_id", contrib1.toString())
+                .put("place_id", place1.toString()).put("version", 1);
+        byte[] appliedBytes = json.writeValueAsBytes(applied);
+        operatorPublisher.publish("identity.inbound", "catalog.contribution.applied.v1", appliedBytes, appliedEventId.toString());
+        operatorPublisher.publish("identity.inbound", "catalog.contribution.applied.v1", appliedBytes, appliedEventId.toString());
+        await().atMost(Duration.ofSeconds(15)).untilAsserted(() ->
+                assertThat(db.queryForObject("SELECT count(*) FROM identity.notifications WHERE user_id=? AND notification_type='catalog.contribution.applied.v1'", Integer.class, contributor)).isEqualTo(1));
+        await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> assertThat(queueCount("identity.inbox")).isZero());
+        assertThat(db.queryForObject("SELECT count(*) FROM identity.inbox_events WHERE event_id=?", Integer.class, appliedEventId)).isEqualTo(1);
+        assertThat(queueCount("identity.dlq")).isZero();
+
+        // 2. catalog.contribution.rejected.v1 -> notifies contributor + reviewer, deduplicates same event_id, and allows a 2nd rejection event_id
+        UUID contrib2 = UUID.randomUUID(), cmd2a = UUID.randomUUID(), cmd2b = UUID.randomUUID();
+        stubOwners.put(contrib2 + ":" + cmd2a, Map.of(
+                "contribution_id", contrib2, "command_id", cmd2a, "user_id", contributor, "approved_by", reviewer, "status", "APPLYING"));
+        stubOwners.put(contrib2 + ":" + cmd2b, Map.of(
+                "contribution_id", contrib2, "command_id", cmd2b, "user_id", contributor, "approved_by", reviewer, "status", "APPLYING"));
+        UUID rejEvent1 = UUID.randomUUID();
+        var rej1 = json.createObjectNode();
+        rej1.put("event_id", rejEvent1.toString()).put("event_type", "catalog.contribution.rejected.v1").put("schema_version", 1)
+                .put("aggregate_type", "contribution").put("aggregate_id", contrib2.toString()).put("aggregate_version", 1)
+                .put("occurred_at", java.time.Instant.now().toString()).put("producer", "catalog")
+                .put("correlation_id", UUID.randomUUID().toString()).putNull("causation_id")
+                .put("traceparent", "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01");
+        rej1.putObject("payload").put("command_id", cmd2a.toString()).put("contribution_id", contrib2.toString())
+                .put("error_code", "VERSION_CONFLICT").put("reason", "<script>raw</script>");
+        byte[] rej1Bytes = json.writeValueAsBytes(rej1);
+        operatorPublisher.publish("identity.inbound", "catalog.contribution.rejected.v1", rej1Bytes, rejEvent1.toString());
+        operatorPublisher.publish("identity.inbound", "catalog.contribution.rejected.v1", rej1Bytes, rejEvent1.toString());
+        await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> {
+            assertThat(db.queryForObject("SELECT count(*) FROM identity.notifications WHERE source_event_id=?", Integer.class, rejEvent1)).isEqualTo(2);
+        });
+        assertThat(db.queryForObject("SELECT payload::text FROM identity.notifications WHERE user_id=? AND source_event_id=?", String.class, contributor, rejEvent1))
+                .doesNotContain("<script>");
+
+        UUID rejEvent2 = UUID.randomUUID();
+        rej1.put("event_id", rejEvent2.toString());
+        ((com.fasterxml.jackson.databind.node.ObjectNode) rej1.get("payload")).put("command_id", cmd2b.toString());
+        operatorPublisher.publish("identity.inbound", "catalog.contribution.rejected.v1", json.writeValueAsBytes(rej1), rejEvent2.toString());
+        await().atMost(Duration.ofSeconds(15)).untilAsserted(() ->
+                assertThat(db.queryForObject("SELECT count(*) FROM identity.notifications WHERE user_id=? AND notification_type='catalog.contribution.rejected.v1'", Integer.class, contributor)).isEqualTo(2));
+
+        // 3. intelligence.model.deployed.v1 -> fans out to ACTIVE admins only, deduplicates redelivery, allows re-deployment
+        UUID modelId = UUID.randomUUID(), dep1 = UUID.randomUUID(), dep2 = UUID.randomUUID();
+        UUID modelEvent1 = UUID.randomUUID(), modelEvent2 = UUID.randomUUID();
+        var modelMsg = json.createObjectNode();
+        modelMsg.put("event_id", modelEvent1.toString()).put("event_type", "intelligence.model.deployed.v1").put("schema_version", 1)
+                .put("aggregate_type", "model").put("aggregate_id", modelId.toString()).put("aggregate_version", 1)
+                .put("occurred_at", java.time.Instant.now().toString()).put("producer", "intelligence")
+                .put("correlation_id", UUID.randomUUID().toString()).putNull("causation_id")
+                .put("traceparent", "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01");
+        modelMsg.putObject("payload").put("use_case", "PLACE_RECOMMENDATION").put("model_version_id", modelId.toString())
+                .put("deployment_id", dep1.toString()).put("reason", "initial rollout");
+        byte[] model1Bytes = json.writeValueAsBytes(modelMsg);
+        operatorPublisher.publish("identity.inbound", "intelligence.model.deployed.v1", model1Bytes, modelEvent1.toString());
+        operatorPublisher.publish("identity.inbound", "intelligence.model.deployed.v1", model1Bytes, modelEvent1.toString());
+        await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> {
+            assertThat(db.queryForObject("SELECT count(*) FROM identity.notifications WHERE user_id=? AND source_event_id=?", Integer.class, activeAdmin1, modelEvent1)).isEqualTo(1);
+            assertThat(db.queryForObject("SELECT count(*) FROM identity.notifications WHERE user_id=? AND source_event_id=?", Integer.class, activeAdmin2, modelEvent1)).isEqualTo(1);
+        });
+        assertThat(db.queryForObject("SELECT count(*) FROM identity.notifications WHERE user_id=? AND source_event_id=?", Integer.class, suspendedAdmin, modelEvent1)).isZero();
+        assertThat(db.queryForObject("SELECT count(*) FROM identity.notifications WHERE user_id=? AND source_event_id=?", Integer.class, contributor, modelEvent1)).isZero();
+
+        // Second deployment for same model_version_id with new deployment_id & event_id
+        modelMsg.put("event_id", modelEvent2.toString());
+        ((com.fasterxml.jackson.databind.node.ObjectNode) modelMsg.get("payload")).put("deployment_id", dep2.toString());
+        operatorPublisher.publish("identity.inbound", "intelligence.model.deployed.v1", json.writeValueAsBytes(modelMsg), modelEvent2.toString());
+        await().atMost(Duration.ofSeconds(15)).untilAsserted(() ->
+                assertThat(db.queryForObject("SELECT count(*) FROM identity.notifications WHERE user_id=? AND notification_type='intelligence.model.deployed.v1'", Integer.class, activeAdmin1)).isEqualTo(2));
+
+        // 4. Community endpoint not rolled out (404) -> DLQ without claiming inbox -> replay succeeds after rollout
+        UUID contrib3 = UUID.randomUUID(), cmd3 = UUID.randomUUID(), event3 = UUID.randomUUID();
+        stubForceStatus.set(404);
+        var applied3 = applied.deepCopy();
+        applied3.put("event_id", event3.toString()).put("aggregate_id", contrib3.toString());
+        ((com.fasterxml.jackson.databind.node.ObjectNode) applied3.get("payload"))
+                .put("command_id", cmd3.toString()).put("contribution_id", contrib3.toString());
+        operatorPublisher.publish("identity.inbound", "catalog.contribution.applied.v1", json.writeValueAsBytes(applied3), event3.toString());
+        await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> assertThat(queueCount("identity.dlq")).isEqualTo(1));
+        assertThat(db.queryForObject("SELECT count(*) FROM identity.inbox_events WHERE event_id=?", Integer.class, event3)).isZero();
+
+        stubForceStatus.set(0);
+        stubOwners.put(contrib3 + ":" + cmd3, Map.of(
+                "contribution_id", contrib3, "command_id", cmd3, "user_id", contributor, "approved_by", reviewer, "status", "APPLIED"));
+        assertThat(new DeadLetterReplay(operator, operatorPublisher, outbox, tx).replayOne()).isTrue();
+        await().atMost(Duration.ofSeconds(15)).untilAsserted(() ->
+                assertThat(db.queryForObject("SELECT count(*) FROM identity.notifications WHERE user_id=? AND source_event_id=?", Integer.class, contributor, event3)).isEqualTo(1));
+        assertThat(queueCount("identity.dlq")).isZero();
+
+        // 5. Invalid schema (wrong aggregate_type="ranking_deployment") -> DLQ without claiming inbox
+        UUID badEventId = UUID.randomUUID();
+        var badModel = modelMsg.deepCopy();
+        badModel.put("event_id", badEventId.toString()).put("aggregate_type", "ranking_deployment");
+        operatorPublisher.publish("identity.inbound", "intelligence.model.deployed.v1", json.writeValueAsBytes(badModel), badEventId.toString());
+        await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> assertThat(queueCount("identity.dlq")).isEqualTo(1));
+        assertThat(db.queryForObject("SELECT count(*) FROM identity.inbox_events WHERE event_id=?", Integer.class, badEventId)).isZero();
     }
 }

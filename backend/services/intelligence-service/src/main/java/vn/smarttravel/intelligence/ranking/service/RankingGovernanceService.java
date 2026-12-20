@@ -444,7 +444,7 @@ public class RankingGovernanceService {
             govRepo.markCfArtifactActive(cfId);
         }
 
-        projections.publish("intelligence.model.deployed.v1", "ranking_deployment", deploymentId.toString(), 1,
+        projections.publish("intelligence.model.deployed.v1", "model", configId.toString(), 1,
                 Map.of("use_case", "PLACE_RECOMMENDATION", "model_version_id", configId, "deployment_id", deploymentId, "reason", reason), null);
         projections.audit(actor, "ranking_deployment", deploymentId.toString(), "ACTIVATE",
                 Map.of("config_version_id", configId, "cf_artifact_id", Objects.toString(cfId, "none"), "quality_status", quality, "demo", allowDemo, "reason", reason));

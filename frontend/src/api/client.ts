@@ -33,6 +33,15 @@ export class ApiClient {
   }
 
   async request<TResponse, TBody = unknown>(service: ServiceName, path: string, options: RequestOptions<TBody> = {}): Promise<TResponse> {
+    const result = await this.requestWithMeta<TResponse, TBody>(service, path, options);
+    return result.data;
+  }
+
+  async requestWithMeta<TResponse, TBody = unknown>(
+    service: ServiceName,
+    path: string,
+    options: RequestOptions<TBody> = {},
+  ): Promise<{ data: TResponse; headers: Headers; status: number }> {
     if (options.multipart && options.body !== undefined) throw new Error('Use either JSON body or multipart, not both');
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), this.timeoutMs);
@@ -79,13 +88,13 @@ export class ApiClient {
           if (refreshed && current?.access_token === rotatedAccess) { headers.Authorization = refreshed; response = await send(); }
         }
       }
-      if (response.status === 204) return undefined as TResponse;
+      if (response.status === 204) return { data: undefined as TResponse, headers: response.headers, status: response.status };
       const text = await response.text();
       let json: unknown;
       try { json = text ? JSON.parse(text) : undefined; }
       catch { throw new ApiError(response.status, { ...DEFAULT_ERROR, code: 'INVALID_PROVIDER_RESPONSE' }); }
       if (!response.ok) throw new ApiError(response.status, normalizeError(json, response.headers.get('X-Correlation-Id')));
-      return json as TResponse;
+      return { data: json as TResponse, headers: response.headers, status: response.status };
     } catch (error) {
       if (error instanceof ApiError) throw error;
       if ((error as Error).name === 'AbortError') throw new ApiError(408, { ...DEFAULT_ERROR, code: 'CLIENT_TIMEOUT', message: 'Request timed out' });

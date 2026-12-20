@@ -12,5 +12,6 @@ public class ContributionService {
     public List<Document> list(String user){return repo.list(user);}
     public List<Document> pending(){return repo.pending();}
     public Document moderate(String id,String user,long expected,String action,String reason){return repo.moderate(id,user,expected,action,reason);}
+    public Map<String,Object> findOwnerForCommand(String id,String commandId){return repo.findOwnerForCommand(id,commandId);}
     public boolean result(String event,String command,String id,boolean applied,Map<String,Object> payload){return repo.result(event,command,id,applied,payload);}
 }

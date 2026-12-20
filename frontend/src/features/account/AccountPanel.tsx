@@ -1,6 +1,15 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Button, Badge, Icon, RoundedSelect, ShortId, localizeModerationStatus } from '../../shared/ui';
 import { ApiError, TravelClient, type Resource, type Page } from '../../shared/api';
+import {
+  AUTH_POLICY_TTL_MS,
+  isPolicyFresh,
+  resolveEmailVerificationState,
+  resolveSocialProviderId,
+  type AuthPolicyResponse,
+  type CachedAuthPolicy,
+  type EmailVerificationPolicyState,
+} from '../../api/authPolicy';
 import { useAuth } from '../../app/providers/AuthProvider';
 import { useToast } from '../../app/providers/ToastProvider';
 import { useAppPreferences } from '../../app/providers/AppPreferences';
@@ -52,13 +61,44 @@ export function AccountPanel() {
   const [bannerDismissed, setBannerDismissed] = useState(false);
   const [googleDialogOpen, setGoogleDialogOpen] = useState(false);
   const [inlineGoogleReady, setInlineGoogleReady] = useState(false);
+  const [authPolicy, setAuthPolicy] = useState<CachedAuthPolicy | null>(null);
+  const [pendingPolicyOutcome, setPendingPolicyOutcome] = useState<EmailVerificationPolicyState | null>(null);
   const inlineGoogleRef = useRef<HTMLDivElement>(null);
   const displayNameInputRef = useRef<HTMLInputElement>(null);
   const owner = user?.user_id ?? user?.id ?? null;
   const currentOwner = useRef(owner); currentOwner.current = owner;
-  const googleClientId = getGoogleClientId();
+  const resolvedGoogle = resolveSocialProviderId('google', authPolicy, getGoogleClientId());
+  const resolvedFacebook = resolveSocialProviderId('facebook', authPolicy, getFacebookAppId());
+  const googleClientId = resolvedGoogle.id;
+  const facebookAppId = resolvedFacebook.id;
   const localhostUrl = getLocalhostEquivalentUrl();
   const socialCredentialHandler = useRef<(token: string) => void>(() => {});
+
+  const fetchAuthPolicy = useCallback(async (force = false): Promise<CachedAuthPolicy | null> => {
+    if (!force && isPolicyFresh(authPolicy, Date.now(), AUTH_POLICY_TTL_MS)) {
+      return authPolicy;
+    }
+    try {
+      const data = await apiClient.request<AuthPolicyResponse>('identity', '/api/v1/auth/policy', {
+        method: 'GET',
+        authenticated: false,
+      });
+      if (data && typeof data.email_verification_required === 'boolean') {
+        const next: CachedAuthPolicy = { data, fetchedAt: Date.now() };
+        setAuthPolicy(next);
+        return next;
+      }
+    } catch {
+      // Policy remains UNKNOWN on network/upstream error; UI degrades neutrally.
+    }
+    return null;
+  }, [apiClient, authPolicy]);
+
+  useEffect(() => {
+    if (!isAuthenticated && !isLoading) {
+      void fetchAuthPolicy(false);
+    }
+  }, [isAuthenticated, isLoading, fetchAuthPolicy]);
 
   useEffect(() => {
     if (isAuthenticated || !['login', 'register'].includes(mode) || !googleClientId) {
@@ -135,14 +175,13 @@ export function AccountPanel() {
 
   async function handleFacebookLogin() {
     if (busy || isLoading) return;
-    const appId = getFacebookAppId();
-    if (!appId) {
-      setError(text('Chưa cấu hình VITE_FACEBOOK_APP_ID trong file .env của frontend.', 'VITE_FACEBOOK_APP_ID is not configured in frontend .env.'));
+    if (!resolvedFacebook.enabled || !facebookAppId) {
+      setError(text('Đăng nhập Facebook hiện chưa được bật trên máy chủ.', 'Facebook sign-in is not currently enabled on the server.'));
       return;
     }
     setBusy(true); setError(''); setNotice('');
     try {
-      const accessToken = await requestFacebookAccessToken(appId);
+      const accessToken = await requestFacebookAccessToken(facebookAppId);
       await socialLogin('facebook', accessToken);
       showToast(text('Đăng nhập Facebook thành công!', 'Signed in with Facebook!'), 'success');
     } catch (err) {
@@ -199,11 +238,16 @@ export function AccountPanel() {
     'forgot-password': text('Quên mật khẩu', 'Forgot password'),
     'reset-password': text('Đặt lại mật khẩu', 'Reset password')
   };
+  const cooldownSeconds = authPolicy?.data?.resend_cooldown_seconds ?? 60;
   const guestDescriptions: Record<GuestMode, string> = {
     login: text('Nhập thông tin bên dưới để tiếp tục hành trình và quản lý chuyến đi của bạn.', 'Enter your details to continue your journey and manage your trips.'),
-    register: text('Tạo tài khoản nhanh chóng để lên kế hoạch và lưu giữ kỷ niệm chuyến đi.', 'Create an account to plan trips and keep your travel memories.'),
+    register: authPolicy
+      ? authPolicy.data.email_verification_required
+        ? text('Tạo tài khoản mới. Sau khi đăng ký, hệ thống sẽ gửi mã xác minh về email của bạn.', 'Create an account. After signing up, a verification code will be sent to your email.')
+        : text('Tạo tài khoản nhanh chóng và đăng nhập ngay sau khi đăng ký.', 'Create an account and sign in right after registering.')
+      : text('Tạo tài khoản nhanh chóng để lên kế hoạch và lưu giữ kỷ niệm chuyến đi.', 'Create an account to plan trips and keep your travel memories.'),
     'verify-email': text('Nhập mã xác nhận được gửi trong hòm thư điện tử của bạn.', 'Enter the verification code sent to your inbox.'),
-    'resend-verification': text('Nhập email đã đăng ký. Nếu tài khoản đang chờ xác minh, hệ thống sẽ gửi mã mới; mỗi lần gửi cách nhau ít nhất 60 giây.', 'Enter your registered email. Pending accounts can receive a new code, with at least 60 seconds between requests.'),
+    'resend-verification': text(`Nhập email đã đăng ký. Nếu tài khoản đang chờ xác minh, hệ thống sẽ gửi mã mới; mỗi lần gửi cách nhau ít nhất ${cooldownSeconds} giây.`, `Enter your registered email. Pending accounts can receive a new code, with at least ${cooldownSeconds} seconds between requests.`),
     'forgot-password': text('Nhập email đã đăng ký để nhận mã khôi phục mật khẩu tài khoản.', 'Enter your account email to receive a password reset code.'),
     'reset-password': text('Nhập mã từ email và thiết lập mật khẩu mới cho tài khoản.', 'Enter the email code and choose a new password.')
   };
@@ -281,6 +325,52 @@ export function AccountPanel() {
                 <p className="auth-flow-recipient">{text('Email nhận mã: ', 'Code recipient: ')}{email.trim()}</p>
               )}
               {notice && <p role="status" className="auth-flow-notice">{notice}</p>}
+              {pendingPolicyOutcome === 'UNKNOWN' && (
+                <div role="region" aria-label={text('Hướng dẫn sau đăng ký', 'Post-registration options')} className="auth-flow-notice" data-testid="auth-policy-unknown-panel">
+                  <p>
+                    {text(
+                      'Đã tiếp nhận đăng ký, nhưng chưa xác định được máy chủ có yêu cầu xác minh email hay không. Bạn có thể kiểm tra hộp thư, tải lại chính sách hoặc thử đăng nhập.',
+                      'Registration was accepted, but the server verification policy could not be determined. You can check your inbox, reload the policy, or try signing in.',
+                    )}
+                  </p>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '8px' }}>
+                    <button
+                      type="button"
+                      className="auth-forgot-link"
+                      onClick={() => { setPendingPolicyOutcome(null); setMode('verify-email'); setError(''); }}
+                    >
+                      {text('Nhập mã xác minh email', 'Enter verification code')}
+                    </button>
+                    <button
+                      type="button"
+                      className="auth-forgot-link"
+                      onClick={() => {
+                        void fetchAuthPolicy(true).then(refreshed => {
+                          if (!refreshed) return;
+                          if (refreshed.data.email_verification_required) {
+                            setPendingPolicyOutcome(null);
+                            setNotice(text('Máy chủ yêu cầu xác minh email. Vui lòng kiểm tra hộp thư và nhập mã xác minh.', 'Email verification is required. Please check your inbox and enter the code.'));
+                            setMode('verify-email');
+                          } else {
+                            setPendingPolicyOutcome(null);
+                            setNotice(text('Máy chủ không yêu cầu xác minh email. Bạn có thể nhập mật khẩu để đăng nhập.', 'Email verification is not required. Enter your password to sign in.'));
+                            setMode('login');
+                          }
+                        });
+                      }}
+                    >
+                      {text('Thử tải lại chính sách', 'Retry loading policy')}
+                    </button>
+                    <button
+                      type="button"
+                      className="auth-forgot-link"
+                      onClick={() => { setPendingPolicyOutcome(null); setMode('login'); setError(''); }}
+                    >
+                      {text('Thử đăng nhập', 'Try signing in')}
+                    </button>
+                  </div>
+                </div>
+              )}
               {localMailbox && ['verify-email', 'resend-verification', 'forgot-password', 'reset-password'].includes(mode) && (
                 <p className="auth-mailbox-hint">
                   {text('Môi trường local nhận thư tại Mailpit. ', 'Local emails are captured in Mailpit. ')}
@@ -352,7 +442,7 @@ export function AccountPanel() {
                         bank_account_number: fieldValue(data, 'bank_account_number'),
                         bank_account_holder: fieldValue(data, 'bank_account_holder'),
                       };
-                      await apiClient.request('identity', '/api/v1/auth/register', {
+                      const regRes = await apiClient.requestWithMeta('identity', '/api/v1/auth/register', {
                         method: 'POST',
                         body: bizBody,
                         authenticated: false,
@@ -362,8 +452,9 @@ export function AccountPanel() {
                       setBusinessLicenseFile(null);
                       setTaxCodeInput('');
                       setShowPassword(false);
-                      const verifyRequired = String(import.meta.env.VITE_EMAIL_VERIFICATION_REQUIRED ?? '').trim().toLowerCase() === 'true';
-                      if (verifyRequired) {
+                      const verifyState = resolveEmailVerificationState(regRes.headers, authPolicy, Date.now(), AUTH_POLICY_TTL_MS);
+                      if (verifyState === 'REQUIRED') {
+                        setPendingPolicyOutcome(null);
                         setNotice(
                           text(
                             'Đăng ký tài khoản Doanh nghiệp thành công! Mã xác minh đã được gửi tới email của bạn (kiểm tra hộp thư đến hoặc thư rác) — nhập mã bên dưới để kích hoạt tài khoản. Hồ sơ pháp lý (KYB/KYC) sẽ chờ Admin phê duyệt.',
@@ -375,7 +466,8 @@ export function AccountPanel() {
                           'success',
                         );
                         setMode('verify-email');
-                      } else {
+                      } else if (verifyState === 'NOT_REQUIRED') {
+                        setPendingPolicyOutcome(null);
                         setNotice(
                           text(
                             'Đăng ký tài khoản Doanh nghiệp thành công! Hồ sơ pháp lý (KYB/KYC) của bạn đang chờ Admin hệ thống phê duyệt. Hãy đăng nhập để theo dõi trạng thái hồ sơ.',
@@ -387,6 +479,9 @@ export function AccountPanel() {
                           'success',
                         );
                         setMode('login');
+                      } else {
+                        setNotice('');
+                        setPendingPolicyOutcome('UNKNOWN');
                       }
                       return;
                     }
@@ -402,20 +497,25 @@ export function AccountPanel() {
                     : mode === 'verify-email' ? { token: fieldValue(data, 'token') }
                     : ['forgot-password', 'resend-verification'].includes(mode) ? { email: fieldValue(data, 'email') }
                     : { token: fieldValue(data, 'token'), password: String(data.get('password')) };
-                  await apiClient.request('identity', `/api/v1/auth/${mode}`, { method: 'POST', body, authenticated: false, idempotencyKey: crypto.randomUUID() });
+                  const authRes = await apiClient.requestWithMeta('identity', `/api/v1/auth/${mode}`, { method: 'POST', body, authenticated: false, idempotencyKey: crypto.randomUUID() });
                   if (mode === 'register') {
                     setEmail(fieldValue(data, 'email'));
                     setShowPassword(false);
-                    const verifyRequired = String(import.meta.env.VITE_EMAIL_VERIFICATION_REQUIRED ?? '').trim().toLowerCase() === 'true';
-                    if (verifyRequired) {
+                    const verifyState = resolveEmailVerificationState(authRes.headers, authPolicy, Date.now(), AUTH_POLICY_TTL_MS);
+                    if (verifyState === 'REQUIRED') {
+                      setPendingPolicyOutcome(null);
                       setNotice(text(
                         'Đăng ký thành công. Mã xác minh đã được gửi tới email của bạn (kiểm tra hộp thư đến hoặc thư rác) — nhập mã bên dưới để kích hoạt tài khoản.',
                         'Registration successful. A verification code has been sent to your email (check inbox or spam) — enter the code below to activate your account.',
                       ));
                       setMode('verify-email');
-                    } else {
+                    } else if (verifyState === 'NOT_REQUIRED') {
+                      setPendingPolicyOutcome(null);
                       setNotice(text('Đăng ký thành công. Nhập mật khẩu để đăng nhập.', 'Registration successful. Enter your password to sign in.'));
                       setMode('login');
+                    } else {
+                      setNotice('');
+                      setPendingPolicyOutcome('UNKNOWN');
                     }
                   } else if (mode === 'resend-verification') {
                     setNotice(text('Đã nhận yêu cầu. Nếu email đủ điều kiện, mã xác minh sẽ được gửi. Chưa nhận được thư? Kiểm tra thư rác hoặc yêu cầu gửi lại mã.', 'Request accepted. Eligible accounts will receive a verification code. Check spam or request another code if needed.'));
@@ -814,6 +914,7 @@ export function AccountPanel() {
                     open={googleDialogOpen}
                     busy={busy || isLoading}
                     error={error}
+                    clientIdOverride={googleClientId}
                     onClose={() => setGoogleDialogOpen(false)}
                     onCredential={idToken => { void completeSocialLogin('google', idToken); }}
                   />

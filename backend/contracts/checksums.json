@@ -23,6 +23,7 @@
   "events/text.txt": "57f4903ff0e03372a5d5d5b2a1ca03def82cd6f1faebf90001345d606349f04e",
   "events/trip.changed.v1.schema.json": "0028d53d724940631d68049af733223b82409e7674b5fd767db6420f5edcc45e",
   "events/trip.item.added.v1.schema.json": "91be620d1fd29d24c8704cee03f40c60040cac744cd8eabed9de6f4ec3d37c76",
+  "extensions/auth-policy-and-internal-contributions.openapi.json": "e02b6df0ae896d71c25028881b13f04b8a3d6a5936e6ad7ee13e53a6eaa6c4aa",
   "extensions/business-kyc-contribute-admin.openapi.json": "360a9198f80082e757940a18914c0da591b84446f4803a2774063ec0c861b7e5",
   "extensions/trip-planner.openapi.json": "b64764c14406e99f00fc7a6834c93ec490e947c78c789b1d63d854c0f57ebfb4",
   "fixtures/catalog.http.json": "a4e38a6cebbaa6529a756a3bb46b3544df82cf634697ac206b20762baab91492",

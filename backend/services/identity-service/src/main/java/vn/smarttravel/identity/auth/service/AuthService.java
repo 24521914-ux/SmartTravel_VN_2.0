@@ -322,4 +322,6 @@ public class AuthService {
     }
 
     public List<String> roles(UUID user) { return repository.roles(user); }
+
+    public boolean isEmailVerificationRequired() { return emailVerificationRequired; }
 }

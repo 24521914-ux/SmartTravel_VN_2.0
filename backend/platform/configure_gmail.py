@@ -123,7 +123,6 @@ def sync_github(
         "IDENTITY_MAIL_FROM": mail_from,
         "IDENTITY_EMAIL_VERIFICATION_REQUIRED": "true" if verification_required else "false",
         "IDENTITY_NOTIFICATION_EMAIL_ENABLED": "true" if notifications_enabled else "false",
-        "VITE_EMAIL_VERIFICATION_REQUIRED": "true" if verification_required else "false",
     }
     if google_client_id:
         variables["GOOGLE_CLIENT_ID"] = google_client_id
@@ -228,7 +227,6 @@ def main() -> int:
 
     fe_updates = {
         "VITE_LOCAL_MAILBOX_URL": "",
-        "VITE_EMAIL_VERIFICATION_REQUIRED": "true" if verify_required else "false",
     }
     if google_client_id:
         fe_updates["VITE_GOOGLE_CLIENT_ID"] = google_client_id

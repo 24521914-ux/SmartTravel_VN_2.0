@@ -10,7 +10,7 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 const directory = mkdtempSync(resolve(tmpdir(), 'smarttravel-api-tests-'));
 after(() => rmSync(directory, { recursive: true, force: true }));
 writeFileSync(resolve(directory, 'package.json'), '{"type":"module"}');
-for (const name of ['auth', 'client', 'types', 'identity', 'travel']) {
+for (const name of ['auth', 'authPolicy', 'client', 'types', 'identity', 'travel']) {
   const input = readFileSync(resolve(root, `src/api/${name}.ts`), 'utf8');
   const output = ts.transpileModule(input, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
   writeFileSync(resolve(directory, `${name}.js`), output.replace(/from '(.\/\w+)'/g, "from '$1.js'"));
@@ -19,6 +19,7 @@ const { ApiClient } = await import(pathToFileURL(resolve(directory, 'client.js')
 const { IdentityClient } = await import(pathToFileURL(resolve(directory, 'identity.js')));
 const { TravelClient } = await import(pathToFileURL(resolve(directory, 'travel.js')));
 const { memoryTokenStore } = await import(pathToFileURL(resolve(directory, 'auth.js')));
+const { resolveEmailVerificationState, resolveSocialProviderId, AUTH_POLICY_TTL_MS } = await import(pathToFileURL(resolve(directory, 'authPolicy.js')));
 const pair = (suffix = 'old') => ({ access_token: `access-${suffix}`, refresh_token: `refresh-${suffix}`, token_type: 'Bearer', expires_in: 600 });
 const response = value => new Response(JSON.stringify(value), { status: 200, headers: { 'Content-Type': 'application/json' } });
 const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; };
@@ -291,4 +292,52 @@ test('socialLogin exchanges provider token without bearer and stores resulting s
   assert.equal(sent[1].url, '/api/identity/api/v1/auth/social/facebook');
   assert.equal(sent[1].headers.Authorization, undefined);
   assert.deepEqual(sent[1].body, { token: 'fb-access-token-sample' });
+});
+
+test('requestWithMeta exposes X-Email-Verification-Required header and authPolicy resolves 3-state precedence', async () => {
+  const api = new ApiClient({
+    fetchImpl: async () => new Response(JSON.stringify({ request_id: 'r1', status: 'ACCEPTED', version: 1 }), {
+      status: 202,
+      headers: { 'Content-Type': 'application/json', 'X-Email-Verification-Required': 'true' },
+    }),
+  });
+  const res = await api.requestWithMeta('identity', '/api/v1/auth/register', { method: 'POST', body: {}, authenticated: false });
+  assert.equal(res.status, 202);
+  assert.equal(res.headers.get('X-Email-Verification-Required'), 'true');
+
+  const now = 1_000_000;
+  const freshFalse = {
+    fetchedAt: now - 10_000,
+    data: {
+      email_verification_required: false,
+      verification_mode: 'NONE',
+      resend_cooldown_seconds: 60,
+      mfa_supported: false,
+      social_providers: {
+        google: { enabled: false, client_id: null },
+        facebook: { enabled: true, app_id: 'fb-runtime-id' },
+      },
+    },
+  };
+  const staleFalse = { ...freshFalse, fetchedAt: now - AUTH_POLICY_TTL_MS - 1 };
+
+  // 1. Missing both header and policy -> UNKNOWN
+  assert.equal(resolveEmailVerificationState(new Headers(), null, now), 'UNKNOWN');
+  // 2. Invalid header value falls back to fresh policy, or UNKNOWN if stale
+  assert.equal(resolveEmailVerificationState(new Headers({ 'X-Email-Verification-Required': 'yes' }), freshFalse, now), 'NOT_REQUIRED');
+  assert.equal(resolveEmailVerificationState(new Headers({ 'X-Email-Verification-Required': '' }), staleFalse, now), 'UNKNOWN');
+  // 3. Stale policy without header -> UNKNOWN
+  assert.equal(resolveEmailVerificationState(new Headers(), staleFalse, now), 'UNKNOWN');
+  // 4. Conflicting policy (false) vs register header (true) -> header wins (policy changed mid-session)
+  assert.equal(resolveEmailVerificationState(res.headers, freshFalse, now), 'REQUIRED');
+  // 5. Replay header false overrides stale/absent policy
+  assert.equal(resolveEmailVerificationState(new Headers({ 'X-Email-Verification-Required': 'FALSE' }), null, now), 'NOT_REQUIRED');
+  // 6. Runtime social provider enabled=false overrides stale build-time VITE_* variable
+  const googleResolved = resolveSocialProviderId('google', freshFalse, 'stale-build-client-id.apps.googleusercontent.com');
+  assert.deepEqual(googleResolved, { enabled: false, id: '', source: 'runtime' });
+  const fbResolved = resolveSocialProviderId('facebook', freshFalse, 'old-fb-id');
+  assert.deepEqual(fbResolved, { enabled: true, id: 'fb-runtime-id', source: 'runtime' });
+  // 7. Only fall back to build env when policy is absent (UNKNOWN)
+  const fallbackGoogle = resolveSocialProviderId('google', null, 'fallback-client-id');
+  assert.deepEqual(fallbackGoogle, { enabled: true, id: 'fallback-client-id', source: 'fallback' });
 });

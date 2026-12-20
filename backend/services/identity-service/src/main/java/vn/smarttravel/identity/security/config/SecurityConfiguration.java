@@ -24,7 +24,7 @@ public class SecurityConfiguration {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/actuator/health", "/actuator/health/**", "/.well-known/jwks.json").permitAll()
-                        .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/preference-options").permitAll()
+                        .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/preference-options", "/api/v1/auth/policy").permitAll()
                         .requestMatchers("/api/v1/auth/register", "/api/v1/auth/kyc-documents", "/api/v1/auth/login", "/api/v1/auth/social",
                                 "/api/v1/auth/social/google", "/api/v1/auth/social/facebook", "/api/v1/auth/refresh",
                                 "/api/v1/auth/verify-email", "/api/v1/auth/resend-verification", "/api/v1/auth/forgot-password", "/api/v1/auth/reset-password").permitAll()

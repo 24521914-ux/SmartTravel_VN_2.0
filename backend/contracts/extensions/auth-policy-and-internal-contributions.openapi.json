@@ -1,0 +1,155 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "SmartTravel UC01 Auth Policy & Internal Contribution Owner Extensions",
+    "version": "1.0.0",
+    "description": "Additive OpenAPI 3.1 specification for F-45 runtime auth policy (Identity) and F-01 internal contribution owner lookup bound to command_id (Community). Preserves all 184 frozen 1.0.0-candidate operations and 23 event schemas."
+  },
+  "paths": {
+    "/api/v1/auth/policy": {
+      "get": {
+        "operationId": "getAuthPolicy",
+        "security": [],
+        "description": "Public runtime authentication policy exposed by identity-service as the single source of truth for registration email verification and enabled social OAuth providers. Always served with Cache-Control: no-store.",
+        "responses": {
+          "200": {
+            "description": "Current runtime authentication policy (never exposes secrets or SMTP credentials)",
+            "headers": {
+              "Cache-Control": {
+                "schema": { "type": "string", "example": "no-store" }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthPolicyResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/contributions/{contribution_id}/owner": {
+      "get": {
+        "operationId": "getContributionOwnerForCommand",
+        "security": [{ "bearerAuth": ["community:contributions:read"] }],
+        "x-required-scope": "community:contributions:read",
+        "description": "Internal workload-only lookup on community-service used by identity-service to resolve notification recipients bound strictly to (contribution_id, command_id). Works while contribution status is APPLYING, APPLIED, or APPLY_FAILED.",
+        "parameters": [
+          {
+            "name": "contribution_id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          },
+          {
+            "name": "command_id",
+            "in": "query",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Contribution owner and optional reviewer bound to the requested command_id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContributionOwnerResponse"
+                }
+              }
+            }
+          },
+          "400": { "description": "Invalid UUID path or query parameter" },
+          "401": { "description": "Missing or invalid workload JWT" },
+          "403": { "description": "Missing SERVICE role, client_id allowlist, or community:contributions:read scope" },
+          "404": { "description": "Contribution not found (unverified/reconciliation required)" },
+          "409": { "description": "CONTRIBUTION_COMMAND_MISMATCH: stored command_id does not match requested command_id" }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      }
+    },
+    "headers": {
+      "X-Email-Verification-Required": {
+        "description": "Server-wide registration email verification policy header ('true' or 'false') returned on POST /api/v1/auth/register alongside the frozen 202 Accepted JSON body without disclosing account existence.",
+        "schema": {
+          "type": "string",
+          "enum": ["true", "false"]
+        }
+      }
+    },
+    "schemas": {
+      "AuthPolicyResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "email_verification_required",
+          "verification_mode",
+          "resend_cooldown_seconds",
+          "mfa_supported",
+          "social_providers"
+        ],
+        "properties": {
+          "email_verification_required": { "type": "boolean" },
+          "verification_mode": { "type": "string", "enum": ["EMAIL_CODE", "NONE"] },
+          "resend_cooldown_seconds": { "type": "integer", "minimum": 1 },
+          "mfa_supported": { "type": "boolean" },
+          "social_providers": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["google", "facebook"],
+            "properties": {
+              "google": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["enabled", "client_id"],
+                "properties": {
+                  "enabled": { "type": "boolean" },
+                  "client_id": { "type": ["string", "null"] }
+                }
+              },
+              "facebook": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["enabled", "app_id"],
+                "properties": {
+                  "enabled": { "type": "boolean" },
+                  "app_id": { "type": ["string", "null"] }
+                }
+              }
+            }
+          }
+        }
+      },
+      "ContributionOwnerResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "contribution_id",
+          "command_id",
+          "user_id",
+          "approved_by",
+          "status",
+          "command_matched"
+        ],
+        "properties": {
+          "contribution_id": { "type": "string", "format": "uuid" },
+          "command_id": { "type": "string", "format": "uuid" },
+          "user_id": { "type": "string", "format": "uuid" },
+          "approved_by": { "type": ["string", "null"], "format": "uuid" },
+          "status": { "type": "string" },
+          "command_matched": { "type": "boolean" }
+        }
+      }
+    }
+  }
+}

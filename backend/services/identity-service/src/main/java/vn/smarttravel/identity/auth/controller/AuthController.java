@@ -2,7 +2,10 @@ package vn.smarttravel.identity.auth.controller;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
+import java.util.LinkedHashMap;
 import java.util.Map;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -17,21 +20,67 @@ import vn.smarttravel.identity.shared.web.RequestHeaders;
 
 @RestController
 public class AuthController {
+    private static final int RESEND_COOLDOWN_SECONDS = 60;
     private final AuthService service;
     private final SocialAuthService socialAuth;
     private final AuthRateLimit limits;
+    private final String googleClientId;
+    private final String facebookAppId;
 
     public AuthController(AuthService service, SocialAuthService socialAuth, AuthRateLimit limits) {
-        this.service = service; this.socialAuth = socialAuth; this.limits = limits;
+        this(service, socialAuth, limits, "", "");
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public AuthController(
+            AuthService service,
+            SocialAuthService socialAuth,
+            AuthRateLimit limits,
+            @Value("${identity.social.google.client-id:}") String googleClientId,
+            @Value("${identity.social.facebook.app-id:}") String facebookAppId) {
+        this.service = service;
+        this.socialAuth = socialAuth;
+        this.limits = limits;
+        this.googleClientId = googleClientId == null ? "" : googleClientId.trim();
+        this.facebookAppId = facebookAppId == null ? "" : facebookAppId.trim();
     }
 
     // Never trust X-Forwarded-For from public clients; deployment must configure a trusted proxy explicitly.
     private void limit(String action, String account, HttpServletRequest request) { limits.check(action, account, request.getRemoteAddr()); }
 
+    @GetMapping("/api/v1/auth/policy")
+    ResponseEntity<Map<String, Object>> authPolicy() {
+        boolean required = service.isEmailVerificationRequired();
+        var google = new LinkedHashMap<String, Object>();
+        google.put("enabled", !googleClientId.isEmpty());
+        google.put("client_id", googleClientId.isEmpty() ? null : googleClientId);
+
+        var facebook = new LinkedHashMap<String, Object>();
+        facebook.put("enabled", !facebookAppId.isEmpty());
+        facebook.put("app_id", facebookAppId.isEmpty() ? null : facebookAppId);
+
+        var providers = new LinkedHashMap<String, Object>();
+        providers.put("google", google);
+        providers.put("facebook", facebook);
+
+        var body = new LinkedHashMap<String, Object>();
+        body.put("email_verification_required", required);
+        body.put("verification_mode", required ? "EMAIL_CODE" : "NONE");
+        body.put("resend_cooldown_seconds", RESEND_COOLDOWN_SECONDS);
+        body.put("mfa_supported", false);
+        body.put("social_providers", providers);
+
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(body);
+    }
+
     @PostMapping("/api/v1/auth/register")
     ResponseEntity<?> register(@Valid @RequestBody RegisterRequest body, @RequestHeader(value="Idempotency-Key",required=false) String key, HttpServletRequest request) {
         RequestHeaders.idempotency(key); limit("register", AuthService.canonical(body.email()), request);
-        return ResponseEntity.accepted().body(service.register(body, key));
+        return ResponseEntity.accepted()
+                .header("X-Email-Verification-Required", Boolean.toString(service.isEmailVerificationRequired()))
+                .body(service.register(body, key));
     }
 
     @PostMapping("/api/v1/auth/login")

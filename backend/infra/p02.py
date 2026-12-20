@@ -136,8 +136,9 @@ def compose(*arguments, check=True):
             raise ValueError('P02_DB_PORTS requires explicitly selected docker-compose.local.yml and .env.local')
         selected.append(DB_PORTS_FILE)
     files = [arg for path in selected for arg in ('-f', str(path))]
+    project = ['-p', os.environ['COMPOSE_PROJECT_NAME']] if os.environ.get('COMPOSE_PROJECT_NAME') else []
     # Values are passed only to redact command output; Compose itself reads .env.
-    return run(['docker', 'compose', '--env-file', str(ENV_FILE), *files, *arguments], values, check)
+    return run(['docker', 'compose', *project, '--env-file', str(ENV_FILE), *files, *arguments], values, check)
 
 
 def configuration(values):

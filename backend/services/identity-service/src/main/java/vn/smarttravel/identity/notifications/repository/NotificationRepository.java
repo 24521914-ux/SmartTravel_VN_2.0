@@ -11,9 +11,43 @@ public class NotificationRepository {
     private final JdbcTemplate db;
     public NotificationRepository(JdbcTemplate db) { this.db=db; }
 
+    public boolean isProcessed(UUID event) {
+        return Boolean.TRUE.equals(db.queryForObject(
+                "SELECT EXISTS(SELECT 1 FROM identity.inbox_events WHERE consumer_name='identity.notifications' AND event_id=?)",
+                Boolean.class, event));
+    }
+
     public boolean claim(UUID event) {
         return db.update("INSERT INTO identity.inbox_events(consumer_name,event_id) VALUES ('identity.notifications',?) ON CONFLICT DO NOTHING",event)==1;
     }
+
+    public List<UUID> findActiveAdminIds() {
+        return db.queryForList("""
+            SELECT u.user_id
+            FROM identity.users u
+            JOIN identity.user_roles r ON r.user_id = u.user_id
+            WHERE r.role_code = 'ADMIN' AND u.status = 'ACTIVE'
+            ORDER BY u.user_id
+            """, UUID.class);
+    }
+
+    /** Locks all target users in deterministic ascending UUID order using FOR UPDATE, matching AuthRepository/AdminUserRepository. */
+    public Map<UUID, String> lockUsersForUpdate(Collection<UUID> userIds) {
+        if (userIds == null || userIds.isEmpty()) {
+            return Map.of();
+        }
+        var sorted = new TreeSet<>(userIds);
+        String placeholders = String.join(",", Collections.nCopies(sorted.size(), "?"));
+        var rows = db.queryForList(
+                "SELECT user_id, status FROM identity.users WHERE user_id IN (" + placeholders + ") ORDER BY user_id FOR UPDATE",
+                sorted.toArray());
+        var result = new LinkedHashMap<UUID, String>();
+        for (var row : rows) {
+            result.put((UUID) row.get("user_id"), (String) row.get("status"));
+        }
+        return result;
+    }
+
     public boolean advance(String type, UUID aggregate, long version) {
         return db.update("""
             INSERT INTO identity.notification_streams(event_type,aggregate_id,version) VALUES (?,?,?)
@@ -22,6 +56,9 @@ public class NotificationRepository {
             """,type,aggregate,version)==1;
     }
     public void create(UUID user, UUID event, String type, String payload) {
+        create(user, event, type, payload, true);
+    }
+    public void create(UUID user, UUID event, String type, String payload, boolean enqueueEmail) {
         UUID id=UUID.randomUUID();
         int inserted=db.update("""
             INSERT INTO identity.notifications(notification_id,user_id,source_event_id,notification_type,payload)
@@ -32,7 +69,9 @@ public class NotificationRepository {
                 INSERT INTO identity.notification_deliveries(delivery_id,notification_id,channel,status,sent_at)
                 VALUES (?,?,'IN_APP','SENT',now())
                 """,UUID.randomUUID(),id);
-            db.update("INSERT INTO identity.notification_deliveries(delivery_id,notification_id,channel) VALUES (?,?,'EMAIL')",UUID.randomUUID(),id);
+            if (enqueueEmail) {
+                db.update("INSERT INTO identity.notification_deliveries(delivery_id,notification_id,channel) VALUES (?,?,'EMAIL')",UUID.randomUUID(),id);
+            }
         }
     }
     public List<UUID> pendingRecipients() {
@@ -76,10 +115,10 @@ public class NotificationRepository {
                    user_id,
                    notification_type,
                    coalesce(payload->>'category', CASE
-                     WHEN notification_type LIKE '%KYC%' THEN 'KYC'
-                     WHEN notification_type LIKE '%PLACE%' OR notification_type LIKE '%CONTRIBUTE%' THEN 'CONTRIBUTE'
-                     WHEN notification_type LIKE '%REVIEW%' THEN 'REVIEW'
-                     WHEN notification_type LIKE '%TRIP%' THEN 'TRIP'
+                     WHEN UPPER(notification_type) LIKE '%KYC%' THEN 'KYC'
+                     WHEN UPPER(notification_type) LIKE '%PLACE%' OR UPPER(notification_type) LIKE '%CONTRIBUTE%' OR UPPER(notification_type) LIKE '%CONTRIBUTION%' THEN 'CONTRIBUTE'
+                     WHEN UPPER(notification_type) LIKE '%REVIEW%' THEN 'REVIEW'
+                     WHEN UPPER(notification_type) LIKE '%TRIP%' THEN 'TRIP'
                      ELSE 'SYSTEM'
                    END) AS category,
                    payload->>'status_badge' AS status_badge,
