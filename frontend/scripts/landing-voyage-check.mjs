@@ -629,11 +629,12 @@ try {
     (await authHasTrips.locator('.tp-view-tab').nth(0).getAttribute('aria-selected')) === 'true');
   await authHasTrips.close();
 
-  // === 3. RESPONSIVE BREAKPOINTS (1024, 768, 375) LIGHT + DARK ===
+  // === 3. RESPONSIVE BREAKPOINTS (1024, 768, 375, 320) LIGHT + DARK ===
   for (const bp of [
     { name: '1024', width: 1024, height: 768 },
     { name: '768', width: 768, height: 1024 },
     { name: '375', width: 375, height: 812 },
+    { name: '320', width: 320, height: 900 },
   ]) {
     const p = await browser.newPage({ viewport: { width: bp.width, height: bp.height } });
     p.on('pageerror', e => pageErrors.push(`bp-${bp.name}:` + e.message));
@@ -669,6 +670,10 @@ try {
       await p.keyboard.press('Escape');
       await p.waitForTimeout(150);
       check('bp-375-mobile-menu-closes-on-escape', !(await p.locator('#app-navigation').isVisible()));
+
+      // Mobile login button preserves exact accessible name "Đăng nhập" (WCAG Label in Name + P02 smoke)
+      check('bp-375-login-btn-exact-accessible-name',
+        (await p.getByRole('banner').getByRole('button', { name: 'Đăng nhập', exact: true }).isVisible()));
 
       // Mobile gallery Next advances cleanly without horizontal overflow
       await p.locator('.ev-gallery-arrow').nth(1).click();

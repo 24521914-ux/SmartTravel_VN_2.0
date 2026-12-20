@@ -153,7 +153,7 @@ export function AppHeader({
               <button
                 type="button"
                 className="nav-auth-btn"
-                aria-label={text('Đăng nhập tài khoản', 'Sign in to your account')}
+                aria-label={text('Đăng nhập', 'Sign in')}
                 title={text('Đăng nhập', 'Sign in')}
                 onClick={() => {
                   if (onOpenAuthModal) onOpenAuthModal();
