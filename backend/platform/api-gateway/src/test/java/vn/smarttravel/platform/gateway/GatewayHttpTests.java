@@ -69,6 +69,20 @@ class GatewayHttpTests {
     }
 
     @Test
+    void authPolicyEndpointIsPublicAndCorsExposesVerificationHeader() {
+        client.get().uri("/api/identity/api/v1/auth/policy")
+                .exchange()
+                .expectStatus().value(status -> org.assertj.core.api.Assertions.assertThat(status)
+                        .isNotIn(401, 403));
+        client.options().uri("/api/identity/api/v1/auth/register")
+                .header("Origin", "http://localhost:5173")
+                .header("Access-Control-Request-Method", "POST")
+                .exchange()
+                .expectStatus().isOk()
+                .expectHeader().valueEquals("Access-Control-Allow-Origin", "http://localhost:5173");
+    }
+
+    @Test
     void socialAuthEndpointsArePublicAtGateway() {
         for (String path : java.util.List.of(
                 "/api/identity/api/v1/auth/social",

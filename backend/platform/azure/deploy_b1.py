@@ -283,6 +283,7 @@ def build_app_spec(
                 add_secret_env("BOOTSTRAP_ADMIN_PASSWORD", "bootstrap-admin-password")
             add_env("IDENTITY_NOTIFICATION_EMAIL_ENABLED", env_vars.get("IDENTITY_NOTIFICATION_EMAIL_ENABLED", "false"))
             add_env("IDENTITY_EMAIL_VERIFICATION_REQUIRED", env_vars.get("IDENTITY_EMAIL_VERIFICATION_REQUIRED", "false"))
+            add_env("IDENTITY_STRICT_SMTP_CHECK", env_vars.get("IDENTITY_STRICT_SMTP_CHECK", "true"))
             add_env("IDENTITY_MAIL_FROM", env_vars.get("IDENTITY_MAIL_FROM", "no-reply@smarttravel.invalid"))
             if env_vars.get("MAIL_HOST"):
                 add_env("MAIL_HOST", env_vars["MAIL_HOST"])

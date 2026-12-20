@@ -48,7 +48,7 @@ public class SecurityConfiguration {
                                 "/api/intelligence/api/v1/recommendations","/api/intelligence/api/v1/recommendations/rank",
                                 "/api/intelligence/api/v1/recommendations/impressions","/api/intelligence/api/v1/recommendations/feedback",
                                 "/api/intelligence/api/v1/interactions/batch").permitAll()
-                        .pathMatchers(HttpMethod.GET,"/api/identity/api/v1/preference-options",
+                        .pathMatchers(HttpMethod.GET,"/api/identity/api/v1/preference-options","/api/identity/api/v1/auth/policy",
                                 "/api/intelligence/api/v1/recommendations/stats",
                                 "/api/catalog/api/v1/media/*","/api/catalog/api/v1/contribute-files/*",
                                 "/api/catalog/api/v1/places","/api/catalog/api/v1/places/*",

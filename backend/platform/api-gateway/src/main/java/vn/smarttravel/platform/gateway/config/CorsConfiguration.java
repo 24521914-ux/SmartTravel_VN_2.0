@@ -15,7 +15,7 @@ public class CorsConfiguration {
         config.setAllowedOrigins(properties.cors().allowedOrigins());
         config.setAllowedMethods(java.util.List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         config.setAllowedHeaders(java.util.List.of("Authorization", "Content-Type", "If-Match", "Idempotency-Key", "X-Correlation-Id"));
-        config.setExposedHeaders(java.util.List.of("ETag", "X-Correlation-Id", "X-Request-Id"));
+        config.setExposedHeaders(java.util.List.of("ETag", "X-Correlation-Id", "X-Request-Id", "X-Email-Verification-Required"));
         config.setAllowCredentials(false);
         config.setMaxAge(3600L);
         var source = new UrlBasedCorsConfigurationSource();

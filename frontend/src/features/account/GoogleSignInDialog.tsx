@@ -7,11 +7,12 @@ interface GoogleSignInDialogProps {
   open: boolean;
   busy: boolean;
   error: string;
+  clientIdOverride?: string;
   onClose: () => void;
   onCredential: (idToken: string) => void;
 }
 
-export function GoogleSignInDialog({ open, busy, error, onClose, onCredential }: GoogleSignInDialogProps) {
+export function GoogleSignInDialog({ open, busy, error, clientIdOverride, onClose, onCredential }: GoogleSignInDialogProps) {
   const { text, locale, theme } = useAppPreferences();
   const buttonContainerRef = useRef<HTMLDivElement>(null);
   const credentialHandlerRef = useRef(onCredential);
@@ -21,7 +22,7 @@ export function GoogleSignInDialog({ open, busy, error, onClose, onCredential }:
   const [sdkError, setSdkError] = useState('');
   const [retryCount, setRetryCount] = useState(0);
 
-  const clientId = getGoogleClientId();
+  const clientId = clientIdOverride !== undefined ? clientIdOverride : getGoogleClientId();
   const localhostUrl = getLocalhostEquivalentUrl();
 
   useEffect(() => {
