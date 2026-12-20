@@ -232,10 +232,16 @@ jobs:
                 "MAIL_TIMEOUT_MS=${MAIL_TIMEOUT_MS:-10000}"
                 "IDENTITY_MAIL_FROM=${MAIL_FROM}"
                 "IDENTITY_EMAIL_VERIFICATION_REQUIRED=${IDENTITY_EMAIL_VERIFICATION_REQUIRED:-true}"
+                "IDENTITY_STRICT_SMTP_CHECK=true"
                 "IDENTITY_NOTIFICATION_EMAIL_ENABLED=${IDENTITY_NOTIFICATION_EMAIL_ENABLED:-false}"
               )
             elif [ -n "$IDENTITY_EMAIL_VERIFICATION_REQUIRED" ]; then
-              EXTRA_ENV+=("IDENTITY_EMAIL_VERIFICATION_REQUIRED=${IDENTITY_EMAIL_VERIFICATION_REQUIRED}")
+              EXTRA_ENV+=(
+                "IDENTITY_EMAIL_VERIFICATION_REQUIRED=${IDENTITY_EMAIL_VERIFICATION_REQUIRED}"
+                "IDENTITY_STRICT_SMTP_CHECK=true"
+              )
+            else
+              EXTRA_ENV+=("IDENTITY_STRICT_SMTP_CHECK=true")
             fi
             if [ "${#EXTRA_ENV[@]}" -gt 0 ]; then
               UPDATE_ARGS+=(--set-env-vars "${EXTRA_ENV[@]}")
@@ -278,7 +284,6 @@ jobs:
           VITE_PHOTON_URL: ${{ vars.VITE_PHOTON_URL }}
           VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID }}
           VITE_FACEBOOK_APP_ID: ${{ vars.VITE_FACEBOOK_APP_ID }}
-          VITE_EMAIL_VERIFICATION_REQUIRED: ${{ vars.VITE_EMAIL_VERIFICATION_REQUIRED }}
           VITE_LOCAL_MAILBOX_URL: ''
         run: |
           npm ci
@@ -362,10 +367,16 @@ jobs:
               "MAIL_TIMEOUT_MS=${MAIL_TIMEOUT_MS:-10000}"
               "IDENTITY_MAIL_FROM=${MAIL_FROM}"
               "IDENTITY_EMAIL_VERIFICATION_REQUIRED=${IDENTITY_EMAIL_VERIFICATION_REQUIRED:-true}"
+              "IDENTITY_STRICT_SMTP_CHECK=true"
               "IDENTITY_NOTIFICATION_EMAIL_ENABLED=${IDENTITY_NOTIFICATION_EMAIL_ENABLED:-false}"
             )
           elif [ -n "$IDENTITY_EMAIL_VERIFICATION_REQUIRED" ]; then
-            ENV_ARGS+=("IDENTITY_EMAIL_VERIFICATION_REQUIRED=${IDENTITY_EMAIL_VERIFICATION_REQUIRED}")
+            ENV_ARGS+=(
+              "IDENTITY_EMAIL_VERIFICATION_REQUIRED=${IDENTITY_EMAIL_VERIFICATION_REQUIRED}"
+              "IDENTITY_STRICT_SMTP_CHECK=true"
+            )
+          else
+            ENV_ARGS+=("IDENTITY_STRICT_SMTP_CHECK=true")
           fi
           az containerapp update \
             --resource-group "${{ env.AZURE_RG }}" \
@@ -396,7 +407,14 @@ jobs:
           API_LINE=$(curl -fsS -o /dev/null -w "HTTP %{http_code} (%{time_total}s)" \
             -A "SmartTravel-CD-Smoke/1.0" --max-time 45 "${{ env.PUBLIC_SITE_URL }}/api/catalog/api/v1/places?limit=1")
           echo "API Catalog /places -> $API_LINE"
-          echo "summary=FE: $FE_LINE | API: $API_LINE" >> "$GITHUB_OUTPUT"
+          echo "Checking COOP header on ${{ env.PUBLIC_SITE_URL }}/tai-khoan ..."
+          COOP_HDR=$(curl -fsSI -A "SmartTravel-CD-Smoke/1.0" "${{ env.PUBLIC_SITE_URL }}/tai-khoan" | grep -i '^cross-origin-opener-policy:' | tr -d '\r' || true)
+          echo "COOP -> ${COOP_HDR:-MISSING}"
+          echo "$COOP_HDR" | grep -qi 'same-origin-allow-popups'
+          echo "Checking ${{ env.PUBLIC_SITE_URL }}/api/identity/api/v1/auth/policy ..."
+          POLICY_JSON=$(curl -fsS -A "SmartTravel-CD-Smoke/1.0" --max-time 45 "${{ env.PUBLIC_SITE_URL }}/api/identity/api/v1/auth/policy")
+          echo "$POLICY_JSON" | grep -q '"email_verification_required"'
+          echo "summary=FE: $FE_LINE | API: $API_LINE | Auth Policy: 200 | COOP: OK" >> "$GITHUB_OUTPUT"
     outputs:
       summary: ${{ steps.smoke.outputs.summary }}
 

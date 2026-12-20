@@ -1,0 +1,103 @@
+name: Verify Production Auth (Gmail SMTP & OAuth)
+
+# Manual dispatch ONLY — never attach a cron schedule (protects Plan B1 Scale-to-Zero & Gmail quota, AGENTS.md §11.2).
+on:
+  workflow_dispatch:
+    inputs:
+      run_smoke_config:
+        description: "Run Layer 2 COOP / auth-policy / negative social probe"
+        type: boolean
+        default: true
+      run_gmail_e2e:
+        description: "Run Layer 3A real Gmail SMTP + IMAP UID readback + cleanup"
+        type: boolean
+        default: false
+      run_google_oauth_e2e:
+        description: "Run Layer 3B Google OAuth real id_token exchange (OIDC Core §12.2)"
+        type: boolean
+        default: false
+      run_facebook_oauth_e2e:
+        description: "Run Layer 3C Facebook OAuth verification (only when enabled on prod)"
+        type: boolean
+        default: false
+      run_browser_gis_check:
+        description: "Run Layer 4 Playwright GIS render & COOP check"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  PUBLIC_SITE_URL: https://smarttravel-vn.pages.dev
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Zero-Suite Guard (reject empty runs as evidence)
+        run: |
+          if [ "${{ inputs.run_smoke_config }}" != "true" ] \
+             && [ "${{ inputs.run_gmail_e2e }}" != "true" ] \
+             && [ "${{ inputs.run_google_oauth_e2e }}" != "true" ] \
+             && [ "${{ inputs.run_facebook_oauth_e2e }}" != "true" ] \
+             && [ "${{ inputs.run_browser_gis_check }}" != "true" ]; then
+            echo "::error::Zero suites selected. At least one verification suite must be enabled."
+            exit 1
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Run Python Production Auth Verification Suites
+        if: >-
+          inputs.run_smoke_config == true
+          || inputs.run_gmail_e2e == true
+          || inputs.run_google_oauth_e2e == true
+          || inputs.run_facebook_oauth_e2e == true
+        env:
+          E2E_GMAIL_USER: ${{ secrets.E2E_GMAIL_USER }}
+          E2E_GMAIL_APP_PASSWORD: ${{ secrets.E2E_GMAIL_APP_PASSWORD }}
+          E2E_GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID || vars.VITE_GOOGLE_CLIENT_ID }}
+          E2E_GOOGLE_CLIENT_SECRET: ${{ secrets.E2E_GOOGLE_CLIENT_SECRET }}
+          E2E_GOOGLE_REFRESH_TOKEN: ${{ secrets.E2E_GOOGLE_REFRESH_TOKEN }}
+          E2E_FACEBOOK_TEST_USER_TOKEN: ${{ secrets.E2E_FACEBOOK_TEST_USER_TOKEN }}
+        run: |
+          ARGS=(--base-url "${{ env.PUBLIC_SITE_URL }}")
+          [ "${{ inputs.run_smoke_config }}" = "true" ] && ARGS+=(--suite smoke-config)
+          [ "${{ inputs.run_gmail_e2e }}" = "true" ] && ARGS+=(--suite gmail-e2e)
+          [ "${{ inputs.run_google_oauth_e2e }}" = "true" ] && ARGS+=(--suite google-oauth-e2e)
+          [ "${{ inputs.run_facebook_oauth_e2e }}" = "true" ] && ARGS+=(--suite facebook-oauth-e2e)
+          python backend/platform/verify_prod_auth.py "${ARGS[@]}" | tee verify-report.json
+          echo "### Production Auth Verification (SHA \`${{ github.sha }}\`, Run \`${{ github.run_id }}\`)" >> "$GITHUB_STEP_SUMMARY"
+          echo '```json' >> "$GITHUB_STEP_SUMMARY"
+          cat verify-report.json >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Set up Node.js & Playwright for GIS Browser Check
+        if: inputs.run_browser_gis_check == true
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Run Layer 4 Playwright Production GIS Render Check
+        if: inputs.run_browser_gis_check == true
+        working-directory: frontend
+        env:
+          PROD_SITE_URL: ${{ env.PUBLIC_SITE_URL }}
+          COOP_REQUIRED: 'true'
+        run: |
+          npm ci
+          npx playwright install chromium
+          node scripts/browser-prod-oauth.mjs | tee gis-report.json
+          echo "### Browser GIS Render Check" >> "$GITHUB_STEP_SUMMARY"
+          echo '```json' >> "$GITHUB_STEP_SUMMARY"
+          cat gis-report.json >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"

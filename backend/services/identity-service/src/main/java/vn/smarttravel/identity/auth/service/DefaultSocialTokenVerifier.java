@@ -22,32 +22,52 @@ import vn.smarttravel.identity.shared.exception.IdentityException;
 
 @Component
 class DefaultSocialTokenVerifier implements SocialTokenVerifier {
-    private static final String FACEBOOK_GRAPH_BASE = "https://graph.facebook.com/v21.0";
+    private static final String DEFAULT_FACEBOOK_GRAPH_BASE = "https://graph.facebook.com/v21.0";
 
     private final String googleClientId;
     private final String facebookAppId;
     private final String facebookAppSecret;
+    private final String facebookGraphBase;
     private final GoogleIdTokenVerifier googleVerifier;
     private final HttpClient httpClient;
     private final ObjectMapper json;
 
+    @org.springframework.beans.factory.annotation.Autowired
     DefaultSocialTokenVerifier(
             @Value("${identity.social.google.client-id:}") String googleClientId,
             @Value("${identity.social.facebook.app-id:}") String facebookAppId,
             @Value("${identity.social.facebook.app-secret:}") String facebookAppSecret,
             ObjectMapper json) {
+        this(
+                googleClientId,
+                facebookAppId,
+                facebookAppSecret,
+                DEFAULT_FACEBOOK_GRAPH_BASE,
+                (googleClientId == null || googleClientId.trim().isEmpty())
+                        ? null
+                        : new GoogleIdTokenVerifier.Builder(new NetHttpTransport(), GsonFactory.getDefaultInstance())
+                                .setAudience(Collections.singletonList(googleClientId.trim()))
+                                .build(),
+                json);
+    }
+
+    DefaultSocialTokenVerifier(
+            String googleClientId,
+            String facebookAppId,
+            String facebookAppSecret,
+            String facebookGraphBase,
+            GoogleIdTokenVerifier googleVerifier,
+            ObjectMapper json) {
         this.googleClientId = googleClientId == null ? "" : googleClientId.trim();
         this.facebookAppId = facebookAppId == null ? "" : facebookAppId.trim();
         this.facebookAppSecret = facebookAppSecret == null ? "" : facebookAppSecret.trim();
+        this.facebookGraphBase = (facebookGraphBase == null || facebookGraphBase.isBlank())
+                ? DEFAULT_FACEBOOK_GRAPH_BASE : facebookGraphBase.trim().replaceAll("/$", "");
         this.json = json;
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(5))
                 .build();
-        this.googleVerifier = this.googleClientId.isEmpty()
-                ? null
-                : new GoogleIdTokenVerifier.Builder(new NetHttpTransport(), GsonFactory.getDefaultInstance())
-                        .setAudience(Collections.singletonList(this.googleClientId))
-                        .build();
+        this.googleVerifier = googleVerifier;
     }
 
     @Override
@@ -86,7 +106,7 @@ class DefaultSocialTokenVerifier implements SocialTokenVerifier {
             verifyFacebookTokenOwnership(accessToken);
         }
         HttpRequest request = HttpRequest.newBuilder()
-                .uri(URI.create(FACEBOOK_GRAPH_BASE + "/me?fields=id,name,email,picture.type(large)"))
+                .uri(URI.create(facebookGraphBase + "/me?fields=id,name,email,picture.type(large)"))
                 .header("Authorization", "Bearer " + accessToken)
                 .header("Accept", "application/json")
                 .timeout(Duration.ofSeconds(5))
@@ -107,7 +127,7 @@ class DefaultSocialTokenVerifier implements SocialTokenVerifier {
         String encodedInput = URLEncoder.encode(accessToken, StandardCharsets.UTF_8);
         String encodedAppToken = URLEncoder.encode(facebookAppId + "|" + facebookAppSecret, StandardCharsets.UTF_8);
         HttpRequest debugRequest = HttpRequest.newBuilder()
-                .uri(URI.create(FACEBOOK_GRAPH_BASE + "/debug_token?input_token=" + encodedInput + "&access_token=" + encodedAppToken))
+                .uri(URI.create(facebookGraphBase + "/debug_token?input_token=" + encodedInput + "&access_token=" + encodedAppToken))
                 .header("Accept", "application/json")
                 .timeout(Duration.ofSeconds(5))
                 .GET()
