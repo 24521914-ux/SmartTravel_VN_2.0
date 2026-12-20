@@ -1,0 +1,516 @@
+/* ============================================================================
+   SmartTravel VN — Trip Suggestions (Reference Templates in /chuyen-di)
+   Distinct from user's saved "Chuyến đi của tôi" workspace.
+   ============================================================================ */
+
+.ts-section {
+  width: 100%;
+  margin-top: 32px;
+  padding: 28px;
+  border-radius: 24px;
+  border: 1px solid var(--color-border, #e4eaf0);
+  background: var(--color-surface, #ffffff);
+  color: var(--color-text-primary, #0f2533);
+  scroll-margin-top: 96px;
+}
+
+.tp-planner .ts-section {
+  margin-top: 0;
+  border-radius: 0;
+  border: 0;
+  padding: 24px clamp(16px, 3vw, 36px) 40px;
+  background: var(--tp-canvas, #f7f8fa);
+  color: var(--tp-ink, #0f2533);
+}
+
+.ts-section:focus {
+  outline: none;
+}
+
+.ts-header {
+  margin-bottom: 22px;
+}
+
+.ts-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.ts-badge-ref {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: rgba(46, 142, 180, 0.13);
+  color: #1c6b8a;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+:root[data-theme="dark"] .ts-badge-ref {
+  background: rgba(98, 194, 223, 0.18);
+  color: #82d3ec;
+}
+
+.ts-badge-note {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-muted, #5b6d7a);
+}
+
+.ts-heading-group h2 {
+  margin: 0 0 8px;
+  font-family: var(--font-heading, 'Be Vietnam Pro', sans-serif);
+  font-size: clamp(22px, 2.5vw, 30px);
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  color: var(--color-text-primary, #0f2533);
+}
+
+.ts-lead {
+  margin: 0;
+  max-width: 68ch;
+  font-size: 14px;
+  line-height: 1.62;
+  color: var(--color-text-secondary, #5b6d7a);
+}
+
+.ts-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.ts-card {
+  display: flex;
+  flex-direction: column;
+  border-radius: 18px;
+  border: 1px solid var(--color-border, #e4eaf0);
+  background: var(--color-surface, #ffffff);
+  overflow: hidden;
+  transition: border-color 180ms ease, box-shadow 180ms ease, transform 180ms ease;
+}
+
+:root[data-theme="dark"] .ts-card {
+  background: #0d2b3a;
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+.ts-card:hover {
+  border-color: rgba(46, 142, 180, 0.5);
+  box-shadow: 0 12px 26px rgba(7, 43, 59, 0.08);
+  transform: translateY(-2px);
+}
+
+.ts-card.is-expanded {
+  border-color: #f4813f;
+  box-shadow: 0 12px 28px rgba(244, 129, 63, 0.15);
+}
+
+.ts-card-media {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  background: #0c3547;
+  overflow: hidden;
+}
+
+.ts-card-media img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.ts-card-tag {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(7, 43, 59, 0.84);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.ts-card-days {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.94);
+  color: #072b3b;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.ts-card-body {
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  gap: 8px;
+}
+
+.ts-card-region {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #2e8eb4;
+}
+
+:root[data-theme="dark"] .ts-card-region {
+  color: #62c2df;
+}
+
+.ts-card-body h3 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 800;
+  line-height: 1.32;
+  color: var(--color-text-primary, #0f2533);
+}
+
+.ts-card-summary {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--color-text-secondary, #5b6d7a);
+}
+
+.ts-day-preview {
+  list-style: none;
+  margin: 4px 0 6px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--color-surface-elevated, #f4f7f9);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12.5px;
+  line-height: 1.48;
+  color: var(--color-text-secondary, #475a67);
+}
+
+:root[data-theme="dark"] .ts-day-preview {
+  background: rgba(255, 255, 255, 0.05);
+  color: #c5d7e2;
+}
+
+.ts-day-preview strong {
+  color: var(--color-text-primary, #0f2533);
+}
+
+.ts-card-actions {
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-border, #e4eaf0);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.ts-btn-outline,
+.ts-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 8px 15px;
+  border-radius: 12px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  flex: 1 1 150px;
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, transform 160ms ease;
+}
+
+.ts-btn-outline {
+  border: 1px solid var(--color-border, #cfd9e2);
+  background: transparent;
+  color: var(--color-text-primary, #0f2533);
+}
+
+.ts-btn-outline:hover {
+  border-color: #2e8eb4;
+  color: #2e8eb4;
+}
+
+:root[data-theme="dark"] .ts-btn-outline {
+  border-color: rgba(255, 255, 255, 0.2);
+  color: #f4f7f9;
+}
+
+:root[data-theme="dark"] .ts-btn-outline:hover {
+  border-color: #62c2df;
+  color: #62c2df;
+}
+
+.ts-btn-primary {
+  border: 0;
+  background: #f4813f;
+  color: #ffffff;
+  box-shadow: 0 6px 16px rgba(244, 129, 63, 0.26);
+}
+
+.ts-btn-primary:hover {
+  background: #e56f2c;
+  transform: translateY(-1px);
+}
+
+/* Detailed Day-by-Day Preview Panel */
+.ts-detail-panel {
+  margin-top: 22px;
+  padding: 22px;
+  border-radius: 18px;
+  border: 1px solid rgba(46, 142, 180, 0.35);
+  background: var(--color-surface-elevated, #f7fafc);
+}
+
+:root[data-theme="dark"] .ts-detail-panel {
+  background: #103344;
+  border-color: rgba(98, 194, 223, 0.32);
+}
+
+.ts-detail-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.ts-detail-head h3 {
+  margin: 8px 0 4px;
+  font-size: 19px;
+  font-weight: 800;
+  color: var(--color-text-primary, #0f2533);
+}
+
+.ts-detail-head p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--color-text-muted, #5b6d7a);
+}
+
+.ts-close-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  border: 1px solid var(--color-border, #cfd9e2);
+  background: transparent;
+  color: var(--color-text-primary, #0f2533);
+  font-size: 20px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.ts-close-btn:hover {
+  border-color: #f4813f;
+  color: #f4813f;
+}
+
+.ts-detail-days {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 14px;
+}
+
+.ts-detail-day {
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 1px solid var(--color-border, #e4eaf0);
+  background: var(--color-surface, #ffffff);
+}
+
+:root[data-theme="dark"] .ts-detail-day {
+  background: #0b2533;
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+.ts-detail-day-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.ts-day-pill {
+  display: inline-flex;
+  width: fit-content;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #072b3b;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+:root[data-theme="dark"] .ts-day-pill {
+  background: #2e8eb4;
+}
+
+.ts-detail-day-head strong {
+  font-size: 14px;
+  color: var(--color-text-primary, #0f2533);
+}
+
+.ts-detail-day ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.ts-detail-day li {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--color-text-secondary, #495d6b);
+}
+
+.ts-detail-day li svg {
+  color: #f4813f;
+  flex-shrink: 0;
+  margin-top: 3px;
+}
+
+.ts-detail-foot {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--color-border, #e4eaf0);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.ts-detail-foot p {
+  margin: 0;
+  max-width: 56ch;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--color-text-muted, #5b6d7a);
+}
+
+.ts-detail-foot-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.ts-detail-foot-actions .ts-btn-outline,
+.ts-detail-foot-actions .ts-btn-primary {
+  flex: none;
+}
+
+/* Trip Studio view switcher + scroll wrapper for authenticated TripPlanner */
+.tp-view-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--tp-sand, #f1f4f7);
+  border: 1px solid var(--tp-line, #e4eaf0);
+}
+
+.tp-view-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--tp-muted, #5b6d7a);
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.tp-view-tab[aria-selected="true"] {
+  background: var(--tp-brand, #072b3b);
+  color: #ffffff;
+}
+
+.tp-suggestions-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  background: var(--tp-canvas, #f7f8fa);
+}
+
+.tp-template-notice {
+  margin: 0 0 14px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgba(46, 142, 180, 0.12);
+  border: 1px solid rgba(46, 142, 180, 0.28);
+  color: var(--tp-ink, #0f2533);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+:root[data-theme="dark"] .tp-template-notice {
+  background: rgba(98, 194, 223, 0.14);
+  color: #e6f4fa;
+}
+
+@media (max-width: 900px) {
+  .ts-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 680px) {
+  .ts-section {
+    padding: 18px;
+    border-radius: 18px;
+  }
+
+  .ts-card-actions {
+    flex-direction: column;
+  }
+
+  .ts-btn-outline,
+  .ts-btn-primary {
+    width: 100%;
+    flex: none;
+  }
+
+  .tp-view-tabs {
+    width: 100%;
+    justify-content: stretch;
+  }
+
+  .tp-view-tab {
+    flex: 1;
+    justify-content: center;
+  }
+}

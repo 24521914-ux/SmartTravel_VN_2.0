@@ -12,6 +12,12 @@ import { cachedFirstPlacesPage, cachedTaxonomy } from "../places/catalogCache";
 import { consumeMyTripsPrefetch } from "./tripPrefetch";
 import { TripDestinations } from "./TripDestinations";
 import { TripMap, rowId, snapshot, placeName } from "./TripMap";
+import {
+  PENDING_TRIP_TEMPLATE_KEY,
+  TRIP_SUGGESTION_TEMPLATES,
+  TripSuggestionsSection,
+  type TripSuggestionTemplate,
+} from "./TripSuggestionsSection";
 import "./trip-planner.css";
 
 function PlacePhoto({
@@ -57,6 +63,27 @@ export interface TripPlannerProps {
   travel: TravelClient;
   busy?: boolean;
   suggestedPlace?: Resource | null;
+  suggestionsFocusToken?: number;
+}
+
+interface TemplateDraft {
+  key: string;
+  templateId: string;
+  templateTitle: string;
+  name: string;
+  startDate: string;
+  endDate: string;
+  destinationId: string;
+}
+
+function addDaysIso(isoDate: string, daysToAdd: number) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
+  if (!match) return isoDate;
+  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]) + daysToAdd);
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
 }
 
 type Sync = "idle" | "editing" | "saving" | "saved" | "failed" | "conflict";
@@ -299,6 +326,7 @@ export function TripPlanner({
   travel,
   busy = false,
   suggestedPlace,
+  suggestionsFocusToken = 0,
 }: TripPlannerProps) {
   const [trips, setTrips] = useState<Resource[]>([]),
     [trip, setTrip] = useState<Resource | null>(null),
@@ -323,6 +351,10 @@ export function TripPlanner({
     [newTrip, setNewTrip] = useState(false),
     [settings, setSettings] = useState(false),
     [addingDay, setAddingDay] = useState(false);
+  const [tripView, setTripView] = useState<"mine" | "suggestions">(() =>
+    window.location.hash === "#goi-y-lich-trinh" ? "suggestions" : "mine",
+  );
+  const [templateDraft, setTemplateDraft] = useState<TemplateDraft | null>(null);
   const [selectedItem, setSelectedItem] = useState(""),
     [leftMode, setLeftMode] = useState<"timeline" | "explore">("timeline"),
     [mobileView, setMobileView] = useState<"timeline" | "explore" | "map">("timeline"),
@@ -347,6 +379,85 @@ export function TripPlanner({
     dayId = day ? rowId(day) : "",
     base = `/trips/${tripId}`,
     dayBase = `${base}/days/${dayId}`;
+
+  function matchDestinationId(template: TripSuggestionTemplate, list: Resource[]) {
+    const matched = list.find((row) => {
+      const label = String(row.name ?? "").toLocaleLowerCase("vi");
+      return template.matchKeywords.some((kw) => label.includes(kw));
+    });
+    return matched ? String(matched.destination_id ?? matched.id ?? "") : "";
+  }
+
+  function applyTemplateToCreateForm(template: TripSuggestionTemplate) {
+    const startDate = today();
+    const endDate = addDaysIso(startDate, Math.max(0, template.daysCount - 1));
+    const matchedDestId = matchDestinationId(template, destinations);
+    setTemplateDraft({
+      key: `${template.id}-${Date.now()}`,
+      templateId: template.id,
+      templateTitle: template.titleVi,
+      name: template.titleVi,
+      startDate,
+      endDate,
+      destinationId: matchedDestId,
+    });
+    setTripView("mine");
+    setNewTrip(true);
+    setSettings(false);
+    setError("");
+  }
+
+  useEffect(() => {
+    if (window.location.hash === "#goi-y-lich-trinh" || suggestionsFocusToken > 0) {
+      if (window.location.hash === "#goi-y-lich-trinh") {
+        setTripView("suggestions");
+        setNewTrip(false);
+        const timer = window.setTimeout(() => {
+          document.getElementById("goi-y-lich-trinh")?.focus({ preventScroll: true });
+        }, 60);
+        return () => window.clearTimeout(timer);
+      }
+    }
+  }, [suggestionsFocusToken]);
+
+  useEffect(() => {
+    function onHashChange() {
+      if (window.location.hash === "#goi-y-lich-trinh") {
+        setTripView("suggestions");
+        setNewTrip(false);
+      }
+    }
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, []);
+
+  useEffect(() => {
+    try {
+      const pendingId = sessionStorage.getItem(PENDING_TRIP_TEMPLATE_KEY);
+      if (!pendingId) return;
+      const found = TRIP_SUGGESTION_TEMPLATES.find((item) => item.id === pendingId);
+      sessionStorage.removeItem(PENDING_TRIP_TEMPLATE_KEY);
+      if (found) {
+        applyTemplateToCreateForm(found);
+      }
+    } catch {
+      /* Storage unavailable. */
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!templateDraft || templateDraft.destinationId || !destinations.length) return;
+    const found = TRIP_SUGGESTION_TEMPLATES.find((item) => item.id === templateDraft.templateId);
+    if (!found) return;
+    const matchedDestId = matchDestinationId(found, destinations);
+    if (matchedDestId) {
+      setTemplateDraft((curr) =>
+        curr && curr.templateId === found.id && !curr.destinationId
+          ? { ...curr, key: `${found.id}-dest-${matchedDestId}`, destinationId: matchedDestId }
+          : curr,
+      );
+    }
+  }, [destinations, templateDraft]);
 
   function remember(id: string, selectedDay = "") {
     try {
@@ -540,7 +651,7 @@ export function TripPlanner({
         } else {
           await openTrip(selected, remembered.dayId, { skipTripRefetch: true });
         }
-      } else if (!data.items.length) {
+      } else if (!data.items.length && window.location.hash !== "#goi-y-lich-trinh") {
         setNewTrip(true);
       }
     } catch (cause) {
@@ -875,6 +986,8 @@ export function TripPlanner({
           ...old.filter((row) => rowId(row) !== rowId(result)),
         ]);
         setNewTrip(false);
+        setTemplateDraft(null);
+        setTripView("mine");
         await openTrip(result);
         if (initialDestination) {
           setSync("saving");
@@ -978,7 +1091,32 @@ export function TripPlanner({
                 <strong>Lịch trình</strong>
               </div>
 
-              {!!trips.length && (
+              <div className="tp-view-tabs" role="tablist" aria-label="Chế độ xem chuyến đi">
+                <button
+                  type="button"
+                  role="tab"
+                  className="tp-view-tab"
+                  aria-selected={tripView === "mine"}
+                  onClick={() => setTripView("mine")}
+                >
+                  <span>Chuyến đi của tôi</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  className="tp-view-tab"
+                  aria-selected={tripView === "suggestions"}
+                  onClick={() => {
+                    setTripView("suggestions");
+                    setNewTrip(false);
+                    setSettings(false);
+                  }}
+                >
+                  <span>Gợi ý lịch trình</span>
+                </button>
+              </div>
+
+              {tripView === "mine" && !!trips.length && (
                 <nav className="tp-trip-picker" aria-label="Chọn chuyến đi">
                   <div className="tp-field tp-picker-field">
                     <label htmlFor="tp-trip-selector" className="tp-sr-only">
@@ -1009,7 +1147,7 @@ export function TripPlanner({
                 </nav>
               )}
 
-              {trip && !newTrip && (
+              {tripView === "mine" && trip && !newTrip && (
                 <div className="tp-header-chips">
                   <span className="tp-date-pill">
                     <Icon name="calendar" size={13} />
@@ -1026,7 +1164,7 @@ export function TripPlanner({
             </div>
 
             <div className="tp-command-right">
-              {trip && !newTrip && (
+              {tripView === "mine" && trip && !newTrip && (
                 <>
                   <span
                     data-testid="trip-save-status"
@@ -1068,6 +1206,8 @@ export function TripPlanner({
                 className="tp-primary"
                 disabled={disabled}
                 onClick={() => {
+                  setTemplateDraft(null);
+                  setTripView("mine");
                   setNewTrip(true);
                   setError("");
                 }}
@@ -1166,101 +1306,119 @@ export function TripPlanner({
           )}
 
           {newTrip && (
-            <section className="tp-create" aria-label="Tạo chuyến đi mới">
-              <div className="tp-section-heading">
-                <div>
-                  <span className="tp-eyebrow">MỘT KHỞI ĐẦU MỚI</span>
-                  <h3>Tạo chuyến đi mới</h3>
-                  <p>
-                    Đặt tên, chọn khoảng ngày. Bạn sẽ thêm từng ngày tham quan sau.
+            <div className="tp-suggestions-scroll">
+              <section className="tp-create" aria-label="Tạo chuyến đi mới">
+                <div className="tp-section-heading">
+                  <div>
+                    <span className="tp-eyebrow">MỘT KHỞI ĐẦU MỚI</span>
+                    <h3>Tạo chuyến đi mới</h3>
+                    <p>
+                      Đặt tên, chọn khoảng ngày. Bạn sẽ thêm từng ngày tham quan sau.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNewTrip(false);
+                      setTemplateDraft(null);
+                    }}
+                    disabled={sync === "saving"}
+                    aria-label="Đóng tạo chuyến đi"
+                  >
+                    ×
+                  </button>
+                </div>
+                {templateDraft && (
+                  <p className="tp-template-notice" role="status">
+                    Đã điền sẵn thông tin từ mẫu tham khảo <strong>“{templateDraft.templateTitle}”</strong>. Bạn có thể chỉnh sửa trước khi bấm “Tạo chuyến đi” để lưu vào tài khoản.
                   </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setNewTrip(false)}
-                  disabled={sync === "saving"}
-                  aria-label="Đóng tạo chuyến đi"
-                >
-                  ×
-                </button>
-              </div>
-              <form onSubmit={create} className="tp-form">
-                <label>
-                  Tên chuyến đi
-                  <input
-                    name="name"
-                    required
-                    maxLength={200}
-                    placeholder="Ví dụ: Một tuần khám phá miền Trung"
-                  />
-                </label>
-                <label>
-                  Ngày bắt đầu
-                  <input
-                    name="start_date"
-                    type="date"
-                    required
-                    defaultValue={today()}
-                  />
-                </label>
-                <label>
-                  Ngày kết thúc
-                  <input
-                    name="end_date"
-                    type="date"
-                    required
-                    defaultValue={today()}
-                  />
-                </label>
-                <label>
-                  Ngân sách dự kiến
-                  <input
-                    name="budget"
-                    type="number"
-                    min="0"
-                    placeholder="Không bắt buộc · mặc định 0"
-                  />
-                </label>
-                <div className="tp-field">
-                  <label htmlFor="tp-new-destination">
-                    Điểm đến ban đầu (không bắt buộc)
+                )}
+                <form key={templateDraft?.key ?? "blank"} onSubmit={create} className="tp-form">
+                  <label>
+                    Tên chuyến đi
+                    <input
+                      name="name"
+                      required
+                      maxLength={200}
+                      defaultValue={templateDraft?.name ?? ""}
+                      placeholder="Ví dụ: Một tuần khám phá miền Trung"
+                    />
                   </label>
-                  <RoundedSelect
-                    id="tp-new-destination"
-                    name="destination"
-                    label="Điểm đến ban đầu (không bắt buộc)"
-                    defaultValue=""
-                    placeholder="Chọn sau"
-                    options={[
-                      { value: "", label: "Chọn sau" },
-                      ...destinations.map((destination) => ({
-                        value: String(
-                          destination.destination_id ?? destination.id,
-                        ),
-                        label: String(destination.name),
-                      })),
-                    ]}
-                  />
-                </div>
-                <div className="tp-field">
-                  <label htmlFor="tp-new-currency">Tiền tệ</label>
-                  <RoundedSelect
-                    id="tp-new-currency"
-                    name="currency"
-                    label="Tiền tệ"
-                    defaultValue="VND"
-                    options={[{ value: "VND", label: "VND — Việt Nam đồng" }]}
-                  />
-                </div>
-                <button
-                  type="submit"
-                  className="tp-primary"
-                  disabled={sync === "saving" || busy}
-                >
-                  Tạo chuyến đi
-                </button>
-              </form>
-            </section>
+                  <label>
+                    Ngày bắt đầu
+                    <input
+                      name="start_date"
+                      type="date"
+                      required
+                      defaultValue={templateDraft?.startDate ?? today()}
+                    />
+                  </label>
+                  <label>
+                    Ngày kết thúc
+                    <input
+                      name="end_date"
+                      type="date"
+                      required
+                      defaultValue={templateDraft?.endDate ?? today()}
+                    />
+                  </label>
+                  <label>
+                    Ngân sách dự kiến
+                    <input
+                      name="budget"
+                      type="number"
+                      min="0"
+                      placeholder="Không bắt buộc · mặc định 0"
+                    />
+                  </label>
+                  <div className="tp-field">
+                    <label htmlFor="tp-new-destination">
+                      Điểm đến ban đầu (không bắt buộc)
+                    </label>
+                    <RoundedSelect
+                      id="tp-new-destination"
+                      name="destination"
+                      label="Điểm đến ban đầu (không bắt buộc)"
+                      defaultValue={templateDraft?.destinationId ?? ""}
+                      placeholder="Chọn sau"
+                      options={[
+                        { value: "", label: "Chọn sau" },
+                        ...destinations.map((destination) => ({
+                          value: String(
+                            destination.destination_id ?? destination.id,
+                          ),
+                          label: String(destination.name),
+                        })),
+                      ]}
+                    />
+                  </div>
+                  <div className="tp-field">
+                    <label htmlFor="tp-new-currency">Tiền tệ</label>
+                    <RoundedSelect
+                      id="tp-new-currency"
+                      name="currency"
+                      label="Tiền tệ"
+                      defaultValue="VND"
+                      options={[{ value: "VND", label: "VND — Việt Nam đồng" }]}
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    className="tp-primary"
+                    disabled={sync === "saving" || busy}
+                  >
+                    Tạo chuyến đi
+                  </button>
+                </form>
+              </section>
+              {!trips.length && (
+                <TripSuggestionsSection
+                  isAuthenticated
+                  isEmptyTrips
+                  onStartPlan={applyTemplateToCreateForm}
+                />
+              )}
+            </div>
           )}
 
           {settings && trip && !newTrip && (
@@ -1390,7 +1548,17 @@ export function TripPlanner({
           )}
 
           {/* 2. SPLIT WORKSPACE (LEFT TIMELINE/PICKER · RIGHT FULL-BLEED MAP) */}
-          {trip && !newTrip && (
+          {tripView === "suggestions" && !newTrip && (
+            <div className="tp-suggestions-scroll">
+              <TripSuggestionsSection
+                isAuthenticated
+                isEmptyTrips={!trips.length}
+                onStartPlan={applyTemplateToCreateForm}
+              />
+            </div>
+          )}
+
+          {tripView === "mine" && trip && !newTrip && (
             <>
               <div className="tp-mobile-tabs" aria-label="Khu vực lập lịch trình">
                 {(
@@ -2112,22 +2280,32 @@ export function TripPlanner({
             </>
           )}
 
-          {!trip && !loading && !newTrip && (
-            <div className="tp-timeline-empty tp-empty-studio">
-              <Icon name="route" size={44} />
-              <h3>
-                {trips.length
-                  ? "Mở một chuyến đi để tiếp tục."
-                  : "Chưa có chuyến đi nào."}
-              </h3>
-              <p>Chọn chuyến đi ở trên hoặc tạo một hành trình mới.</p>
-              <button
-                type="button"
-                className="tp-primary"
-                onClick={() => setNewTrip(true)}
-              >
-                + Chuyến đi mới
-              </button>
+          {tripView === "mine" && !trip && !loading && !newTrip && (
+            <div className="tp-suggestions-scroll">
+              <div className="tp-timeline-empty tp-empty-studio">
+                <Icon name="route" size={44} />
+                <h3>
+                  {trips.length
+                    ? "Mở một chuyến đi để tiếp tục."
+                    : "Chưa có chuyến đi nào."}
+                </h3>
+                <p>Chọn chuyến đi ở trên, tạo hành trình mới hoặc bắt đầu từ một mẫu tham khảo bên dưới.</p>
+                <button
+                  type="button"
+                  className="tp-primary"
+                  onClick={() => {
+                    setTemplateDraft(null);
+                    setNewTrip(true);
+                  }}
+                >
+                  + Chuyến đi mới
+                </button>
+              </div>
+              <TripSuggestionsSection
+                isAuthenticated
+                isEmptyTrips={!trips.length}
+                onStartPlan={applyTemplateToCreateForm}
+              />
             </div>
           )}
         </div>
