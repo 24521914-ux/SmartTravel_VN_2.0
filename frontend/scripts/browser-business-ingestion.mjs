@@ -51,7 +51,7 @@ try {
   const verification = await responseFor(`/businesses/${id}/verification`, 'POST', () => portal.getByRole('button', { name: 'Gửi xác minh KYC' }).click());
   assert.equal(verification.status, 'PENDING'); checks.push('business verification pending');
   await page.getByRole('button', { name: 'Đăng xuất khỏi hệ thống' }).click(); await login('admin');
-  await page.goto(`${origin}/kiem-duyet`);
+  await page.goto(`${origin}/quan-tri?tab=approval`);
   await page.locator('.kyc-review-accordion summary').click();
   await page.locator('#verify-id').fill(String(verification.verification_id ?? verification.request_id ?? verification.id));
   await page.locator('#verify-version').fill('1'); await page.locator('#verify-reason').fill('Integration verification review');
@@ -71,7 +71,7 @@ try {
   const claim = await responseFor(`/businesses/${id}/claims`, 'POST', () => portal.getByRole('button', { name: 'Gửi yêu cầu claim', exact: true }).click());
   assert.equal(claim.status, 'PENDING'); checks.push('verified business claim submitted pending');
   async function review(kind, requestId) {
-    await page.goto(`${origin}/kiem-duyet`);
+    await page.goto(`${origin}/quan-tri?tab=approval`);
     await page.locator('.kyc-review-accordion summary').click();
     await page.locator('#verify-kind').click();
     await page.getByRole('listbox').locator(`[role="option"][data-value="${kind}"]`).click();

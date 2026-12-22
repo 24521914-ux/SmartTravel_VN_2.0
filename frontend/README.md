@@ -32,9 +32,10 @@ Proxy chỉ dành cho dev; deploy thật cần Gateway route/same-origin configu
 | Thông báo | `/thong-bao` |
 | Tài khoản | `/tai-khoan` |
 | Doanh nghiệp | `/doanh-nghiep` |
-| Kiểm duyệt | `/kiem-duyet` |
 | Quản trị | `/quan-tri` |
 | Đóng góp | `/dong-gop` |
+
+Đường dẫn cũ `/kiem-duyet` (và legacy hash `#/Kiểm%20duyệt`) được chuyển tự động bằng `replaceState` sang `/quan-tri?tab=moderation` để không hỏng bookmark/link cũ.
 
 Vite dev/preview hỗ trợ SPA fallback khi mở trực tiếp hoặc tải lại các path.
 Khi triển khai `dist/`, hosting phải trả `index.html` cho các đường dẫn giao diện;

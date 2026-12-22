@@ -11,7 +11,6 @@ const routes = [
   ['/thong-bao', 'Thông báo'],
   ['/tai-khoan', 'Tài khoản'],
   ['/doanh-nghiep', 'Doanh nghiệp'],
-  ['/kiem-duyet', 'Kiểm duyệt'],
   ['/quan-tri', 'Quản trị'],
   ['/dong-gop', 'Đóng góp'],
 ];
@@ -171,6 +170,32 @@ try {
     assert.equal(new URL(page.url()).pathname, '/khong-co-trang-nay');
     await page.getByRole('button', { name: 'Về trang khám phá', exact: true }).click();
     await screen('/kham-pha', 'Khám phá');
+  });
+
+  await check('legacy /kiem-duyet redirects cleanly to /quan-tri?tab=moderation', async () => {
+    await goto('/kham-pha');
+    await screen('/kham-pha', 'Khám phá');
+    const before = await page.evaluate(() => history.length);
+    await goto('/kiem-duyet');
+    await screen('/quan-tri', 'Quản trị');
+    assert.equal(new URL(page.url()).search, '?tab=moderation');
+    assert.equal(await page.evaluate(() => history.length), before + 1);
+    await page.goBack();
+    await screen('/kham-pha', 'Khám phá');
+  });
+
+  await check('legacy /kiem-duyet preserves query and anchor', async () => {
+    await goto('/kiem-duyet/?source=route-test#main-content');
+    await screen('/quan-tri', 'Quản trị');
+    assert.equal(new URL(page.url()).search, '?source=route-test&tab=moderation');
+    assert.equal(new URL(page.url()).hash, '#main-content');
+  });
+
+  await check('legacy hash Kiểm duyệt redirects to /quan-tri?tab=moderation', async () => {
+    await goto(`/app#/${encodeURIComponent('Kiểm duyệt')}`);
+    await screen('/quan-tri', 'Quản trị');
+    assert.equal(new URL(page.url()).search, '?tab=moderation');
+    assert.equal(new URL(page.url()).hash, '');
   });
 
   await check('malformed legacy escape does not crash', async () => {

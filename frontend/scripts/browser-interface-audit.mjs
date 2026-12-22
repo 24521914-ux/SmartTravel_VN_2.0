@@ -43,7 +43,7 @@ async function inspect(page, name) {
 try {
   for (const [alias, routes] of [
     ['lan', ['kham-pha', 'ban-do', 'bo-suu-tap', 'chuyen-di', 'thong-bao', 'tai-khoan', 'dong-gop']],
-    ['business', ['doanh-nghiep']], ['manager', ['kiem-duyet', 'quan-tri']],
+    ['business', ['doanh-nghiep']], ['manager', ['quan-tri', 'quan-tri?tab=moderation']],
   ]) {
     const context = await browser.newContext({ viewport: { width: 1536, height: 1000 } });
     const page = await context.newPage();
@@ -80,7 +80,8 @@ try {
           await inspect(page, `collection detail/${width}`);
         }
       }
-      await page.screenshot({ path: fileURLToPath(new URL(`${alias}-${route}.png`, output)), fullPage: true });
+      const safeRoute = route.replace(/[^a-z0-9_-]+/gi, '-');
+      await page.screenshot({ path: fileURLToPath(new URL(`${alias}-${safeRoute}.png`, output)), fullPage: true });
       console.log(`PASS interface ${alias}/${route}`);
     }
     await context.close();

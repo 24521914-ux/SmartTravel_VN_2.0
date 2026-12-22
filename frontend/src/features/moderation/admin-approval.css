@@ -561,7 +561,7 @@
   cursor: pointer;
 }
 
-/* Review Media Moderation Strip inside /kiem-duyet */
+/* Review Media Moderation Strip inside /quan-tri (Community Moderation tab) */
 .review-media-mod-list {
   display: flex;
   flex-wrap: wrap;

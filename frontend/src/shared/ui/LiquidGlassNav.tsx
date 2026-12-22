@@ -17,7 +17,6 @@ export const DEFAULT_TABS: TabItem[] = [
   { id: 'Thông báo', label: 'Thông báo', icon: 'bell' },
   { id: 'Tài khoản', label: 'Tài khoản', icon: 'user' },
   { id: 'Doanh nghiệp', label: 'Doanh nghiệp', icon: 'building' },
-  { id: 'Kiểm duyệt', label: 'Kiểm duyệt', icon: 'shield' },
   { id: 'Quản trị', label: 'Quản trị', icon: 'database' }
 ];
 

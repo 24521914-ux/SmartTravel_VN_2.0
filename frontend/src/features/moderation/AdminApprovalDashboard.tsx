@@ -43,6 +43,9 @@ export function AdminApprovalDashboard({
   const { showToast } = useToast();
   const { text, locale } = useAppPreferences();
   const [activeTab, setActiveTab] = useState<ApprovalTab>(defaultTab);
+  useEffect(() => {
+    setActiveTab(defaultTab);
+  }, [defaultTab]);
   const [kycFilter, setKycFilter] = useState('PENDING');
   const [contribFilter, setContribFilter] = useState('PENDING_APPROVAL');
   const [authorTypeFilter, setAuthorTypeFilter] = useState<'ALL' | 'USER' | 'BUSINESS'>('ALL');

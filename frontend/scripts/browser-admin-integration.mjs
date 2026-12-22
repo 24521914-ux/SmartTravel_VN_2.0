@@ -218,7 +218,7 @@ try {
   await contribution.getByRole('listbox').getByRole('option').nth(1).click();
   await contribution.getByRole('button', { name: 'Gửi đóng góp', exact: true }).click(); await complete(contribution);
   await page.getByRole('button', { name: 'Đăng xuất khỏi hệ thống' }).click(); await login('admin');
-  await page.goto(`${origin}/kiem-duyet`);
+  await page.goto(`${origin}/quan-tri?tab=moderation`);
   const moderation = page.locator('.moderation-console-layout'); await moderation.waitFor();
   await moderation.getByLabel(/^Nội dung kiểm duyệt/).click();
   await moderation.getByRole('listbox').locator('[role="option"][data-value="contributions"]').click();

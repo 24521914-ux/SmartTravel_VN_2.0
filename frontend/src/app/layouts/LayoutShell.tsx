@@ -52,7 +52,7 @@ export function AppHeader({
     ...(isAuthenticated ? [{ id: 'Thông báo', label: text('Thông báo', 'Notifications'), icon: 'bell' }] : []),
     ...(isAuthenticated ? [{ id: 'Đóng góp', label: text('Đóng góp', 'Contribute'), icon: 'pin' }] : []),
     ...(isBusiness ? [{ id: 'Doanh nghiệp', label: text('Doanh nghiệp', 'Business'), icon: 'building' }] : []),
-    ...(isAdmin ? [{ id: 'Kiểm duyệt', label: text('Kiểm duyệt', 'Moderation'), icon: 'shield' }, { id: 'Quản trị', label: text('Quản trị', 'Admin'), icon: 'database' }] : []),
+    ...(isAdmin ? [{ id: 'Quản trị', label: text('Quản trị', 'Admin'), icon: 'database' }] : []),
   ];
 
   const isImmersive = activeSection === 'Khám phá' || (activeSection === 'Tài khoản' && !isAuthenticated);

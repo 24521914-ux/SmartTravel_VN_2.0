@@ -1,12 +1,11 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { Badge, Icon, Button, RoundedSelect, ShortId, formatRelativeTime, localizeModerationStatus } from '../../shared/ui';
+import { useEffect, useState } from 'react';
+import { Badge, Icon, RoundedSelect, ShortId, formatRelativeTime, localizeModerationStatus } from '../../shared/ui';
 import type { TravelClient, Resource, Page } from '../../shared/api';
 import { apiClient, tokenStore } from '../../api/session';
 import { useToast } from '../../app/providers/ToastProvider';
 import { useAppPreferences } from '../../app/providers/AppPreferences';
-import { AdminApprovalDashboard } from './AdminApprovalDashboard';
 
-export interface ModerationConsoleProps {
+export interface CommunityModerationPanelProps {
   travel: TravelClient;
   busy?: boolean;
 }
@@ -79,7 +78,7 @@ function ProtectedReviewImage({ src, alt }: { src: string; alt: string }) {
   return <img src={resolvedSrc} alt={alt} />;
 }
 
-export function ModerationConsole({ travel, busy = false }: ModerationConsoleProps) {
+export function CommunityModerationPanel({ travel, busy = false }: CommunityModerationPanelProps) {
   const { showToast } = useToast();
   const { text, locale, formatCurrency } = useAppPreferences();
   const [items, setItems] = useState<Resource[]>([]);
@@ -314,27 +313,6 @@ export function ModerationConsole({ travel, busy = false }: ModerationConsolePro
     }
   }
 
-  async function reviewBusiness(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const data = new FormData(e.currentTarget);
-    setError('');
-    setLoading(true);
-    try {
-      await travel.mutate(
-        'catalog',
-        `/admin/${String(data.get('kind'))}/${encodeURIComponent(String(data.get('verification')))}/review`,
-        { action: data.get('action'), reason: data.get('reason') },
-        'POST',
-        Number(data.get('version')),
-      );
-      showToast(text('Đã lưu quyết định xét duyệt.', 'Saved verification decision.'), 'success');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : text('Không lưu được quyết định.', 'Could not save decision.'));
-    } finally {
-      setLoading(false);
-    }
-  }
-
   function resolvePersonLabel(userIdOrName: unknown): string {
     const raw = String(userIdOrName ?? '').trim();
     if (!raw) return '';
@@ -343,69 +321,7 @@ export function ModerationConsole({ travel, busy = false }: ModerationConsolePro
   }
 
   return (
-    <div className="moderation-console-layout" style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-      {/* 1. CATALOG-SERVICE PLACE MODERATION & KYC HUB */}
-      <AdminApprovalDashboard travel={travel} apiClient={apiClient} defaultTab="contribute" />
-
-      <details className="travel-panel kyc-review-accordion" style={{ padding: '18px 24px' }}>
-        <summary style={{ fontWeight: 700, fontSize: '1.02rem', cursor: 'pointer', outline: 'none' }}>
-          {text(
-            'Xét duyệt hồ sơ xác minh doanh nghiệp & Yêu cầu quản lý địa điểm',
-            'Business Verification & Place Claim Review',
-          )}
-        </summary>
-        <form onSubmit={e => void reviewBusiness(e)} className="clay-form" style={{ marginTop: '16px', maxWidth: '520px' }}>
-          <div className="form-group">
-            <label htmlFor="verify-id">{text('Mã hồ sơ xác minh', 'Verification ID')}</label>
-            <input id="verify-id" name="verification" required placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" />
-          </div>
-          <div className="form-group">
-            <label htmlFor="verify-kind">{text('Loại hồ sơ', 'Record Type')}</label>
-            <RoundedSelect
-              id="verify-kind"
-              name="kind"
-              label={text('Loại hồ sơ', 'Record Type')}
-              defaultValue="business-verifications"
-              options={[
-                { value: 'business-verifications', label: text('Xác minh doanh nghiệp', 'Business Verification') },
-                { value: 'claims', label: text('Yêu cầu quản lý địa điểm', 'Place Claim') },
-                { value: 'change-requests', label: text('Yêu cầu sửa địa điểm', 'Place Change Request') },
-              ]}
-            />
-          </div>
-          <div className="form-group">
-            <label htmlFor="verify-version">{text('Phiên bản hồ sơ', 'Record Version')}</label>
-            <input id="verify-version" name="version" type="number" min="1" step="1" required />
-          </div>
-          <div className="form-group">
-            <label htmlFor="verify-action">{text('Quyết định', 'Decision')}</label>
-            <RoundedSelect
-              id="verify-action"
-              name="action"
-              label={text('Quyết định', 'Decision')}
-              defaultValue="APPROVE"
-              options={[
-                { value: 'APPROVE', label: text('Chấp thuận hồ sơ', 'Approve') },
-                { value: 'REJECT', label: text('Từ chối hồ sơ', 'Reject') },
-              ]}
-            />
-          </div>
-          <div className="form-group">
-            <label htmlFor="verify-reason">{text('Lý do nhận xét', 'Review Reason')}</label>
-            <input
-              id="verify-reason"
-              name="reason"
-              required
-              placeholder={text('Giấy tờ hợp lệ, đúng thông tin đăng ký...', 'Valid documentation...')}
-            />
-          </div>
-          <Button type="submit" disabled={loading || busy} icon="check">
-            {text('Lưu quyết định xác minh', 'Save Verification Decision')}
-          </Button>
-        </form>
-      </details>
-
-      {/* 2. COMMUNITY-SERVICE REVIEWS, APPROVED-HISTORY, REPORTS & CONTRIBUTIONS */}
+    <div className="moderation-console-layout" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
       {error && (
         <p role="alert" className="travel-error" style={{ margin: 0 }}>
           {error}
