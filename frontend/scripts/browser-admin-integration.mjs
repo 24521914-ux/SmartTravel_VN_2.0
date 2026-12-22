@@ -222,8 +222,8 @@ try {
   const moderation = page.locator('.moderation-console-layout'); await moderation.waitFor();
   await moderation.getByLabel(/^Nội dung kiểm duyệt/).click();
   await moderation.getByRole('listbox').locator('[role="option"][data-value="contributions"]').click();
-  await moderation.locator('#moderation-reason').fill('Synthetic integration contribution is valid');
   const pending = moderation.locator('article').filter({ has: page.getByRole('heading', { name: appliedName, exact: true }) });
+  await pending.locator('input.moderation-inline-reason').fill('Synthetic integration contribution is valid');
   await pending.getByRole('button', { name: 'Duyệt', exact: true }).click(); await complete(moderation);
   await page.getByRole('button', { name: 'Đăng xuất khỏi hệ thống' }).click(); await login('u1');
   await page.goto(`${origin}/dong-gop`);

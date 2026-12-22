@@ -498,14 +498,26 @@ try {
     const mainPaddingTop = await page.locator('main.main-content').evaluate(el => parseFloat(getComputedStyle(el).paddingTop));
     assert.ok(mainPaddingTop >= 96, `Expected main-content paddingTop >= 96px, got ${mainPaddingTop}`);
 
-    // Switch back to Moderation tab -> verify review_media inline approval + approved-history direct Hide + Report Hide Review button!
+    // Switch back to Moderation tab -> verify per-card inline reason (reject requires reason, approve does not), review_media, approved-history & reports!
     await page.locator('[data-admin-tab="moderation"]').click();
+    assert.equal(await page.locator('#moderation-reason').count(), 0, 'Global #moderation-reason input must be removed');
     await page.getByText(/Ảnh đính kèm review_media/i).waitFor();
-    await page.locator('#moderation-reason').fill('Kiểm duyệt chuẩn cộng đồng');
-    await page.locator('.moderation-card').getByRole('button', { name: /^Duyệt$/i }).click();
+    const pendingReviewCard = page.locator('.moderation-card').first();
+    const pendingReasonInput = pendingReviewCard.locator('input.moderation-inline-reason');
+
+    // Reject without reason must be blocked and mark inline input invalid
+    await pendingReviewCard.locator('.mod-action-group').getByRole('button', { name: /^Từ chối$/i }).click();
+    await page.locator('[role="alert"]').first().waitFor();
+    assert.equal(await pendingReasonInput.getAttribute('aria-invalid'), 'true');
+    assert.equal(reviewModerationBody, null, 'Reject without inline reason must not submit API request');
+    await page.getByText(/Đánh giá kèm ảnh review_media chờ duyệt/).first().waitFor();
+
+    // Approve without entering any reason must succeed and send a non-blank default reason
+    await pendingReviewCard.locator('.mod-action-group').getByRole('button', { name: /^Duyệt$/i }).click();
     await page.getByText(/Đánh giá kèm ảnh review_media chờ duyệt/).first().waitFor({ state: 'detached' });
     assert.equal(reviewMediaDecisionBody.action, 'APPROVE');
     assert.equal(reviewModerationBody.action, 'APPROVE');
+    assert.ok(String(reviewModerationBody.reason ?? '').trim().length > 0, 'Wire reason must remain non-blank for backend contract');
 
     await page.locator('#moderation-mode-select').click();
     await page.getByRole('listbox').locator('[role="option"][data-value="approved-history"]').click();

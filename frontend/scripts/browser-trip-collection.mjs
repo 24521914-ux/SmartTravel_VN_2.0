@@ -191,7 +191,7 @@ try {
   assert.equal(await page.locator('.place-detail-container p').filter({ hasText: editedReviewContent }).count(), 0, 'Pending text must not be shown as a public approved review');
   mark('review_pending_edit', 'Pending review remains separate from approved public list; owner edits stored content/rating with optimistic version');
   await logout(); await login('admin'); await navigate('Quản trị'); await page.locator('[data-admin-tab="moderation"]').click(); await idle();
-  await page.getByLabel('Lý do kiểm duyệt', { exact: true }).fill(`Synthetic browser review approval ${name}`);
+  await article(editedReviewContent).locator('input.moderation-inline-reason').fill(`Synthetic browser review approval ${name}`);
   await action('POST', communityPath(`/admin/reviews/${reviewId}/moderate`), () => button('Duyệt', article(editedReviewContent)).click(), 202);
   await logout(); await login('u2');
   await openPlace(detailData.place_id ?? detailData.id, detailData.name);
@@ -210,7 +210,7 @@ try {
   assert.ok(reportIndex >= 0, 'Created report must appear in real moderation queue');
   assert.equal(reportQueue[reportIndex].report_status, 'OPEN');
   assert.equal(reportQueue[reportIndex].review_id, reviewId);
-  await page.getByLabel('Lý do kiểm duyệt', { exact: true }).fill(`Synthetic report resolved ${name}`);
+  await page.locator('.moderation-card').nth(reportIndex).locator('input.moderation-inline-reason').fill(`Synthetic report resolved ${name}`);
   await action('POST', communityPath(`/admin/reports/${reportId}/moderate`), () => button('Bỏ qua', page.locator('.moderation-card').nth(reportIndex)).click(), 202);
   mark('review_approval_reporting_moderation', 'Admin approves synthetic review through UI; a different user reports actual approved review; admin resolves real report request_id');
   await logout(); await login('u1'); await openPlace(detailData.place_id ?? detailData.id, detailData.name);
