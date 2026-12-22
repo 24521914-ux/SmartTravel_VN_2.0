@@ -417,6 +417,11 @@ input:focus, select:focus, textarea:focus {
   animation: fadeIn 180ms ease forwards;
 }
 
+.modal-overlay.is-closing {
+  pointer-events: none;
+  animation: fadeOut 180ms ease forwards;
+}
+
 .modal-dialog {
   background: var(--color-surface);
   border-radius: var(--radius-modal);
@@ -429,6 +434,10 @@ input:focus, select:focus, textarea:focus {
   border: 1px solid var(--color-border);
   position: relative;
   animation: scaleUp 220ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.modal-dialog.is-closing {
+  animation: scaleDown 180ms cubic-bezier(0.4, 0, 1, 1) forwards;
 }
 
 .modal-header {
@@ -460,9 +469,39 @@ input:focus, select:focus, textarea:focus {
   to { opacity: 1; }
 }
 
+@keyframes fadeOut {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
 @keyframes scaleUp {
   from { opacity: 0; transform: scale(0.96) translateY(8px); }
   to { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+@keyframes scaleDown {
+  from { opacity: 1; transform: scale(1) translateY(0); }
+  to { opacity: 0; transform: scale(0.96) translateY(8px); }
+}
+
+@keyframes slideUp {
+  from { opacity: 0; transform: translateY(14px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes toastSlideOut {
+  from { opacity: 1; transform: translateY(0) scale(1); }
+  to { opacity: 0; transform: translateY(10px) scale(0.97); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .modal-overlay,
+  .modal-dialog,
+  .modal-overlay.is-closing,
+  .modal-dialog.is-closing {
+    animation: none !important;
+    transition: none !important;
+  }
 }
 
 /* Status & Toast Feedback */

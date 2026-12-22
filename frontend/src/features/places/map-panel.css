@@ -314,20 +314,64 @@
   color: var(--mp-muted, #5b6d7a);
 }
 
-/* Split Columns */
+/* Split Columns — smooth expand/collapse map transition */
 .map-columns {
-  display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  display: flex;
+  align-items: flex-start;
   gap: 24px;
-  align-items: start;
+  transition: gap 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.map-columns > .map-results-panel {
+  flex: 1.15 1 0%;
+  min-width: 0;
+  opacity: 1;
+  transform: translateX(0);
+  transition:
+    flex-grow 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 220ms ease,
+    transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.map-columns > .map-preview {
+  flex: 1 1 0%;
+  min-width: 0;
+  transition: flex-grow 320ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .map-columns.is-map-expanded {
-  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
 }
 
-.map-columns.is-map-expanded .map-results-panel {
-  display: none;
+.map-columns.is-map-expanded > .map-results-panel {
+  flex: 0 0 0px;
+  width: 0;
+  overflow: hidden;
+  opacity: 0;
+  transform: translateX(-18px);
+  pointer-events: none;
+}
+
+@media (max-width: 960px) {
+  .map-columns {
+    flex-direction: column;
+  }
+  .map-columns > .map-results-panel,
+  .map-columns > .map-preview {
+    width: 100%;
+    flex: none;
+  }
+  .map-columns.is-map-expanded > .map-results-panel {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .map-columns,
+  .map-columns > .map-results-panel,
+  .map-columns > .map-preview {
+    transition: none !important;
+  }
 }
 
 /* Left 3x3 Square Card Grid */

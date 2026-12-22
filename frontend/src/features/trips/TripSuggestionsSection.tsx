@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Icon } from '../../shared/ui';
+import { Icon, SmoothCollapse } from '../../shared/ui';
 import { useAppPreferences } from '../../app/providers/AppPreferences';
 import './trip-suggestions.css';
 
@@ -179,7 +179,15 @@ export function TripSuggestionsSection({
 }: TripSuggestionsSectionProps) {
   const { locale, text } = useAppPreferences();
   const [previewId, setPreviewId] = useState<string | null>(null);
+  const [lastPreviewId, setLastPreviewId] = useState<string | null>(null);
   const previewTemplate = TRIP_SUGGESTION_TEMPLATES.find(item => item.id === previewId) ?? null;
+  const renderedTemplate =
+    previewTemplate ?? TRIP_SUGGESTION_TEMPLATES.find(item => item.id === lastPreviewId) ?? null;
+
+  const setActivePreview = (nextId: string | null) => {
+    if (nextId) setLastPreviewId(nextId);
+    setPreviewId(nextId);
+  };
 
   return (
     <section
@@ -259,7 +267,7 @@ export function TripSuggestionsSection({
                     type="button"
                     className="ts-btn-outline"
                     aria-expanded={isPreviewing}
-                    onClick={() => setPreviewId(curr => (curr === template.id ? null : template.id))}
+                    onClick={() => setActivePreview(previewId === template.id ? null : template.id)}
                   >
                     <Icon name="calendar" size={15} />
                     <span>
@@ -271,7 +279,10 @@ export function TripSuggestionsSection({
                   <button
                     type="button"
                     className="ts-btn-primary"
-                    onClick={() => onStartPlan(template)}
+                    onClick={() => {
+                      setActivePreview(null);
+                      onStartPlan(template);
+                    }}
                   >
                     <span>{text('Bắt đầu lên kế hoạch', 'Start planning')}</span>
                     <Icon name="arrow" size={15} />
@@ -283,82 +294,87 @@ export function TripSuggestionsSection({
         })}
       </div>
 
-      {previewTemplate && (
-        <aside
-          className="ts-detail-panel"
-          role="region"
-          aria-labelledby="ts-preview-heading"
-        >
-          <div className="ts-detail-head">
-            <div>
-              <span className="ts-badge-ref">
-                {text('Xem trước · Mẫu tham khảo', 'Preview · Reference template')}
-              </span>
-              <h3 id="ts-preview-heading">
-                {locale === 'en' ? previewTemplate.titleEn : previewTemplate.titleVi}
-              </h3>
-              <p>
-                {locale === 'en' ? previewTemplate.regionEn : previewTemplate.regionVi} ·{' '}
-                {previewTemplate.daysCount} {text('ngày', 'days')}
-              </p>
-            </div>
-            <button
-              type="button"
-              className="ts-close-btn"
-              aria-label={text('Đóng xem trước lịch trình', 'Close itinerary preview')}
-              onClick={() => setPreviewId(null)}
-            >
-              ×
-            </button>
-          </div>
-
-          <div className="ts-detail-days">
-            {previewTemplate.days.map(day => (
-              <div key={day.day} className="ts-detail-day">
-                <div className="ts-detail-day-head">
-                  <span className="ts-day-pill">{text(`Ngày ${day.day}`, `Day ${day.day}`)}</span>
-                  <strong>{locale === 'en' ? day.focusEn : day.focusVi}</strong>
-                </div>
-                <ul>
-                  {(locale === 'en' ? day.stopsEn : day.stopsVi).map(stop => (
-                    <li key={stop}>
-                      <Icon name="pin" size={13} />
-                      <span>{stop}</span>
-                    </li>
-                  ))}
-                </ul>
+      <SmoothCollapse open={Boolean(previewTemplate)} unmountOnExit durationMs={260}>
+        {renderedTemplate && (
+          <aside
+            className="ts-detail-panel"
+            role="region"
+            aria-labelledby="ts-preview-heading"
+          >
+            <div className="ts-detail-head">
+              <div>
+                <span className="ts-badge-ref">
+                  {text('Xem trước · Mẫu tham khảo', 'Preview · Reference template')}
+                </span>
+                <h3 id="ts-preview-heading">
+                  {locale === 'en' ? renderedTemplate.titleEn : renderedTemplate.titleVi}
+                </h3>
+                <p>
+                  {locale === 'en' ? renderedTemplate.regionEn : renderedTemplate.regionVi} ·{' '}
+                  {renderedTemplate.daysCount} {text('ngày', 'days')}
+                </p>
               </div>
-            ))}
-          </div>
-
-          <div className="ts-detail-foot">
-            <p>
-              {isAuthenticated
-                ? text(
-                    'Xem trước không làm thay đổi các chuyến đi hiện có của bạn. Chọn “Bắt đầu lên kế hoạch” để điền sẵn tên và số ngày vào biểu mẫu tạo chuyến đi.',
-                    'Previewing does not alter your existing trips. Choose “Start planning” to pre-fill the create-trip form.',
-                  )
-                : text(
-                    'Đăng nhập để lưu lịch trình vào tài khoản. Lựa chọn mẫu của bạn sẽ được giữ lại khi chuyển sang trang đăng nhập.',
-                    'Sign in to save trips to your account. Your chosen template will be kept when you sign in.',
-                  )}
-            </p>
-            <div className="ts-detail-foot-actions">
-              <button type="button" className="ts-btn-outline" onClick={() => setPreviewId(null)}>
-                {text('Đóng', 'Close')}
-              </button>
               <button
                 type="button"
-                className="ts-btn-primary"
-                onClick={() => onStartPlan(previewTemplate)}
+                className="ts-close-btn"
+                aria-label={text('Đóng xem trước lịch trình', 'Close itinerary preview')}
+                onClick={() => setActivePreview(null)}
               >
-                <span>{text('Bắt đầu lên kế hoạch', 'Start planning')}</span>
-                <Icon name="arrow" size={15} />
+                ×
               </button>
             </div>
-          </div>
-        </aside>
-      )}
+
+            <div className="ts-detail-days">
+              {renderedTemplate.days.map(day => (
+                <div key={day.day} className="ts-detail-day">
+                  <div className="ts-detail-day-head">
+                    <span className="ts-day-pill">{text(`Ngày ${day.day}`, `Day ${day.day}`)}</span>
+                    <strong>{locale === 'en' ? day.focusEn : day.focusVi}</strong>
+                  </div>
+                  <ul>
+                    {(locale === 'en' ? day.stopsEn : day.stopsVi).map(stop => (
+                      <li key={stop}>
+                        <Icon name="pin" size={13} />
+                        <span>{stop}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+
+            <div className="ts-detail-foot">
+              <p>
+                {isAuthenticated
+                  ? text(
+                      'Xem trước không làm thay đổi các chuyến đi hiện có của bạn. Chọn “Bắt đầu lên kế hoạch” để điền sẵn tên và số ngày vào biểu mẫu tạo chuyến đi.',
+                      'Previewing does not alter your existing trips. Choose “Start planning” to pre-fill the create-trip form.',
+                    )
+                  : text(
+                      'Đăng nhập để lưu lịch trình vào tài khoản. Lựa chọn mẫu của bạn sẽ được giữ lại khi chuyển sang trang đăng nhập.',
+                      'Sign in to save trips to your account. Your chosen template will be kept when you sign in.',
+                    )}
+              </p>
+              <div className="ts-detail-foot-actions">
+                <button type="button" className="ts-btn-outline" onClick={() => setActivePreview(null)}>
+                  {text('Đóng', 'Close')}
+                </button>
+                <button
+                  type="button"
+                  className="ts-btn-primary"
+                  onClick={() => {
+                    setActivePreview(null);
+                    onStartPlan(renderedTemplate);
+                  }}
+                >
+                  <span>{text('Bắt đầu lên kế hoạch', 'Start planning')}</span>
+                  <Icon name="arrow" size={15} />
+                </button>
+              </div>
+            </div>
+          </aside>
+        )}
+      </SmoothCollapse>
     </section>
   );
 }

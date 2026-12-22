@@ -154,8 +154,8 @@ export function LiquidGlassNav({
           </button>
           <div
             id="additional-navigation"
-            className="nav-dropdown"
-            hidden={!more && !isMenuOpen}
+            className={`nav-dropdown ${more || isMenuOpen ? 'is-open' : ''}`}
+            aria-hidden={!more && !isMenuOpen}
           >
             {secondary.map(renderTabButton)}
           </div>

@@ -5,6 +5,7 @@ export interface Toast {
   id: string;
   type: 'success' | 'error' | 'warning' | 'info';
   message: string;
+  closing?: boolean;
 }
 
 interface ToastContextType {
@@ -18,16 +19,30 @@ const ToastContext = createContext<ToastContextType | null>(null);
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
 
+  function dismissWithAnimation(id: string) {
+    const reduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (reduced) {
+      setToasts(prev => prev.filter(t => t.id !== id));
+      return;
+    }
+    setToasts(prev => prev.map(t => (t.id === id ? { ...t, closing: true } : t)));
+    setTimeout(() => {
+      setToasts(prev => prev.filter(t => t.id !== id));
+    }, 180);
+  }
+
   function showToast(message: string, type: Toast['type'] = 'info') {
     const id = Math.random().toString(36).substring(2, 9);
     setToasts(prev => [...prev, { id, type, message }]);
     setTimeout(() => {
-      setToasts(prev => prev.filter(t => t.id !== id));
+      dismissWithAnimation(id);
     }, 4000);
   }
 
   function removeToast(id: string) {
-    setToasts(prev => prev.filter(t => t.id !== id));
+    dismissWithAnimation(id);
   }
 
   return (
@@ -79,7 +94,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 fontWeight: 500,
                 maxWidth: 'min(380px, calc(100vw - 32px))',
                 boxSizing: 'border-box',
-                animation: 'slideUp 220ms ease'
+                animation: toast.closing
+                  ? 'toastSlideOut 180ms cubic-bezier(0.4, 0, 1, 1) forwards'
+                  : 'slideUp 220ms cubic-bezier(0.22, 1, 0.36, 1) forwards'
               }}
             >
               <Icon name={icons[toast.type]} size={18} />

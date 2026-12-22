@@ -26,8 +26,11 @@ export function imageUrl(row: Resource): string | undefined {
   return placeImageCandidates(row)[0] || undefined;
 }
 
-function formatShortDuration(minutes: number): string {
-  if (!Number.isFinite(minutes) || minutes <= 0) return "Chưa đặt";
+function formatShortDuration(raw: unknown): string {
+  if (raw === null || raw === undefined || raw === "") return "Chưa xác định";
+  const minutes = Number(raw);
+  if (!Number.isFinite(minutes) || minutes < 0) return "Chưa xác định";
+  if (minutes === 0) return "0 phút";
   if (minutes < 60) return `${minutes} phút`;
   const hours = Math.floor(minutes / 60);
   const rem = minutes % 60;
@@ -42,6 +45,10 @@ export interface TripMapProps {
   dayNumber?: number;
   disabled?: boolean;
   onToggleLock?: (item: Resource) => void;
+  visible?: boolean;
+  layoutKey?: string | number;
+  expanded?: boolean;
+  onToggleExpand?: () => void;
 }
 
 export function TripMap({
@@ -52,11 +59,17 @@ export function TripMap({
   dayNumber = 1,
   disabled = false,
   onToggleLock,
+  visible = true,
+  layoutKey,
+  expanded = false,
+  onToggleExpand,
 }: TripMapProps) {
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map | null>(null);
   const layer = useRef<L.LayerGroup | null>(null);
   const tileLayer = useRef<L.TileLayer | null>(null);
+  const fitRef = useRef<(() => void) | null>(null);
+  const prevSizeRef = useRef<{ w: number; h: number }>({ w: 0, h: 0 });
   const providerIdxRef = useRef(0);
   const tileLoadedRef = useRef(false);
   const tileErrorCountRef = useRef(0);
@@ -149,9 +162,23 @@ export function TripMap({
     map.current = instance;
     attachTileProvider(instance, 0);
     layer.current = L.layerGroup().addTo(instance);
-    const observer = new ResizeObserver(() =>
-      instance.invalidateSize({ animate: false }),
-    );
+    const observer = new ResizeObserver((entries) => {
+      const rect = entries[0]?.contentRect;
+      const w = Math.round(rect?.width ?? 0);
+      const h = Math.round(rect?.height ?? 0);
+      const prev = prevSizeRef.current;
+      prevSizeRef.current = { w, h };
+      if (w <= 0 || h <= 0) return;
+      instance.invalidateSize({ animate: false });
+      const becameVisible = prev.w === 0 || prev.h === 0;
+      const changedSignificantly =
+        Math.abs(w - prev.w) > 16 || Math.abs(h - prev.h) > 16;
+      if (becameVisible || changedSignificantly) {
+        requestAnimationFrame(() => {
+          fitRef.current?.();
+        });
+      }
+    });
     observer.observe(container.current);
     return () => {
       observer.disconnect();
@@ -253,6 +280,8 @@ export function TripMap({
     });
 
     const fit = () => {
+      const el = container.current;
+      if (!el || el.clientWidth <= 0 || el.clientHeight <= 0) return;
       instance.invalidateSize({ animate: false });
       if (points.length === 1) {
         instance.setView([points[0].lat, points[0].lon], 15, { animate: false });
@@ -265,10 +294,32 @@ export function TripMap({
       }
     };
 
-    fit();
-    const rafId = requestAnimationFrame(fit);
-    return () => cancelAnimationFrame(rafId);
-  }, [items, legs, selected]);
+    fitRef.current = fit;
+    if (visible) {
+      fit();
+      const rafId = requestAnimationFrame(fit);
+      return () => cancelAnimationFrame(rafId);
+    }
+    return undefined;
+  }, [items, legs, selected, visible]);
+
+  useEffect(() => {
+    if (!visible) return;
+    const rafId = requestAnimationFrame(() => {
+      fitRef.current?.();
+    });
+    const timer1 = window.setTimeout(() => {
+      fitRef.current?.();
+    }, 220);
+    const timer2 = window.setTimeout(() => {
+      fitRef.current?.();
+    }, 360);
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.clearTimeout(timer1);
+      window.clearTimeout(timer2);
+    };
+  }, [visible, layoutKey]);
 
   const totalDistanceMeters = legs.reduce(
     (sum, leg) => sum + (leg.distance_m != null ? Number(leg.distance_m) : 0),
@@ -339,25 +390,39 @@ export function TripMap({
         </span>
       </div>
 
-      {/* Top-Right Floating Custom Zoom Controls */}
-      {points.length > 0 && (
-        <div className="tp-map-zoom" role="group" aria-label="Điều khiển thu phóng bản đồ">
+      {/* Top-Right Floating Size & Zoom Controls */}
+      <div className="tp-map-top-controls">
+        {onToggleExpand && (
           <button
             type="button"
-            aria-label="Phóng to bản đồ"
-            onClick={() => map.current?.zoomIn()}
+            className="tp-map-expand-btn"
+            aria-expanded={expanded}
+            aria-label={expanded ? "Thu nhỏ khung bản đồ" : "Phóng to khung bản đồ"}
+            onClick={onToggleExpand}
           >
-            +
+            <Icon name={expanded ? "arrow" : "arrowLeft"} size={14} />
+            <span>{expanded ? "Thu nhỏ" : "Phóng to"}</span>
           </button>
-          <button
-            type="button"
-            aria-label="Thu nhỏ bản đồ"
-            onClick={() => map.current?.zoomOut()}
-          >
-            −
-          </button>
-        </div>
-      )}
+        )}
+        {points.length > 0 && (
+          <div className="tp-map-zoom" role="group" aria-label="Điều khiển thu phóng bản đồ">
+            <button
+              type="button"
+              aria-label="Phóng to bản đồ"
+              onClick={() => map.current?.zoomIn()}
+            >
+              +
+            </button>
+            <button
+              type="button"
+              aria-label="Thu nhỏ bản đồ"
+              onClick={() => map.current?.zoomOut()}
+            >
+              −
+            </button>
+          </div>
+        )}
+      </div>
 
       {/* Bottom-Left Subtle Tile Status / Attribution Hint */}
       {(tilesFailed || (items.length > 0 && items.length - points.length > 0)) && (
@@ -425,7 +490,7 @@ export function TripMap({
               <span>Điểm dừng #{resolvedIndex + 1}</span>
               <span>
                 <Icon name="clock" size={12} />
-                {formatShortDuration(Number(activeStop.duration_minutes ?? 120))}
+                {formatShortDuration(activeStop.duration_minutes)}
               </span>
               {refLeg?.distance_m != null && (
                 <span>

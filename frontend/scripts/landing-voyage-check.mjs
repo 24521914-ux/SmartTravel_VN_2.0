@@ -568,22 +568,43 @@ try {
   await authEmpty.waitForTimeout(200);
   check('auth-preview-does-not-mutate-trips', postTripCalls === 0 && (await authEmpty.locator('.ts-detail-panel').isVisible()));
 
-  // Clicking "Bắt đầu lên kế hoạch" pre-fills create-trip form WITHOUT calling POST /me/trips yet
+  // Clicking "Bắt đầu lên kế hoạch" from a scrolled-down suggestions section scrolls smoothly back to the pre-filled form WITHOUT calling POST /me/trips yet
+  await authEmpty.evaluate(() => {
+    const scroller = document.querySelector('.tp-suggestions-scroll');
+    if (scroller) scroller.scrollTop = scroller.scrollHeight;
+  });
   await authEmpty.locator('.ts-detail-panel .ts-btn-primary').click();
-  await authEmpty.waitForTimeout(250);
+  await authEmpty.waitForFunction(() => {
+    const scroller = document.querySelector('.tp-suggestions-scroll');
+    return !scroller || scroller.scrollTop <= 4;
+  }, { timeout: 3000 });
+  await authEmpty.waitForTimeout(150);
   const prefill = await authEmpty.evaluate(() => {
     const form = document.querySelector('.tp-create .tp-form');
+    const scroller = document.querySelector('.tp-suggestions-scroll');
+    const card = document.querySelector('.tp-create-card');
+    const cardRect = card?.getBoundingClientRect();
+    const destBtn = document.querySelector('#tp-new-destination');
     return {
       visible: Boolean(form),
       name: form?.querySelector('input[name="name"]')?.value ?? '',
       start: form?.querySelector('input[name="start_date"]')?.value ?? '',
       end: form?.querySelector('input[name="end_date"]')?.value ?? '',
+      destinationLabel: destBtn?.textContent?.trim() ?? '',
+      scrollTop: scroller ? Math.round(scroller.scrollTop) : -1,
+      cardTop: cardRect ? Math.round(cardRect.top) : -999,
+      nameFocused: document.activeElement?.getAttribute('name') === 'name',
     };
   });
   check('auth-start-plan-prefills-form-without-auto-creating',
     prefill.visible &&
     prefill.name.includes('Ninh Bình') &&
     prefill.end > prefill.start &&
+    prefill.destinationLabel.includes('Ninh Bình') &&
+    prefill.scrollTop <= 20 &&
+    prefill.cardTop >= 40 &&
+    prefill.cardTop < 320 &&
+    prefill.nameFocused &&
     postTripCalls === 0,
     JSON.stringify({ ...prefill, postTripCalls }));
   await authEmpty.close();
