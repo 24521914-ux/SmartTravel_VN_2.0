@@ -45,6 +45,13 @@ const idle = async () => {
   assert.equal(await alert.count() ? await alert.first().textContent() : '', '');
 };
 async function navigate(name) {
+  // The current layout exposes the map entry in the footer.
+  if (name === 'Bản đồ') {
+    await page.getByRole('contentinfo').getByRole('button', { name: 'Bản đồ du lịch', exact: true }).click();
+    await page.getByRole('heading', { name, exact: true, level: 1 }).waitFor();
+    await idle();
+    return;
+  }
   const button = page.getByRole('navigation').getByRole('button', { name, exact: true });
   if (!await button.isVisible()) {
     const mobile = page.getByRole('button', { name: 'Mở menu', exact: true });
