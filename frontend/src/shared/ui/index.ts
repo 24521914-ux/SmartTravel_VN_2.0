@@ -9,3 +9,4 @@ export * from './ErrorState';
 export * from './Badge';
 export * from './RoundedSelect';
 export * from './ShortId';
+export * from './AuthGate';

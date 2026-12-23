@@ -1,7 +1,9 @@
-import { lazy, Suspense, useState, useEffect, useTransition } from 'react';
+import { lazy, Suspense, useState, useEffect, useTransition, type FormEvent } from 'react';
 import { AppPreferencesProvider, AuthProvider, ToastProvider, useAppPreferences, useAuth, useToast } from './providers';
 import { AppHeader, AppFooter } from './layouts/LayoutShell';
 import { ExploreSection } from '../features/places/ExploreSection';
+import { AuthGate } from '../shared/ui/AuthGate';
+import { Button } from '../shared/ui/Button';
 import { Icon } from '../shared/ui/Icon';
 import { travelClient, apiClient, tokenStore } from '../api/session';
 import type { Resource } from '../shared/api';
@@ -14,6 +16,7 @@ import {
   type TripSuggestionTemplate,
 } from '../features/trips/TripSuggestionsSection';
 import '../features/trips/trip-auth-gate.css';
+import '../features/collections/collections.css';
 const preloadTripPlanner = () => import('../features/trips/TripPlanner');
 const RecommendationSection = lazy(() => import('../features/recommendations/RecommendationSection').then(m => ({ default: m.RecommendationSection })));
 const MapPanel = lazy(() => import('../features/places/MapPanel').then(m => ({ default: m.MapPanel })));
@@ -24,6 +27,77 @@ const AccountPanel = lazy(() => import('../features/account/AccountPanel').then(
 const BusinessPortal = lazy(() => import('../features/businesses/BusinessPortal').then(m => ({ default: m.BusinessPortal })));
 const ContributionsPanel = lazy(() => import('../features/contributions/ContributionsPanel').then(m => ({ default: m.ContributionsPanel })));
 const AdminWorkspace = lazy(() => import('../features/moderation/AdminWorkspace').then(m => ({ default: m.AdminWorkspace })));
+
+function GuestPublicCollectionLookup() {
+  const { text } = useAppPreferences();
+  const { showToast } = useToast();
+  const [loading, setLoading] = useState(false);
+  const [publicCollection, setPublicCollection] = useState<Resource | null>(null);
+  const [publicItems, setPublicItems] = useState<Resource[]>([]);
+  const [placeNames, setPlaceNames] = useState<Record<string, string>>({});
+
+  async function openPublic(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const collectionId = String(new FormData(event.currentTarget).get('collection_id')).trim();
+    if (!collectionId) return;
+    setLoading(true);
+    setPublicCollection(null);
+    setPublicItems([]);
+    try {
+      const collection = await travelClient.read('community', `/collections/${encodeURIComponent(collectionId)}`);
+      const list = await travelClient.readAll('community', `/collections/${encodeURIComponent(collectionId)}/items`);
+      setPublicCollection(collection);
+      setPublicItems(list.items);
+      const ids = [...new Set(list.items.map(item => String(item.place_id)))];
+      if (ids.length > 0) {
+        const results = await Promise.allSettled(ids.map(async pid => [pid, String((await travelClient.place(pid)).name)] as const));
+        setPlaceNames(Object.fromEntries(results.map((r, i) => r.status === 'fulfilled' ? r.value : [ids[i], text('Địa điểm hiện không khả dụng', 'Place unavailable')])));
+      }
+    } catch (err) {
+      showToast((err as Error).message, 'error');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <section className="col-shared-bar" aria-label={text('Xem bộ sưu tập được chia sẻ', 'View a shared collection')} style={{ maxWidth: 720, margin: '0 auto' }}>
+      <div className="col-shared-head">
+        <Icon name="share" size={15} />
+        <h2>{text('Xem bộ sưu tập được chia sẻ', 'View a shared collection')}</h2>
+      </div>
+      <form className="col-shared-form" onSubmit={e => void openPublic(e)}>
+        <label className="col-shared-field">
+          <span>{text('Mã bộ sưu tập', 'Collection ID')}</span>
+          <input name="collection_id" required placeholder={text('Nhập mã bộ sưu tập công khai...', 'Enter public collection ID...')} />
+        </label>
+        <Button type="submit" disabled={loading} className="col-shared-submit">
+          {text('Mở bộ sưu tập chia sẻ', 'Open shared collection')}
+        </Button>
+      </form>
+      {publicCollection && (
+        <div className="col-shared-preview">
+          <div className="col-shared-preview-head">
+            <h3>{String(publicCollection.name)}</h3>
+            <span className="col-vis-tag is-public">{text('Công khai', 'Public')}</span>
+          </div>
+          {publicItems.length > 0 ? (
+            <ul className="col-shared-list">
+              {publicItems.map((item, idx) => (
+                <li key={String(item.id ?? item.item_id ?? idx)}>
+                  <span className="col-shared-idx">{idx + 1 < 10 ? `0${idx + 1}` : `${idx + 1}`}</span>
+                  <p>{placeNames[String(item.place_id)] ?? text('Đang tải tên địa điểm…', 'Loading place name…')} · {String(item.note)}</p>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="col-muted-line">{text('Bộ sưu tập chia sẻ này hiện chưa có địa điểm nào.', 'This shared collection has no places yet.')}</p>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
 
 export function AppContent() {
   const { isAuthenticated, isLoading: authLoading, user } = useAuth();
@@ -176,53 +250,56 @@ export function AppContent() {
         )}
 
         {activeSection === 'Bộ sưu tập' && (
-          <CollectionsPanel travel={travelClient} />
+          authLoading ? <p role="status">{text('Đang kiểm tra đăng nhập...', 'Checking your account...')}</p> : !isAuthenticated ? (
+            <AuthGate
+              headingId="collections-auth-title"
+              visualHeadingId="collections-auth-visual-title"
+              eyebrow={text('BỘ SƯU TẬP CỦA BẠN', 'YOUR COLLECTIONS')}
+              title={text('Lưu giữ những điểm đến truyền cảm hứng cho bạn.', 'Keep the places that inspire you.')}
+              description={text('Đăng nhập để tạo bộ sưu tập riêng tư hoặc công khai, thêm ghi chú cho từng điểm đến. Bạn vẫn có thể mở mã bộ sưu tập công khai bên dưới.', 'Sign in to create private or public collections with notes. You can still look up a public collection ID below.')}
+              ctaLabel={text('Đăng nhập để quản lý bộ sưu tập', 'Sign in to manage collections')}
+              note={text('Bộ sưu tập được lưu an toàn trong tài khoản của bạn.', 'Your collections stay saved to your account.')}
+              onSignIn={() => handleNavigate('Tài khoản')}
+              imageSrc="/images/editorial/hue.webp"
+              imageAlt={text('Cổng kiến trúc cổ cố đô Huế trong ánh sương sớm.', 'Historic gate of Hue Imperial City in morning mist.')}
+              locationLabel={text('Huế · Việt Nam', 'Hue · Vietnam')}
+              photoLabel={text('LƯU TRỮ HÀNH TRÌNH', 'TRAVEL ARCHIVE')}
+              visualEyebrow={text('SỔ TAY ĐIỂM ĐẾN', 'DESTINATION NOTEBOOK')}
+              visualTitle={text('Gom trọn yêu thích vào từng bộ sưu tập.', 'Gather your favorites into collections.')}
+              visualSubtitle={text('Chia sẻ danh sách công khai với bạn đồng hành chỉ bằng một mã bộ sưu tập.', 'Share public lists with friends using a single collection ID.')}
+            >
+              <GuestPublicCollectionLookup />
+            </AuthGate>
+          ) : (
+            <CollectionsPanel travel={travelClient} />
+          )
         )}
 
         {activeSection === 'Chuyến đi' && (
             authLoading ? <p role="status">{text('Đang kiểm tra đăng nhập...', 'Checking your account...')}</p> : !isAuthenticated ? (
-            <div className="trip-guest-stack">
-              <section className="trip-auth-gate" aria-labelledby="trip-auth-title">
-                <div className="trip-auth-login">
-                  <div className="trip-auth-copy">
-                    <p className="trip-auth-eyebrow"><Icon name="compass" size={18} />{text('HÀNH TRÌNH CỦA BẠN', 'YOUR NEXT JOURNEY')}</p>
-                    <h2 id="trip-auth-title">{text('Mỗi chuyến đi đáng nhớ bắt đầu từ một kế hoạch.', 'Every memorable trip starts with a plan.')}</h2>
-                    <p className="trip-auth-description">{text('Đăng nhập để tạo lịch trình riêng, lưu những điểm muốn ghé và tiếp tục sắp xếp chuyến đi bất cứ lúc nào.', 'Sign in to build an itinerary, save places you want to visit, and keep planning whenever you’re ready.')}</p>
-                    <button type="button" className="btn-primary trip-auth-submit" onClick={() => handleNavigate('Tài khoản')}>
-                      {text('Đăng nhập để tạo chuyến đi', 'Sign in to plan a trip')}
-                      <Icon name="arrow" size={19} />
-                    </button>
-                    <p className="trip-auth-note"><Icon name="lock" size={15} />{text('Lịch trình được lưu trong tài khoản của bạn.', 'Your itineraries stay saved to your account.')}</p>
-                  </div>
-                </div>
-                <article className="trip-auth-visual" aria-labelledby="trip-auth-visual-title">
-                  <img
-                    className="trip-auth-image"
-                    src="/images/editorial/ha-long.webp"
-                    alt={text('Các đảo đá vôi trên mặt nước xanh ở Vịnh Hạ Long.', 'Limestone islands rising from the water in Ha Long Bay.')}
-                    width={1600}
-                    height={1067}
-                    loading="eager"
-                    decoding="async"
-                  />
-                  <div className="trip-auth-image-shade" aria-hidden="true" />
-                  <div className="trip-auth-visual-top">
-                    <span className="trip-auth-location"><Icon name="pin" size={16} />{text('Vịnh Hạ Long · Việt Nam', 'Ha Long Bay · Vietnam')}</span>
-                    <span className="trip-auth-photo-label">{text('CẢM HỨNG DU LỊCH', 'TRAVEL INSPIRATION')}</span>
-                  </div>
-                  <div className="trip-auth-visual-copy">
-                    <p>{text('ĐIỀU GÌ ĐANG GỌI BẠN LÊN ĐƯỜNG?', 'WHERE WILL THE ROAD TAKE YOU?')}</p>
-                    <h3 id="trip-auth-visual-title">{text('Một nơi mới. Một câu chuyện của riêng bạn.', 'A new place. A story of your own.')}</h3>
-                    <span>{text('Gom những điểm muốn đến thành hành trình mang dấu ấn riêng.', 'Bring the places you want to see together in a journey that feels like yours.')}</span>
-                  </div>
-                </article>
-              </section>
+            <AuthGate
+              headingId="trip-auth-title"
+              visualHeadingId="trip-auth-visual-title"
+              eyebrow={text('HÀNH TRÌNH CỦA BẠN', 'YOUR NEXT JOURNEY')}
+              title={text('Mỗi chuyến đi đáng nhớ bắt đầu từ một kế hoạch.', 'Every memorable trip starts with a plan.')}
+              description={text('Đăng nhập để tạo lịch trình riêng, lưu những điểm muốn ghé và tiếp tục sắp xếp chuyến đi bất cứ lúc nào.', 'Sign in to build an itinerary, save places you want to visit, and keep planning whenever you’re ready.')}
+              ctaLabel={text('Đăng nhập để tạo chuyến đi', 'Sign in to plan a trip')}
+              note={text('Lịch trình được lưu trong tài khoản của bạn.', 'Your itineraries stay saved to your account.')}
+              onSignIn={() => handleNavigate('Tài khoản')}
+              imageSrc="/images/editorial/ha-long.webp"
+              imageAlt={text('Các đảo đá vôi trên mặt nước xanh ở Vịnh Hạ Long.', 'Limestone islands rising from the water in Ha Long Bay.')}
+              locationLabel={text('Vịnh Hạ Long · Việt Nam', 'Ha Long Bay · Vietnam')}
+              photoLabel={text('CẢM HỨNG DU LỊCH', 'TRAVEL INSPIRATION')}
+              visualEyebrow={text('ĐIỀU GÌ ĐANG GỌI BẠN LÊN ĐƯỜNG?', 'WHERE WILL THE ROAD TAKE YOU?')}
+              visualTitle={text('Một nơi mới. Một câu chuyện của riêng bạn.', 'A new place. A story of your own.')}
+              visualSubtitle={text('Gom những điểm muốn đến thành hành trình mang dấu ấn riêng.', 'Bring the places you want to see together in a journey that feels like yours.')}
+            >
               <TripSuggestionsSection
                 isAuthenticated={false}
                 isEmptyTrips
                 onStartPlan={handleGuestStartFromTemplate}
               />
-            </div>
+            </AuthGate>
           ) : (
             <TripPlanner
               key={user?.user_id}
@@ -261,7 +338,29 @@ export function AppContent() {
             />
           );
         })()}
-        {activeSection === 'Đóng góp' && <ContributionsPanel travel={travelClient} />}
+        {activeSection === 'Đóng góp' && (
+          authLoading ? <p role="status">{text('Đang kiểm tra đăng nhập...', 'Checking your account...')}</p> : !isAuthenticated ? (
+            <AuthGate
+              headingId="contribute-auth-title"
+              visualHeadingId="contribute-auth-visual-title"
+              eyebrow={text('ĐÓNG GÓP CỘNG ĐỒNG', 'COMMUNITY CONTRIBUTIONS')}
+              title={text('Cùng chia sẻ những địa điểm đáng nhớ của Việt Nam.', 'Help share memorable places across Vietnam.')}
+              description={text('Đăng nhập bằng tài khoản Cá nhân hoặc Doanh nghiệp đã xác thực KYC để gửi địa điểm mới, chỉnh sửa thông tin và theo dõi trạng thái duyệt.', 'Sign in with a Personal or KYC-verified Business account to submit new places, propose edits, and track moderation status.')}
+              ctaLabel={text('Đăng nhập để đóng góp', 'Sign in to contribute')}
+              note={text('Mọi đóng góp đều được liên kết với tài khoản của bạn để đảm bảo chất lượng.', 'Contributions are tied to your account for quality and attribution.')}
+              onSignIn={() => handleNavigate('Tài khoản')}
+              imageSrc="/images/editorial/hoi-an.webp"
+              imageAlt={text('Đèn lồng vàng rực rỡ trên phố cổ Hội An lúc chiều tối.', 'Lantern-lit streets of Hoi An ancient town at dusk.')}
+              locationLabel={text('Hội An · Việt Nam', 'Hoi An · Vietnam')}
+              photoLabel={text('CỘNG ĐỒNG SMARTTRAVEL', 'SMARTTRAVEL COMMUNITY')}
+              visualEyebrow={text('MỖI ĐÓNG GÓP ĐỀU GIÁ TRỊ', 'EVERY TIP MATTERS')}
+              visualTitle={text('Giúp người đi sau khám phá trọn vẹn hơn.', 'Help fellow travelers discover better.')}
+              visualSubtitle={text('Địa điểm cá nhân gửi được kiểm duyệt trước khi xuất bản; cơ sở KYC APPROVED có thể xuất bản trực tiếp.', 'Personal submissions are reviewed before publishing; approved KYC businesses can publish directly.')}
+            />
+          ) : (
+            <ContributionsPanel travel={travelClient} />
+          )
+        )}
         </Suspense>
       </main>
 

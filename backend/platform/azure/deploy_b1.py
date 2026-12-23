@@ -350,6 +350,7 @@ def build_app_spec(
             add_secret_env("DB_MIGRATION_PASSWORD", "db-mig-password")
             add_env("WORKLOAD_CLIENT_ID", "trip")
             add_secret_env("WORKLOAD_CLIENT_SECRET", "workload-secret")
+            add_env("TRIP_TRAVEL_WORKER_DELAY_MS", env_vars.get("TRIP_TRAVEL_WORKER_DELAY_MS", "5000"))
 
         elif name == "ingestion":
             add_secret("db-url", env_vars["INGESTION_DB_URL"])
