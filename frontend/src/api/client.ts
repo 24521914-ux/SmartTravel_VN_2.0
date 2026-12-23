@@ -8,7 +8,7 @@ const DEFAULT_ERROR: ApiErrorBody = { code: 'CLIENT_ERROR', message: 'Unexpected
 function isPublicReadPath(service: ServiceName, path: string): boolean {
   const clean = path.split('?')[0];
   if (service === 'catalog') {
-    return /^\/?api\/v1\/(places(\/[^/]+(\/offerings)?)?|categories|destinations|geographic-units|tags|amenities|offerings|media\/[^/]+|contribute-files\/[^/]+)$/.test(clean);
+    return /^\/?api\/v1\/(places(\/[^/]+(\/offerings)?)?|categories|destinations|geographic-units|tags|amenities|offerings|media\/[^/]+)$/.test(clean);
   }
   if (service === 'community') {
     return /^\/?api\/v1\/(places\/[^/]+\/reviews|collections\/[^/]+(\/items)?|review-media\/[^/]+)$/.test(clean);

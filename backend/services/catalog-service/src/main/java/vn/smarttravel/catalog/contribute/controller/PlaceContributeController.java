@@ -49,12 +49,17 @@ public class PlaceContributeController {
     }
 
     @GetMapping("/api/v1/contribute-files/{id}")
-    public ResponseEntity<byte[]> readPublicImage(@PathVariable("id") UUID fileId) {
-        var file = service.readPublicImage(fileId);
+    public ResponseEntity<byte[]> readPublicImage(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable("id") UUID fileId) {
+        var file = service.readPublicImage(jwt, fileId);
+        CacheControl cache = file.publicVisible()
+                ? CacheControl.maxAge(java.time.Duration.ofHours(1)).cachePublic()
+                : CacheControl.noStore().cachePrivate();
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType(file.mimeType()))
                 .header("X-Content-Type-Options", "nosniff")
-                .cacheControl(CacheControl.maxAge(java.time.Duration.ofHours(1)).cachePublic())
+                .cacheControl(cache)
                 .body(file.bytes());
     }
 
@@ -68,6 +73,7 @@ public class PlaceContributeController {
                 .header(HttpHeaders.CONTENT_DISPOSITION,
                         ContentDisposition.inline().filename(file.filename()).build().toString())
                 .header("X-Content-Type-Options", "nosniff")
+                .header("Content-Security-Policy", "default-src 'none'; sandbox")
                 .cacheControl(CacheControl.noStore())
                 .body(file.bytes());
     }

@@ -334,6 +334,7 @@ def build_app_spec(
             if env_vars.get("CLOUDINARY_API_SECRET"):
                 add_secret("cloudinary-secret", env_vars["CLOUDINARY_API_SECRET"])
                 add_secret_env("CLOUDINARY_API_SECRET", "cloudinary-secret")
+            add_env("CATALOG_MEDIA_SCANNER_MODE", env_vars.get("CATALOG_MEDIA_SCANNER_MODE", "sanitize"))
             add_env("CATALOG_MEDIA_SCANNER_URL", env_vars.get("CATALOG_MEDIA_SCANNER_URL", "http://127.0.0.1:8199"))
 
         elif name == "community":
@@ -342,6 +343,7 @@ def build_app_spec(
             add_secret_env("MONGODB_URI", "mongodb-uri")
             add_env("WORKLOAD_CLIENT_ID", "community")
             add_secret_env("WORKLOAD_CLIENT_SECRET", "workload-secret")
+            add_env("COMMUNITY_MEDIA_SCANNER_MODE", env_vars.get("COMMUNITY_MEDIA_SCANNER_MODE", "sanitize"))
 
         elif name == "trip":
             add_secret("db-url", env_vars["TRIP_DB_URL"])

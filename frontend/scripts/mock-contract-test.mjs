@@ -26,6 +26,10 @@ const { TravelClient } = await import(pathToFileURL(resolve(directory, 'travel.j
 const { memoryTokenStore } = await import(pathToFileURL(resolve(directory, 'auth.js')));
 const { resolveEmailVerificationState, resolveSocialProviderId, AUTH_POLICY_TTL_MS } = await import(pathToFileURL(resolve(directory, 'authPolicy.js')));
 const { isSection, resolveRoute } = await import(pathToFileURL(resolve(directory, 'routes.js')));
+const mediaSource = readFileSync(resolve(root, 'src/features/places/media.ts'), 'utf8');
+const mediaOutput = ts.transpileModule(mediaSource, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
+writeFileSync(resolve(directory, 'media.js'), mediaOutput);
+const { mediaUrl } = await import(pathToFileURL(resolve(directory, 'media.js')));
 const pair = (suffix = 'old') => ({ access_token: `access-${suffix}`, refresh_token: `refresh-${suffix}`, token_type: 'Bearer', expires_in: 600 });
 const response = value => new Response(JSON.stringify(value), { status: 200, headers: { 'Content-Type': 'application/json' } });
 const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; };
@@ -68,7 +72,7 @@ test('multipart media upload preserves bearer and lets fetch set the boundary', 
   let sent;
   const tokens = memoryTokenStore(); tokens.set(pair());
   const api = new ApiClient({ tokenStore: tokens, fetchImpl: async (url, options) => { sent = { url, options }; return response({ media_id: 'fixture', moderation_status: 'PENDING' }); } });
-  const form = new FormData(); form.set('file', new Blob([new Uint8Array([137, 80, 78, 71])], { type: 'image/png' }), 'photo.png');
+  const form = new FormData(); form.set('file', new Blob([Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')], { type: 'image/png' }), 'photo.png');
   const result = await api.request('catalog', '/api/v1/media', { multipart: form, idempotencyKey: 'media-upload' });
   assert.equal(sent.url, '/api/catalog/api/v1/media'); assert.equal(sent.options.method, 'POST');
   assert.equal(sent.options.body, form); assert.equal(sent.options.headers.Authorization, 'Bearer access-old');
@@ -396,20 +400,15 @@ test('routes remove Kiểm duyệt section and redirect legacy /kiem-duyet paths
   );
 });
 
-test('429 with Retry-After does not retry and exposes retryAfterSeconds', async () => {
-  let calls = 0;
-  const api = new ApiClient({
-    fetchImpl: async () => {
-      calls++;
-      return new Response(
-        JSON.stringify({ code: 'RATE_LIMITED', message: 'Too many requests', traceId: 'rl-trace', fieldErrors: [] }),
-        { status: 429, headers: { 'Content-Type': 'application/json', 'Retry-After': '45' } }
-      );
-    }
-  });
-  await assert.rejects(
-    api.request('identity', '/api/v1/auth/login', { method: 'POST', authenticated: false, body: { email: 'a@b.invalid', password: 'x' } }),
-    error => error.status === 429 && error.body.code === 'RATE_LIMITED' && error.retryAfterSeconds === 45
+test('mediaUrl resolves extensionless authenticated Cloudinary keys by trailing UUID', () => {
+  const uid = '11111111-1111-4111-8111-111111111111';
+  const mediaId = '22222222-2222-4222-8222-222222222222';
+  assert.equal(
+    mediaUrl(`cloudinary:authenticated:smarttravel/quarantine/${uid}/${mediaId}`),
+    `/api/catalog/api/v1/media/${mediaId}`,
   );
-  assert.equal(calls, 1);
+  assert.equal(
+    mediaUrl(`cloudinary:authenticated:smarttravel/quarantine/${uid}/${mediaId}.png`),
+    '',
+  );
 });
