@@ -19,6 +19,12 @@
           "media_keys": [
             "synthetic"
           ],
+          "media": [
+            {
+              "media_id": "00000000-0000-4000-8000-000000000001",
+              "url": "synthetic"
+            }
+          ],
           "status": "PENDING",
           "version": 1
         }
@@ -53,6 +59,12 @@
       "media_keys": [
         "synthetic"
       ],
+      "media": [
+        {
+          "media_id": "00000000-0000-4000-8000-000000000001",
+          "url": "synthetic"
+        }
+      ],
       "status": "PENDING",
       "version": 1
     }
@@ -81,6 +93,12 @@
       "author_name": "synthetic",
       "media_keys": [
         "synthetic"
+      ],
+      "media": [
+        {
+          "media_id": "00000000-0000-4000-8000-000000000001",
+          "url": "synthetic"
+        }
       ],
       "status": "PENDING",
       "version": 1
@@ -575,6 +593,12 @@
           "author_name": "synthetic",
           "media_keys": [
             "synthetic"
+          ],
+          "media": [
+            {
+              "media_id": "00000000-0000-4000-8000-000000000001",
+              "url": "synthetic"
+            }
           ],
           "status": "PENDING",
           "version": 1

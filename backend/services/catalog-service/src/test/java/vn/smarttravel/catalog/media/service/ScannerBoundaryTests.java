@@ -28,7 +28,7 @@ class ScannerBoundaryTests {
      var ready=probe.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create(base+"/ready")).timeout(java.time.Duration.ofSeconds(10)).GET().build(),java.net.http.HttpResponse.BodyHandlers.discarding());
      assertThat(ready.statusCode()).isEqualTo(204);
     }
-    var repo=mock(vn.smarttravel.catalog.media.repository.MediaRepository.class);UUID id=UUID.randomUUID(),actor=UUID.randomUUID();when(repo.get(id,false)).thenReturn(Map.of("object_key","quarantine/fixture","checksum","sha"));var media=new MediaService(repo,System.getProperty("java.io.tmpdir"),base);
+    var repo=mock(vn.smarttravel.catalog.media.repository.MediaRepository.class);UUID id=UUID.randomUUID(),actor=UUID.randomUUID();when(repo.get(id,false)).thenReturn(Map.of("object_key","quarantine/fixture","checksum","sha","moderation_status","PENDING"));var media=new MediaService(repo,System.getProperty("java.io.tmpdir"),base);
     media.review(id,actor,"APPROVED","checked");
     assertThat(method.get()).isEqualTo("POST");assertThat(requestBody.get()).contains("object_key","checksum");
     verify(repo).review(id,actor,"APPROVED","checked"); clearInvocations(repo);

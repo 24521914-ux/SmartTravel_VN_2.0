@@ -142,9 +142,9 @@ class CatalogDatabaseTests {
         assertThatThrownBy(()->business.claim(company,USER,Map.of("place_id",place,"evidence_object_key","private/evidence"))).isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
         business.verify(company,1,"VERIFIED");
         assertThatThrownBy(()->business.claim(company,OTHER,Map.of("place_id",place,"evidence_object_key","private/evidence"))).isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
-        @SuppressWarnings("unchecked") var claim=(Map<String,Object>)business.claim(company,USER,Map.of("place_id",place,"evidence_object_key","private/evidence"));UUID claimId=(UUID)claim.get("claim_id");business.reviewClaim(claimId,OTHER,"APPROVED","validated");
+        @SuppressWarnings("unchecked") var claim=(Map<String,Object>)business.claim(company,USER,Map.of("place_id",place,"evidence_object_key","private/evidence"));UUID claimId=(UUID)claim.get("claim_id");business.reviewClaim(claimId,OTHER,1L,"APPROVED","validated");
         @SuppressWarnings("unchecked")var request=(Map<String,Object>)business.request(claimId,USER,1,Map.of("description","business edit"));places.update(place,1,Map.of("description","admin edit"),OTHER);
-        @SuppressWarnings("unchecked")var result=(Map<String,Object>)business.reviewRequest((UUID)request.get("request_id"),OTHER,"APPROVED","reviewed");assertThat(result.get("status")).isEqualTo("CONFLICT");assertThat(places.place(place,false).get("description")).isEqualTo("admin edit");
+        @SuppressWarnings("unchecked")var result=(Map<String,Object>)business.reviewRequest((UUID)request.get("request_id"),OTHER,1L,"APPROVED","reviewed");assertThat(result.get("status")).isEqualTo("CONFLICT");assertThat(places.place(place,false).get("description")).isEqualTo("admin edit");
     }
     @Test void openingOvernight24HoursHolidayAndRejectedLongShiftRollback(){
         UUID id=create("Opening hours fixture");places.update(id,1,Map.of("opening_hours",List.of(Map.of("weekday",1,"open","22:00","close","02:00","overnight",true),Map.of("weekday",2,"open","00:00","close","00:00","overnight",true))),USER);
@@ -226,8 +226,8 @@ class CatalogDatabaseTests {
     }
     @Test void suspendedAdminCannotReviewOrMutateActorlessAdministrativeCommands(){
         UUID admin=UUID.randomUUID();db.update("INSERT INTO catalog.user_status_projections(user_id,status,source_version) VALUES(?,'SUSPENDED',1)",admin);
-        assertThatThrownBy(()->business.verificationReview(UUID.randomUUID(),admin,"APPROVE","checked")).isInstanceOf(org.springframework.web.server.ResponseStatusException.class).satisfies(error->assertThat(((org.springframework.web.server.ResponseStatusException)error).getStatusCode().value()).isEqualTo(403));
-        assertThatThrownBy(()->business.reviewRequest(UUID.randomUUID(),admin,"APPROVED","checked")).isInstanceOf(org.springframework.web.server.ResponseStatusException.class).satisfies(error->assertThat(((org.springframework.web.server.ResponseStatusException)error).getStatusCode().value()).isEqualTo(403));
+        assertThatThrownBy(()->business.verificationReview(UUID.randomUUID(),admin,1L,"APPROVE","checked")).isInstanceOf(org.springframework.web.server.ResponseStatusException.class).satisfies(error->assertThat(((org.springframework.web.server.ResponseStatusException)error).getStatusCode().value()).isEqualTo(403));
+        assertThatThrownBy(()->business.reviewRequest(UUID.randomUUID(),admin,1L,"APPROVED","checked")).isInstanceOf(org.springframework.web.server.ResponseStatusException.class).satisfies(error->assertThat(((org.springframework.web.server.ResponseStatusException)error).getStatusCode().value()).isEqualTo(403));
         var jwt=org.springframework.security.oauth2.jwt.Jwt.withTokenValue("fixture").header("alg","RS256").subject(admin.toString()).build();
         var security=org.springframework.security.core.context.SecurityContextHolder.createEmptyContext();security.setAuthentication(new org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken(jwt));org.springframework.security.core.context.SecurityContextHolder.setContext(security);
         try{
@@ -267,5 +267,99 @@ class CatalogDatabaseTests {
         assertThat(destRow.get("geographic_unit_ids")).isEqualTo(taxonomy.get("destinations",dest).get("geographic_unit_ids"));
         var unitRow=taxonomy.list("geographic-units").stream().filter(r->unit.equals(r.get("geographic_unit_id"))).findFirst().orElseThrow();
         assertThat(unitRow.get("aliases")).isEqualTo(taxonomy.get("geographic-units",unit).get("aliases"));
+    }
+    @Test void claimReviewEnforcesStateTransitionsIfMatchAndConcurrency() throws Exception {
+        UUID place1 = create("Claim transition place 1");
+        UUID place2 = create("Claim transition place 2");
+        UUID place3 = create("Claim concurrent place");
+        UUID company = (UUID) business.create(USER, Map.of("display_name", "Transition Biz")).get("business_id");
+        business.verify(company, 1L, "VERIFIED");
+
+        @SuppressWarnings("unchecked") var rejectedClaim = (Map<String, Object>) business.claim(company, USER, Map.of("place_id", place1, "evidence_object_key", "private/ev1"));
+        UUID rejectedId = (UUID) rejectedClaim.get("claim_id");
+        // Wrong If-Match -> 409; PENDING -> REVOKED -> 409
+        assertThatThrownBy(() -> business.reviewClaim(rejectedId, OTHER, 99L, "REJECTED", "wrong version"))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                .satisfies(e -> assertThat(((org.springframework.web.server.ResponseStatusException) e).getStatusCode().value()).isEqualTo(409));
+        assertThatThrownBy(() -> business.reviewClaim(rejectedId, OTHER, 1L, "REVOKED", "cannot revoke pending"))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                .satisfies(e -> assertThat(((org.springframework.web.server.ResponseStatusException) e).getStatusCode().value()).isEqualTo(409));
+        business.reviewClaim(rejectedId, OTHER, 1L, "REJECTED", "insufficient proof");
+        // REJECTED -> APPROVED -> 409
+        assertThatThrownBy(() -> business.reviewClaim(rejectedId, OTHER, 2L, "APPROVED", "re-approve denied"))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                .satisfies(e -> assertThat(((org.springframework.web.server.ResponseStatusException) e).getStatusCode().value()).isEqualTo(409));
+
+        @SuppressWarnings("unchecked") var approvedClaim = (Map<String, Object>) business.claim(company, USER, Map.of("place_id", place2, "evidence_object_key", "private/ev2"));
+        UUID approvedId = (UUID) approvedClaim.get("claim_id");
+        @SuppressWarnings("unchecked") var appRes = (Map<String, Object>) business.reviewClaim(approvedId, OTHER, 1L, "APPROVED", "ok");
+        assertThat(appRes.get("version")).isEqualTo(2L);
+        @SuppressWarnings("unchecked") var revRes = (Map<String, Object>) business.reviewClaim(approvedId, OTHER, 2L, "REVOKED", "owner changed");
+        assertThat(revRes.get("version")).isEqualTo(3L);
+        // REVOKED -> APPROVED -> 409
+        assertThatThrownBy(() -> business.reviewClaim(approvedId, OTHER, 3L, "APPROVED", "re-approve revoked"))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                .satisfies(e -> assertThat(((org.springframework.web.server.ResponseStatusException) e).getStatusCode().value()).isEqualTo(409));
+
+        // Concurrent review of a PENDING claim -> 1 succeeds, 1 gets 409
+        @SuppressWarnings("unchecked") var raceClaim = (Map<String, Object>) business.claim(company, USER, Map.of("place_id", place3, "evidence_object_key", "private/ev3"));
+        UUID raceId = (UUID) raceClaim.get("claim_id");
+        var pool = Executors.newFixedThreadPool(2);
+        var latch = new CountDownLatch(1);
+        try {
+            var f1 = pool.submit(() -> { latch.await(); try { business.reviewClaim(raceId, OTHER, 1L, "APPROVED", "win1"); return 200; } catch (org.springframework.web.server.ResponseStatusException e) { return e.getStatusCode().value(); } });
+            var f2 = pool.submit(() -> { latch.await(); try { business.reviewClaim(raceId, OTHER, 1L, "REJECTED", "win2"); return 200; } catch (org.springframework.web.server.ResponseStatusException e) { return e.getStatusCode().value(); } });
+            latch.countDown();
+            assertThat(List.of(f1.get(10, TimeUnit.SECONDS), f2.get(10, TimeUnit.SECONDS))).containsExactlyInAnyOrder(200, 409);
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test void placeMediaSubmissionAttachesAndThreeWayConflictRebasesNonOverlappingChanges(){
+        UUID place=create("Three-way fixture");
+        UUID company=(UUID)business.create(USER,Map.of("display_name","Rebase business")).get("business_id");
+        business.verify(company,1,"VERIFIED");
+        @SuppressWarnings("unchecked") var claim=(Map<String,Object>)business.claim(company,USER,Map.of("place_id",place,"evidence_object_key","private/proof"));
+        UUID claimId=(UUID)claim.get("claim_id");
+        business.reviewClaim(claimId,OTHER,1L,"APPROVED","ok");
+
+        // Pending change_request on description at expected_version=1
+        @SuppressWarnings("unchecked") var descReq=(Map<String,Object>)business.request(claimId,USER,1,Map.of("description","Updated description after photo"));
+        // Pending change_request on name_en at expected_version=1 (will overlap with an admin edit on name_en)
+        @SuppressWarnings("unchecked") var nameEnReq=(Map<String,Object>)business.request(claimId,USER,1,Map.of("name_en","Stale business EN"));
+
+        // Submit and approve a place photo via MediaRepository (bumps version 1 -> 2 and records place_versions snapshot).
+        var mediaRepo=new vn.smarttravel.catalog.media.repository.MediaRepository(db);
+        UUID photoId=UUID.randomUUID();
+        mediaRepo.create(photoId,"quarantine/"+USER+"/"+photoId,"sha-photo","image/png",70,USER,"IMAGE_REENCODE_V1",java.time.Instant.now());
+        mediaRepo.attachPlaceSubmission(photoId,place,USER);
+        mediaRepo.approveAndAttach(photoId,OTHER,"clean photo",places);
+        assertThat(places.place(place,false).get("version")).isEqualTo(2L);
+        assertThat(db.queryForObject("SELECT count(*) FROM catalog.place_versions WHERE place_id=? AND version_no=2",Integer.class,place)).isEqualTo(1);
+
+        // Non-overlapping change_request on description MUST rebase and succeed (version 2 -> 3) while keeping the photo.
+        @SuppressWarnings("unchecked") var descResult=(Map<String,Object>)business.reviewRequest((UUID)descReq.get("request_id"),OTHER,1L,"APPROVED","rebase ok");
+        assertThat(descResult.get("status")).isEqualTo("APPROVED");
+        var afterDesc=places.place(place,false);
+        assertThat(afterDesc.get("version")).isEqualTo(3L);
+        assertThat(afterDesc.get("description")).isEqualTo("Updated description after photo");
+        assertThat((List<?>)afterDesc.get("media_keys")).hasSize(1);
+
+        // Overlapping media_keys rebase MUST throw 409 because photo approval altered media_keys.
+        assertThatThrownBy(()->places.resolveRebaseableVersion(place,1,Map.of("media_keys",List.of())))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                .satisfies(ex->assertThat(((org.springframework.web.server.ResponseStatusException)ex).getStatusCode().value()).isEqualTo(409));
+
+        // Overlapping change_request on name_en after admin edits name_en MUST return CONFLICT (version 3 -> 4).
+        places.update(place,3,Map.of("name_en","Admin EN"),OTHER);
+        @SuppressWarnings("unchecked") var nameEnResult=(Map<String,Object>)business.reviewRequest((UUID)nameEnReq.get("request_id"),OTHER,1L,"APPROVED","check conflict");
+        assertThat(nameEnResult.get("status")).isEqualTo("CONFLICT");
+
+        // Archived place must also reject stale expected_version rebase (version 4 -> 5).
+        places.update(place,4,Map.of("status","ARCHIVED"),OTHER);
+        assertThatThrownBy(()->places.resolveRebaseableVersion(place,1,Map.of("opening_hours",List.of())))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                .satisfies(ex->assertThat(((org.springframework.web.server.ResponseStatusException)ex).getStatusCode().value()).isEqualTo(409));
     }
 }

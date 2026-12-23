@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { Page, Resource, TravelClient } from '../../shared/api';
-import { Badge, Button, ErrorState, Icon, RoundedSelect, ShortId, localizeModerationStatus } from '../../shared/ui';
+import { Badge, Button, ErrorState, Icon, ProtectedImage, RoundedSelect, ShortId, localizeModerationStatus } from '../../shared/ui';
+import { normalizeImageForUpload } from '../../shared/media/normalizeImageForUpload';
 import { useAuth } from '../../app/providers/AuthProvider';
 import { useToast } from '../../app/providers/ToastProvider';
 import { useAppPreferences } from '../../app/providers/AppPreferences';
@@ -193,8 +194,9 @@ export function ContributionsPanel({ travel }: { travel: TravelClient }) {
   }
 
   async function uploadContributeFile(file: File, kind: 'IMAGE' | 'LICENSE'): Promise<string> {
+    const readyFile = await normalizeImageForUpload(file);
     const fd = new FormData();
-    fd.append('file', file);
+    fd.append('file', readyFile);
     fd.append('kind', kind);
     const uploaded = await apiClient.request<{ url: string }>('catalog', '/api/v1/places/contribute/upload', {
       method: 'POST',
@@ -268,20 +270,20 @@ export function ContributionsPanel({ travel }: { travel: TravelClient }) {
       const payload: Record<string, unknown> = {
         name: placeName.trim(),
         address: address.trim() || placeName.trim(),
-        googleMapsUrl: googleMapsUrl.trim(),
+        google_maps_url: googleMapsUrl.trim(),
         latitude: latNum,
         longitude: lonNum,
-        categoryIds: selectedCategories,
-        businessCategory: businessCategoryLabel,
+        category_ids: selectedCategories,
+        business_category: businessCategoryLabel,
         services: isApprovedBusiness ? selectedServices : [],
         description: description.trim(),
-        imageUrls: uploadedImageUrls,
+        image_urls: uploadedImageUrls,
       };
       if (geographicUnitId) {
-        payload.geographicUnitId = geographicUnitId;
+        payload.geographic_unit_id = geographicUnitId;
       }
       if (branchLicenseUrl) {
-        payload.branchLicenseUrl = branchLicenseUrl;
+        payload.branch_license_url = branchLicenseUrl;
       }
 
       const created = await travel.mutate<Resource>('catalog', '/places/contribute', payload);
@@ -667,8 +669,8 @@ export function ContributionsPanel({ travel }: { travel: TravelClient }) {
             <div className="form-group" style={{ margin: 0 }}>
               <label htmlFor="contribute-images">
                 {isBusiness
-                  ? `Hình ảnh cơ sở kinh doanh (Bắt buộc 1–${MAX_CONTRIBUTE_IMAGES} ảnh, JPG/PNG/WEBP ≤ 10MB) *`
-                  : `Hình ảnh địa điểm (Tối đa ${MAX_CONTRIBUTE_IMAGES} ảnh, JPG/PNG/WEBP ≤ 10MB)`}
+                  ? `Hình ảnh cơ sở kinh doanh (Bắt buộc 1–${MAX_CONTRIBUTE_IMAGES} ảnh, JPG/PNG ≤ 10MB, tự đổi WEBP → JPG) *`
+                  : `Hình ảnh địa điểm (Tối đa ${MAX_CONTRIBUTE_IMAGES} ảnh, JPG/PNG ≤ 10MB, tự đổi WEBP → JPG)`}
               </label>
               <input
                 ref={imageInputRef}
@@ -770,7 +772,7 @@ export function ContributionsPanel({ travel }: { travel: TravelClient }) {
               return (
                 <article key={String(place.place_id ?? place.id)} className="travel-panel contribute-submission-card">
                   {imgs[0] && (
-                    <img
+                    <ProtectedImage
                       src={imgs[0]}
                       alt={String(place.name)}
                       style={{ width: '100%', height: 140, objectFit: 'cover', borderRadius: 10 }}

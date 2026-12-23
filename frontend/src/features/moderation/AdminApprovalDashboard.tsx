@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import type { ApiClient, Page, Resource, TravelClient } from '../../shared/api';
 import { tokenStore } from '../../api/session';
-import { Button, Icon, RoundedSelect, ShortId, formatRelativeTime, localizeModerationStatus } from '../../shared/ui';
+import { Button, Icon, ProtectedImage, RoundedSelect, ShortId, formatRelativeTime, localizeModerationStatus } from '../../shared/ui';
 import { useToast } from '../../app/providers/ToastProvider';
 import { useAppPreferences } from '../../app/providers/AppPreferences';
 import './admin-approval.css';
@@ -666,7 +666,7 @@ export function AdminApprovalDashboard({
                         <div className="admin-contrib-thumbs">
                           {imgs.map((src, i) => (
                             <a key={`${id}-img-${i}`} href={src} target="_blank" rel="noopener noreferrer">
-                              <img src={src} alt={`${String(place.name)} ${i + 1}`} />
+                              <ProtectedImage src={src} alt={`${String(place.name)} ${i + 1}`} />
                             </a>
                           ))}
                         </div>
@@ -943,7 +943,7 @@ export function AdminApprovalDashboard({
                 <div className="quick-edit-images-grid">
                   {quickEdit.retainedImageUrls.map((url, idx) => (
                     <div key={`${url}-${idx}`} className="quick-edit-image-card">
-                      <img src={url} alt={`Preview ${idx + 1}`} />
+                      <ProtectedImage src={url} alt={`Preview ${idx + 1}`} />
                       <button
                         type="button"
                         className="quick-edit-image-remove"

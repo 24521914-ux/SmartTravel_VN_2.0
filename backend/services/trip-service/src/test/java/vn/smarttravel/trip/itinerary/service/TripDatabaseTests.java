@@ -42,6 +42,7 @@ class TripDatabaseTests {
     @Autowired DayTravelService travel;
     @Autowired vn.smarttravel.trip.itinerary.repository.LocalFixturesRepository fixtures;
     @Autowired DayTravelWorker worker;
+    @Autowired vn.smarttravel.trip.itinerary.repository.TripStore store;
     @Autowired vn.smarttravel.trip.itinerary.client.RoutingAdapter routingAdapter;
     @Autowired TripEvents events;
     @Autowired JdbcTemplate db;
@@ -166,6 +167,32 @@ class TripDatabaseTests {
         long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(5);
         while(routingCalls.get()==0&&System.nanoTime()<deadline)Thread.sleep(10);
         assertThat(routingCalls.get()).isGreaterThan(0);
+    }
+    @Test void afterCommitTriggerProcessesPendingTravelLegPromptly() throws Exception {
+        DayTravelWorker immediateWorker = new DayTravelWorker(store, routingAdapter, transactions, true);
+        org.springframework.beans.factory.ObjectProvider<DayTravelWorker> provider = new org.springframework.beans.factory.ObjectProvider<>() {
+            @Override public DayTravelWorker getObject(Object... args) { return immediateWorker; }
+            @Override public DayTravelWorker getIfAvailable() { return immediateWorker; }
+            @Override public DayTravelWorker getIfUnique() { return immediateWorker; }
+            @Override public DayTravelWorker getObject() { return immediateWorker; }
+        };
+        DayTravelService triggeredService = new DayTravelService(store, provider);
+        try {
+            UUID trip = create(), day = day(trip);
+            add(trip, day, PLACE);
+            add(trip, day, PLACE2);
+            UUID legId = id(legs(trip, day).getFirst().get("leg_id"));
+            var tx = new org.springframework.transaction.support.TransactionTemplate(transactions);
+            tx.executeWithoutResult(status -> triggeredService.mode(trip, USER, day, legId, match(trip), map("mode", "WALK")));
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+            while (System.nanoTime() < deadline) {
+                if (!"PENDING".equals(legs(trip, day).getFirst().get("status"))) break;
+                Thread.sleep(25);
+            }
+            assertThat(legs(trip, day).getFirst().get("status")).isIn("READY", "FALLBACK");
+        } finally {
+            immediateWorker.shutdown();
+        }
     }
     @Test void changedSnapshotCoordinatesInvalidateAffectedRoutesAndDayDeleteCascades(){
         UUID trip=create(),day=day(trip),a=add(trip,day,PLACE);add(trip,day,PLACE2);

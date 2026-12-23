@@ -53,16 +53,30 @@ public class BusinessKycService {
             throw new IdentityException(400, "INVALID_KYC_DOCUMENT_SIZE", "File Giấy phép ĐKDN phải có dung lượng từ 5 byte đến tối đa 10MB.");
         }
         String normalizedMime = detectAndValidateMime(bytes, rawMimeType);
+        byte[] storedBytes = bytes;
+        long storedSize = bytes.length;
+        String sha256;
+        if (!"application/pdf".equals(normalizedMime)) {
+            ImageSanitizer.SanitizedImage clean = ImageSanitizer.sanitize(bytes, rawMimeType, true);
+            storedBytes = clean.bytes();
+            normalizedMime = clean.mimeType();
+            storedSize = clean.byteSize();
+            sha256 = clean.checksum();
+        } else {
+            sha256 = sha256Hex(bytes);
+        }
         String safeName = sanitizeFilename(originalFilename, normalizedMime);
-        String sha256 = sha256Hex(bytes);
         UUID docId = UUID.randomUUID();
-        tx.executeWithoutResult(status -> repository.createDocument(docId, safeName, normalizedMime, bytes.length, sha256, bytes));
+        byte[] finalBytes = storedBytes;
+        String finalMime = normalizedMime;
+        long finalSize = storedSize;
+        tx.executeWithoutResult(status -> repository.createDocument(docId, safeName, finalMime, finalSize, sha256, finalBytes));
         return Map.of(
                 "document_id", docId,
                 "document_url", "/api/identity/api/v1/kyc-documents/" + docId,
                 "file_name", safeName,
-                "mime_type", normalizedMime,
-                "byte_size", bytes.length);
+                "mime_type", finalMime,
+                "byte_size", finalSize);
     }
 
     public KycDocumentContent readDocument(Jwt jwt, UUID documentId) {

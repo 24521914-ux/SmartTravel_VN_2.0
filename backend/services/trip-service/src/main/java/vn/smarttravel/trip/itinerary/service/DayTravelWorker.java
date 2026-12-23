@@ -1,5 +1,6 @@
 package vn.smarttravel.trip.itinerary.service;
 
+import jakarta.annotation.PreDestroy;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -8,6 +9,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 import vn.smarttravel.trip.itinerary.client.RoutingAdapter;
 import vn.smarttravel.trip.itinerary.repository.TripStore;
 import java.util.*;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 import static vn.smarttravel.trip.shared.web.ApiValues.*;
 
 /** Durable pending work with a lease; HTTP routing never runs inside a DB transaction. */
@@ -17,14 +21,42 @@ public class DayTravelWorker {
     private final RoutingAdapter routing;
     private final TransactionTemplate transaction;
     private final boolean enabled;
+    private final AtomicBoolean triggerPending = new AtomicBoolean(false);
+    private final ExecutorService immediateExecutor = Executors.newSingleThreadExecutor(task -> {
+        Thread thread = new Thread(task, "day-travel-immediate");
+        thread.setDaemon(true);
+        return thread;
+    });
+
     public DayTravelWorker(TripStore store,RoutingAdapter routing,PlatformTransactionManager manager,@Value("${trip.travel-worker.enabled:true}") boolean enabled) {
         this.store=store;this.routing=routing;this.transaction=new TransactionTemplate(manager);this.enabled=enabled;
     }
 
-    @Scheduled(fixedDelayString="${trip.travel-worker.delay-ms:1000}",scheduler="dayTravelScheduler")
+    @Scheduled(fixedDelayString="${trip.travel-worker.delay-ms:${TRIP_TRAVEL_WORKER_DELAY_MS:1000}}",scheduler="dayTravelScheduler")
     public void tick() {
         if(!enabled) return;
         for(int index=0;index<8;index++) if(!processOne()) break;
+    }
+
+    public void triggerAsync() {
+        if (!enabled || immediateExecutor.isShutdown()) return;
+        if (!triggerPending.compareAndSet(false, true)) return;
+        try {
+            immediateExecutor.submit(() -> {
+                try {
+                    tick();
+                } finally {
+                    triggerPending.set(false);
+                }
+            });
+        } catch (RuntimeException rejected) {
+            triggerPending.set(false);
+        }
+    }
+
+    @PreDestroy
+    public void shutdown() {
+        immediateExecutor.shutdownNow();
     }
 
     public boolean processOne() {

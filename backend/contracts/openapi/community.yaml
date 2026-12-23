@@ -100,6 +100,29 @@
                             },
                             "maxItems": 100
                           },
+                          "media": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "media_id": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
+                                "url": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 1024
+                                }
+                              },
+                              "required": [
+                                "media_id",
+                                "url"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "maxItems": 100
+                          },
                           "status": {
                             "type": "string",
                             "enum": [
@@ -757,6 +780,29 @@
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 1024
+                      },
+                      "maxItems": 100
+                    },
+                    "media": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "media_id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "url": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 1024
+                          }
+                        },
+                        "required": [
+                          "media_id",
+                          "url"
+                        ],
+                        "additionalProperties": false
                       },
                       "maxItems": 100
                     },
@@ -1431,6 +1477,29 @@
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 1024
+                      },
+                      "maxItems": 100
+                    },
+                    "media": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "media_id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "url": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 1024
+                          }
+                        },
+                        "required": [
+                          "media_id",
+                          "url"
+                        ],
+                        "additionalProperties": false
                       },
                       "maxItems": 100
                     },
@@ -15520,6 +15589,29 @@
                               "type": "string",
                               "minLength": 1,
                               "maxLength": 1024
+                            },
+                            "maxItems": 100
+                          },
+                          "media": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "media_id": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
+                                "url": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 1024
+                                }
+                              },
+                              "required": [
+                                "media_id",
+                                "url"
+                              ],
+                              "additionalProperties": false
                             },
                             "maxItems": 100
                           },
