@@ -450,7 +450,7 @@ try {
     await page.getByRole('button', { name: /Wi-Fi miễn phí/i }).click();
     await page.locator('#contribute-description').fill('Khách sạn ven biển Mỹ Khê đạt chuẩn 4 sao.');
 
-    const pngHeader = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0]);
+    const pngHeader = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
     await page.locator('#contribute-images').setInputFiles([
       { name: 'anh-1.png', mimeType: 'image/png', buffer: pngHeader },
       { name: 'anh-2.png', mimeType: 'image/png', buffer: pngHeader },
@@ -458,8 +458,8 @@ try {
     await page.getByRole('button', { name: /Xuất bản cơ sở ngay lập tức/i }).click();
     await page.getByText(/xuất bản công khai ngay lập tức/i).first().waitFor();
     assert.equal(contributedPayloads.length, 1);
-    assert.equal(contributedPayloads[0].imageUrls.length, 2);
-    assert.ok(contributedPayloads[0].branchLicenseUrl);
+    assert.equal(contributedPayloads[0].image_urls.length, 2);
+    assert.ok(contributedPayloads[0].branch_license_url);
 
     // 4. Switch to ADMIN -> verify /kiem-duyet redirects to /quan-tri?tab=moderation, no duplicate approval hub, approval & moderation tabs, /thong-bao & users!
     currentSessionMode = 'ADMIN';

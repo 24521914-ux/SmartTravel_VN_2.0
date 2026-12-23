@@ -1,11 +1,12 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Icon, RatingStars, Badge, Button } from '../../shared/ui';
-import type { TravelClient, Resource, Page } from '../../shared/api';
+import type { TravelClient, Resource } from '../../shared/api';
 import { useAuth } from '../../app/providers/AuthProvider';
 import { useToast } from '../../app/providers/ToastProvider';
 import { mediaUrl, placeImageCandidates } from './media';
 import { hydratePlaceWithOpenData, loadOpenDataPlaces } from './osmCatalog';
 import { useAppPreferences } from '../../app/providers/AppPreferences';
+import { normalizeImageForUpload } from '../../shared/media/normalizeImageForUpload';
 
 export interface PlaceDetailPageProps {
   place: Resource;
@@ -15,23 +16,70 @@ export interface PlaceDetailPageProps {
   busy?: boolean;
 }
 
+type SectionStatus = 'loading' | 'error' | 'empty' | 'ready';
+
+interface SectionState {
+  status: SectionStatus;
+  items: Resource[];
+  error: string;
+}
+
+interface ReviewAttachment {
+  localId: string;
+  file: File;
+  previewUrl: string;
+  status: 'pending' | 'uploading' | 'failed';
+  error?: string;
+}
+
+const EMPTY_STATE: SectionState = { status: 'empty', items: [], error: '' };
+const LOADING_STATE: SectionState = { status: 'loading', items: [], error: '' };
+
+function extractReviewImageUrls(rev: Resource): Array<{ key: string; url: string }> {
+  if (Array.isArray(rev.media) && rev.media.length > 0) {
+    return rev.media
+      .filter((entry): entry is Resource => Boolean(entry) && typeof entry === 'object')
+      .map((entry, idx) => ({
+        key: String(entry.media_id ?? entry.url ?? idx),
+        url: typeof entry.url === 'string' ? entry.url : '',
+      }))
+      .filter(entry => entry.url.startsWith('/api/community/api/v1/review-media/') || /^https?:\/\//i.test(entry.url));
+  }
+  if (Array.isArray(rev.media_keys)) {
+    return rev.media_keys
+      .filter((key): key is string => typeof key === 'string' && key.trim() !== '')
+      .map(key => {
+        const trimmed = key.trim();
+        // Never misroute Community review quarantine keys to Catalog /api/v1/media/.
+        if (trimmed.startsWith('/api/community/api/v1/review-media/') || /^https?:\/\//i.test(trimmed)) {
+          return { key: trimmed, url: trimmed };
+        }
+        const resolved = mediaUrl(trimmed);
+        return resolved && !resolved.startsWith('/api/catalog/api/v1/media/')
+          ? { key: trimmed, url: resolved }
+          : { key: trimmed, url: '' };
+      })
+      .filter(entry => entry.url !== '');
+  }
+  return [];
+}
+
 export function PlaceDetailPage({ place, travel, onBack, onAddToTrip, busy = false }: PlaceDetailPageProps) {
   const { locale, text, formatCurrency } = useAppPreferences();
   const { showToast } = useToast();
   const { isAuthenticated, user, apiClient } = useAuth();
-  const [reviews, setReviews] = useState<Resource[]>([]);
-  const [offerings, setOfferings] = useState<Resource[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [reviewsState, setReviewsState] = useState<SectionState>(EMPTY_STATE);
+  const [offeringsState, setOfferingsState] = useState<SectionState>(EMPTY_STATE);
   const [isSaved, setIsSaved] = useState<boolean | null>(null);
   const [favoriteBusy, setFavoriteBusy] = useState(false);
-  const [detailError, setDetailError] = useState('');
   const [showReviewForm, setShowReviewForm] = useState(false);
   const [reviewRating, setReviewRating] = useState(5);
   const [reviewContent, setReviewContent] = useState('');
   const [submittingReview, setSubmittingReview] = useState(false);
   const [ownReview, setOwnReview] = useState<Resource | null>(null);
-  const [reviewMedia, setReviewMedia] = useState<Resource[]>([]);
-  const [uploadingMedia, setUploadingMedia] = useState(false);
+  const [pendingReviewId, setPendingReviewId] = useState<string | null>(null);
+  const [reviewAttachments, setReviewAttachments] = useState<ReviewAttachment[]>([]);
+  const [preparingMedia, setPreparingMedia] = useState(false);
   const [imageIndex, setImageIndex] = useState(0);
   const [showPriceContribute, setShowPriceContribute] = useState(false);
   const [suggestedPrice, setSuggestedPrice] = useState('');
@@ -39,6 +87,17 @@ export function PlaceDetailPage({ place, travel, onBack, onAddToTrip, busy = fal
   const [contributingPhoto, setContributingPhoto] = useState(false);
   const [photoContributed, setPhotoContributed] = useState(false);
   const [hydratedPlace, setHydratedPlace] = useState<Resource>(place);
+  const attachmentsRef = useRef<ReviewAttachment[]>([]);
+  const reviewsRequestRef = useRef(0);
+  const offeringsRequestRef = useRef(0);
+
+  attachmentsRef.current = reviewAttachments;
+
+  useEffect(() => () => {
+    for (const att of attachmentsRef.current) {
+      URL.revokeObjectURL(att.previewUrl);
+    }
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -73,33 +132,57 @@ export function PlaceDetailPage({ place, travel, onBack, onAddToTrip, busy = fal
 
   useEffect(() => { setImageIndex(0); }, [placeId, imageCandidateKey]);
 
+  const loadReviews = useCallback(async () => {
+    const reqId = ++reviewsRequestRef.current;
+    setReviewsState(LOADING_STATE);
+    try {
+      const reviewData = await travel.readAll('community', `/places/${encodeURIComponent(placeId)}/reviews`);
+      if (reqId !== reviewsRequestRef.current) return;
+      const items = reviewData.items ?? [];
+      setReviewsState({ status: items.length > 0 ? 'ready' : 'empty', items, error: '' });
+    } catch (error) {
+      if (reqId !== reviewsRequestRef.current) return;
+      setReviewsState({
+        status: 'error',
+        items: [],
+        error: (error as Error).message || text('Không thể tải đánh giá.', 'Unable to load reviews.'),
+      });
+    }
+  }, [placeId, travel, text]);
+
+  const loadOfferings = useCallback(async () => {
+    const reqId = ++offeringsRequestRef.current;
+    setOfferingsState(LOADING_STATE);
+    try {
+      const offeringData = await travel.readAll('catalog', `/places/${encodeURIComponent(placeId)}/offerings`);
+      if (reqId !== offeringsRequestRef.current) return;
+      const items = offeringData.items ?? [];
+      setOfferingsState({ status: items.length > 0 ? 'ready' : 'empty', items, error: '' });
+    } catch (error) {
+      if (reqId !== offeringsRequestRef.current) return;
+      setOfferingsState({
+        status: 'error',
+        items: [],
+        error: (error as Error).message || text('Không thể tải dịch vụ.', 'Unable to load offerings.'),
+      });
+    }
+  }, [placeId, travel, text]);
+
   useEffect(() => {
     if (place.source === 'geofabrik-osm') {
-      setReviews([]);
-      setOfferings([]);
-      setDetailError('');
-      setLoading(false);
+      reviewsRequestRef.current += 1;
+      offeringsRequestRef.current += 1;
+      setReviewsState(EMPTY_STATE);
+      setOfferingsState(EMPTY_STATE);
       return;
     }
-    async function loadDetails() {
-      setLoading(true);
-      setDetailError('');
-      setReviews([]);
-      setOfferings([]);
-      try {
-        const reviewData = await travel.readAll('community', `/places/${encodeURIComponent(placeId)}/reviews`);
-        setReviews(reviewData.items ?? []);
-
-        const offeringData = await travel.readAll('catalog', `/places/${encodeURIComponent(placeId)}/offerings`);
-        setOfferings(offeringData.items ?? []);
-      } catch (error) {
-        setDetailError((error as Error).message || 'Không thể tải đánh giá và dịch vụ.');
-      } finally {
-        setLoading(false);
-      }
-    }
-    void loadDetails();
-  }, [placeId, travel, place.source]);
+    void loadReviews();
+    void loadOfferings();
+    return () => {
+      reviewsRequestRef.current += 1;
+      offeringsRequestRef.current += 1;
+    };
+  }, [placeId, place.source, loadReviews, loadOfferings]);
 
   useEffect(() => {
     let active = true;
@@ -114,7 +197,7 @@ export function PlaceDetailPage({ place, travel, onBack, onAddToTrip, busy = fal
       }).catch(error => { if (active) showToast((error as Error).message || 'Không thể tải trạng thái yêu thích.', 'error'); });
     }
     return () => { active = false; };
-  }, [travel, placeId, isAuthenticated, place.source]);
+  }, [travel, placeId, isAuthenticated, place.source, showToast]);
 
   async function handleToggleFavorite() {
     if (favoriteBusy || isSaved === null) return;
@@ -134,34 +217,69 @@ export function PlaceDetailPage({ place, travel, onBack, onAddToTrip, busy = fal
     } finally { setFavoriteBusy(false); }
   }
 
+  async function uploadSingleReviewAttachment(reviewId: string, attachment: ReviewAttachment): Promise<boolean> {
+    setReviewAttachments(prev =>
+      prev.map(item => item.localId === attachment.localId ? { ...item, status: 'uploading', error: undefined } : item),
+    );
+    try {
+      const form = new FormData();
+      form.set('file', attachment.file);
+      await apiClient.request<Resource>(
+        'community',
+        `/api/v1/reviews/${encodeURIComponent(reviewId)}/media`,
+        { method: 'POST', multipart: form },
+      );
+      setReviewAttachments(prev => {
+        const target = prev.find(item => item.localId === attachment.localId);
+        if (target) URL.revokeObjectURL(target.previewUrl);
+        return prev.filter(item => item.localId !== attachment.localId);
+      });
+      return true;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : text('Không tải được ảnh.', 'Failed to upload photo.');
+      setReviewAttachments(prev =>
+        prev.map(item => item.localId === attachment.localId ? { ...item, status: 'failed', error: message } : item),
+      );
+      return false;
+    }
+  }
+
   async function handleSubmitReview(e: FormEvent) {
     e.preventDefault();
     if (!reviewContent.trim()) return;
     setSubmittingReview(true);
     try {
-      const nonFileKeys = reviewMedia
-        .filter(media => !(media._rawFile instanceof File))
-        .map(media => String(media.object_key));
-      const created = await travel.review(placeId, reviewRating, reviewContent.trim(), nonFileKeys);
-      const createdId = String(created.review_id ?? created.id ?? '');
-      if (createdId) {
-        for (const item of reviewMedia) {
-          if (item._rawFile instanceof File) {
-            const form = new FormData();
-            form.set('file', item._rawFile);
-            await apiClient.request<Resource>(
-              'community',
-              `/api/v1/reviews/${encodeURIComponent(createdId)}/media`,
-              { method: 'POST', multipart: form },
-            );
-          }
+      let createdId = pendingReviewId;
+      if (!createdId) {
+        const created = await travel.review(placeId, reviewRating, reviewContent.trim(), []);
+        createdId = String(created.review_id ?? created.id ?? '');
+        setOwnReview(created);
+        setPendingReviewId(createdId || null);
+      }
+
+      const pendingFiles = [...reviewAttachments];
+      let failedCount = 0;
+      if (createdId && pendingFiles.length > 0) {
+        for (const item of pendingFiles) {
+          const ok = await uploadSingleReviewAttachment(createdId, item);
+          if (!ok) failedCount += 1;
         }
       }
-      setOwnReview(created);
-      showToast('Đã gửi đánh giá, đang chờ kiểm duyệt.', 'success');
-      setReviewContent('');
-      setReviewMedia([]);
-      setShowReviewForm(false);
+
+      if (failedCount > 0) {
+        showToast(
+          text(
+            `Đánh giá đã gửi, còn ${failedCount} ảnh chưa tải được. Bạn có thể bấm thử tải lại từng ảnh.`,
+            `Review submitted, ${failedCount} photo(s) failed to upload. You can retry each failed photo.`,
+          ),
+          'info',
+        );
+      } else {
+        showToast('Đã gửi đánh giá, đang chờ kiểm duyệt.', 'success');
+        setReviewContent('');
+        setPendingReviewId(null);
+        setShowReviewForm(false);
+      }
     } catch {
       showToast('Không thể gửi đánh giá. Vui lòng thử lại.', 'error');
     } finally {
@@ -169,22 +287,54 @@ export function PlaceDetailPage({ place, travel, onBack, onAddToTrip, busy = fal
     }
   }
 
-  async function uploadReviewImage(file: File) {
-    setUploadingMedia(true);
+  async function retryReviewAttachment(localId: string) {
+    if (!pendingReviewId) return;
+    const target = reviewAttachments.find(item => item.localId === localId);
+    if (!target) return;
+    const ok = await uploadSingleReviewAttachment(pendingReviewId, target);
+    if (ok) {
+      const remaining = attachmentsRef.current.filter(item => item.localId !== localId);
+      if (remaining.length === 0) {
+        showToast(text('Đã tải đủ ảnh cho đánh giá!', 'All review photos uploaded!'), 'success');
+        setReviewContent('');
+        setPendingReviewId(null);
+        setShowReviewForm(false);
+      }
+    }
+  }
+
+  function removeReviewAttachment(localId: string) {
+    setReviewAttachments(previous => {
+      const target = previous.find(item => item.localId === localId);
+      if (target) URL.revokeObjectURL(target.previewUrl);
+      return previous.filter(item => item.localId !== localId);
+    });
+  }
+
+  async function addReviewImage(file: File) {
+    setPreparingMedia(true);
     try {
-      const form = new FormData(); form.set('file', file);
-      const media = await apiClient.request<Resource>('catalog', '/api/v1/media', { method: 'POST', multipart: form, idempotencyKey: crypto.randomUUID() });
-      setReviewMedia(previous => [...previous, { ...media, _rawFile: file }]);
-      showToast('Ảnh đã được tải lên và đang chờ quét, kiểm duyệt.', 'info');
-    } catch (error) { showToast(error instanceof Error ? error.message : 'Không tải được ảnh.', 'error'); }
-    finally { setUploadingMedia(false); }
+      const normalized = await normalizeImageForUpload(file);
+      const previewUrl = URL.createObjectURL(normalized);
+      setReviewAttachments(previous => [
+        ...previous,
+        { localId: crypto.randomUUID(), file: normalized, previewUrl, status: 'pending' },
+      ]);
+      showToast(text('Đã thêm ảnh xem trước. Ảnh sẽ được tải lên khi bạn gửi đánh giá.', 'Photo added. It will be uploaded when you submit the review.'), 'info');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Không xử lý được ảnh.', 'error');
+    } finally {
+      setPreparingMedia(false);
+    }
   }
 
   async function contributePlacePhoto(file: File) {
     setContributingPhoto(true);
     try {
+      const normalized = await normalizeImageForUpload(file);
       const form = new FormData();
-      form.set('file', file);
+      form.set('file', normalized);
+      form.set('place_id', String(placeId));
       await apiClient.request<Resource>('catalog', '/api/v1/media', {
         method: 'POST',
         multipart: form,
@@ -230,7 +380,7 @@ export function PlaceDetailPage({ place, travel, onBack, onAddToTrip, busy = fal
         rating: Number(form.get('rating')), content: form.get('content'), media_keys: review.media_keys ?? []
       }, 'PATCH', Number(review.version));
       setOwnReview(updated);
-      setReviews((await travel.readAll('community', `/places/${placeId}/reviews`)).items);
+      await loadReviews();
       showToast('Đã sửa đánh giá, đang chờ kiểm duyệt.', 'success');
     } catch (error) { showToast((error as Error).message, 'error'); }
     finally { setSubmittingReview(false); }
@@ -241,7 +391,7 @@ export function PlaceDetailPage({ place, travel, onBack, onAddToTrip, busy = fal
     try {
       await travel.mutate('community', `/reviews/${String(review.review_id ?? review.id)}`, undefined, 'DELETE', Number(review.version));
       if (ownReview && String(ownReview.review_id ?? ownReview.id) === String(review.review_id ?? review.id)) setOwnReview(null);
-      setReviews((await travel.readAll('community', `/places/${placeId}/reviews`)).items);
+      await loadReviews();
       showToast('Đã xóa đánh giá.', 'success');
     } catch (error) { showToast((error as Error).message, 'error'); }
     finally { setSubmittingReview(false); }
@@ -266,6 +416,8 @@ export function PlaceDetailPage({ place, travel, onBack, onAddToTrip, busy = fal
       <button type="button" disabled={submittingReview} onClick={() => void deleteReview(review)}>Xóa đánh giá</button>
     </form>;
   }
+
+  const failedAttachmentsCount = reviewAttachments.filter(item => item.status === 'failed').length;
 
   return (
     <div className="place-detail-container" style={{ animation: 'fadeIn 200ms ease' }}>
@@ -296,7 +448,6 @@ export function PlaceDetailPage({ place, travel, onBack, onAddToTrip, busy = fal
         </div>
       </div>
 
-      {detailError && <p role="alert">{detailError}</p>}
       {imageUrl ? (
         <figure style={{ margin: '0 0 16px' }}>
           <img src={imageUrl} alt={name} referrerPolicy="no-referrer" style={{ width: '100%', maxHeight: 420, objectFit: 'cover', borderRadius: 'var(--radius-card)' }} onError={() => setImageIndex(index => index + 1)} />
@@ -319,7 +470,7 @@ export function PlaceDetailPage({ place, travel, onBack, onAddToTrip, busy = fal
               <input
                 id="place-photo-contribute"
                 type="file"
-                accept="image/png,image/jpeg"
+                accept="image/png,image/jpeg,image/webp"
                 disabled={contributingPhoto}
                 style={{ display: 'none' }}
                 onChange={e => {
@@ -401,12 +552,25 @@ export function PlaceDetailPage({ place, travel, onBack, onAddToTrip, busy = fal
           </p>
         </div>
 
-        {/* Offerings and Services */}
-        {offerings.length > 0 && (
+        {/* Offerings and Services — independent state (UC04-2) */}
+        {offeringsState.status === 'loading' && (
+          <div style={{ marginTop: '28px', borderTop: '1px solid var(--color-border-subtle)', paddingTop: '20px' }}>
+            <p style={{ color: 'var(--color-text-muted)' }}>{text('Đang tải dịch vụ...', 'Loading offerings...')}</p>
+          </div>
+        )}
+        {offeringsState.status === 'error' && (
+          <div style={{ marginTop: '28px', borderTop: '1px solid var(--color-border-subtle)', paddingTop: '20px' }} role="alert">
+            <p style={{ marginBottom: 8 }}>{offeringsState.error}</p>
+            <button type="button" className="btn-secondary btn-size-sm" onClick={() => void loadOfferings()}>
+              {text('Thử lại', 'Retry')}
+            </button>
+          </div>
+        )}
+        {offeringsState.status === 'ready' && (
           <div style={{ marginTop: '28px', borderTop: '1px solid var(--color-border-subtle)', paddingTop: '20px' }}>
             <h3 style={{ fontSize: '1.2rem', marginBottom: '14px' }}>Dịch vụ & Trải nghiệm tại điểm đến</h3>
             <div className="travel-grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))' }}>
-              {offerings.map(off => (
+              {offeringsState.items.map(off => (
                 <div key={String(off.id ?? off.offering_id)} style={{ padding: '16px', background: 'var(--color-surface-subtle)', borderRadius: 'var(--radius-md)', border: '1px solid var(--color-border)' }}>
                   <h4 style={{ fontSize: '1rem', marginBottom: '6px' }}>{String(off.name ?? off.title ?? 'Tour trải nghiệm')}</h4>
                   <p style={{ fontSize: '0.875rem', color: 'var(--color-text-secondary)', marginBottom: '8px' }}>{String(off.description ?? '')}</p>
@@ -471,6 +635,7 @@ export function PlaceDetailPage({ place, travel, onBack, onAddToTrip, busy = fal
                 id="review-content-input"
                 rows={4}
                 required
+                disabled={Boolean(pendingReviewId)}
                 value={reviewContent}
                 onChange={e => setReviewContent(e.target.value)}
                 placeholder="Chia sẻ cảm nhận về chuyến đi, thời điểm thích hợp ghé thăm và các mẹo hữu ích..."
@@ -478,11 +643,50 @@ export function PlaceDetailPage({ place, travel, onBack, onAddToTrip, busy = fal
               />
             </div>
 
-            <label htmlFor="review-image">Ảnh chia sẻ (PNG/JPEG, tối đa 10 MB)<input id="review-image" type="file" accept="image/png,image/jpeg" disabled={uploadingMedia || submittingReview} onChange={e => { const file = e.target.files?.[0]; if (file) void uploadReviewImage(file); e.target.value = ''; }} /></label>
-            {reviewMedia.map(media => <p key={String(media.media_id)}>Ảnh {String(media.media_id)} · Chờ quét và duyệt <button type="button" onClick={() => setReviewMedia(previous => previous.filter(item => item !== media))}>Bỏ ảnh khỏi đánh giá</button></p>)}
-            <div style={{ display: 'flex', gap: '10px' }}>
-              <Button type="submit" loading={submittingReview} disabled={uploadingMedia}>
-                Gửi đánh giá
+            <label htmlFor="review-image">
+              Ảnh chia sẻ (PNG/JPEG, tối đa 10 MB, tự đổi WEBP → JPG)
+              <input
+                id="review-image"
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                disabled={preparingMedia || submittingReview}
+                onChange={e => {
+                  const file = e.target.files?.[0];
+                  if (file) void addReviewImage(file);
+                  e.target.value = '';
+                }}
+              />
+            </label>
+
+            {pendingReviewId && failedAttachmentsCount > 0 && (
+              <p role="alert" style={{ marginTop: 8, fontSize: '0.875rem', color: 'var(--color-danger, #b42318)' }}>
+                {text(
+                  `Đánh giá đã gửi, còn ${failedAttachmentsCount} ảnh chưa tải được.`,
+                  `Review submitted, ${failedAttachmentsCount} photo(s) failed to upload.`,
+                )}
+              </p>
+            )}
+
+            {reviewAttachments.map(att => (
+              <div key={att.localId} style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 8 }}>
+                <img src={att.previewUrl} alt={att.file.name} style={{ width: 56, height: 56, objectFit: 'cover', borderRadius: 8 }} />
+                <span style={{ fontSize: '0.85rem' }}>
+                  {att.file.name} · {att.status === 'uploading' ? text('Đang tải lên…', 'Uploading…') : att.status === 'failed' ? text('Tải lỗi', 'Upload failed') : text('Sẵn sàng gửi', 'Ready')}
+                </span>
+                {att.status === 'failed' && pendingReviewId && (
+                  <button type="button" className="btn-secondary btn-size-sm" onClick={() => void retryReviewAttachment(att.localId)}>
+                    {text('Thử tải lại', 'Retry upload')}
+                  </button>
+                )}
+                <button type="button" className="btn-subtle btn-size-sm" onClick={() => removeReviewAttachment(att.localId)}>
+                  {text('Bỏ ảnh khỏi đánh giá', 'Remove photo')}
+                </button>
+              </div>
+            ))}
+
+            <div style={{ display: 'flex', gap: '10px', marginTop: 12 }}>
+              <Button type="submit" loading={submittingReview} disabled={preparingMedia}>
+                {pendingReviewId ? text('Tải lại ảnh lỗi', 'Retry failed photos') : text('Gửi đánh giá', 'Submit review')}
               </Button>
               <button
                 type="button"
@@ -495,13 +699,25 @@ export function PlaceDetailPage({ place, travel, onBack, onAddToTrip, busy = fal
           </form>
         )}
 
-        {/* Reviews List */}
+        {/* Reviews List — independent state (UC04-2) */}
         {ownReview && <section aria-label="Đánh giá đang chờ kiểm duyệt"><h3>Đánh giá của bạn · {String(ownReview.status)}</h3>{reviewEditor(ownReview)}</section>}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          {reviews.length > 0 ? (
-            reviews.map((rev, idx) => (
+          {reviewsState.status === 'loading' && (
+            <p style={{ color: 'var(--color-text-muted)' }}>{text('Đang tải đánh giá...', 'Loading reviews...')}</p>
+          )}
+          {reviewsState.status === 'error' && (
+            <div className="empty-subtle" role="alert">
+              <p>{reviewsState.error}</p>
+              <button type="button" className="btn-secondary btn-size-sm" onClick={() => void loadReviews()}>
+                {text('Thử lại', 'Retry')}
+              </button>
+            </div>
+          )}
+          {reviewsState.status === 'ready' && reviewsState.items.map((rev, idx) => {
+            const reviewImgs = extractReviewImageUrls(rev);
+            return (
               <div
-                key={String(rev.id ?? idx)}
+                key={String(rev.id ?? rev.review_id ?? idx)}
                 style={{
                   padding: '16px',
                   background: 'var(--color-surface-elevated)',
@@ -526,14 +742,25 @@ export function PlaceDetailPage({ place, travel, onBack, onAddToTrip, busy = fal
                 <p style={{ fontSize: '0.9375rem', color: 'var(--color-text-secondary)', lineHeight: 1.6 }}>
                   {String(rev.content ?? rev.body ?? rev.title ?? '')}
                 </p>
-                {Array.isArray(rev.media_keys) && rev.media_keys.filter((key): key is string => typeof key === 'string').map(key => mediaUrl(key) ? <img key={key} src={mediaUrl(key)} alt="Ảnh chia sẻ từ đánh giá" loading="lazy" referrerPolicy="no-referrer" style={{ maxWidth: '100%', maxHeight: 240 }} onError={e => { e.currentTarget.hidden = true; }} /> : null)}
+                {reviewImgs.map(img => (
+                  <img
+                    key={img.key}
+                    src={img.url}
+                    alt="Ảnh chia sẻ từ đánh giá"
+                    loading="lazy"
+                    referrerPolicy="no-referrer"
+                    style={{ maxWidth: '100%', maxHeight: 240 }}
+                    onError={e => { e.currentTarget.hidden = true; }}
+                  />
+                ))}
                 <span style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>
                   {rev.created_at ? new Date(String(rev.created_at)).toLocaleDateString('vi-VN') : ''}
                 </span>
                 {isAuthenticated && String(rev.user_id) === String(user?.user_id ?? user?.id) ? reviewEditor(rev) : isAuthenticated && <form onSubmit={event => void reportReview(event, rev)}><label>Lý do báo cáo<input name="reason" required maxLength={1024} /></label><button type="submit" disabled={submittingReview}>Báo cáo đánh giá</button></form>}
               </div>
-            ))
-          ) : (
+            );
+          })}
+          {reviewsState.status === 'empty' && (
             <div className="empty-subtle">
               <Icon name="star" size={28} />
               <p>Chưa có đánh giá nào cho địa điểm này. Hãy là người đầu tiên chia sẻ!</p>
