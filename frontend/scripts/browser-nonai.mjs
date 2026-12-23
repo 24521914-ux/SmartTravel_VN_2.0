@@ -86,7 +86,7 @@ async function login(alias) {
 }
 async function logout() {
   await page.getByRole('button', { name: 'Đăng xuất khỏi hệ thống', exact: true }).click();
-  await page.getByRole('banner').getByRole('button', { name: 'Đăng nhập', exact: true }).waitFor();
+  await page.getByRole('banner').getByRole('button', { name: 'Đăng nhập tài khoản', exact: true }).waitFor();
   await idle();
 }
 async function responsiveCheck(role, section) {
