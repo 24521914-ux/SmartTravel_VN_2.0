@@ -170,7 +170,7 @@ on:
     inputs:
       mode:
         type: choice
-        options: [reconcile, off]
+        options: [reconcile, 'off']
         default: reconcile
         required: true
 permissions:
