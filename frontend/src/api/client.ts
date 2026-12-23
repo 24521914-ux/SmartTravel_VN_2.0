@@ -62,11 +62,13 @@ export class ApiClient {
     const anonymous = options.authenticated === false || !bearer(this.tokenStore?.get() ?? null);
     const retryable = method === 'GET' && options.body === undefined && !options.multipart
       && anonymous && !hasAuthorization && isPublicReadPath(service, path);
+    // An anonymous public request keeps its identity if login occurs during backoff.
+    const attemptOptions = retryable ? { ...options, authenticated: false } : options;
     const deadline = Date.now() + 65_000;
     for (let attempt = 0; ; attempt++) {
       const remaining = deadline - Date.now();
       try {
-        return await this.requestOnce<TResponse, TBody>(service, path, options,
+        return await this.requestOnce<TResponse, TBody>(service, path, attemptOptions,
           Math.min(this.timeoutMs ?? (retryable ? 45_000 : 20_000), remaining));
       } catch (error) {
         // Explicit caller deadlines retain their single-attempt contract.
@@ -77,7 +79,7 @@ export class ApiClient {
         const delay = Math.max((attempt === 0 ? 1_000 : 3_000) + Math.floor(Math.random() * 250), retryAfter.get(error) ?? 0);
         if (Date.now() + delay >= deadline) throw error;
         await new Promise<void>((resolve, reject) => {
-          const abort = () => { clearTimeout(timer); reject(new ApiError(408, { ...DEFAULT_ERROR, code: 'CLIENT_TIMEOUT', message: 'Request cancelled' })); };
+          const abort = () => { clearTimeout(timer); options.signal?.removeEventListener('abort', abort); reject(new ApiError(408, { ...DEFAULT_ERROR, code: 'CLIENT_TIMEOUT', message: 'Request cancelled' })); };
           const timer = setTimeout(() => { options.signal?.removeEventListener('abort', abort); resolve(); }, delay);
           options.signal?.addEventListener('abort', abort, { once: true });
           if (options.signal?.aborted) abort();
@@ -107,6 +109,7 @@ export class ApiClient {
     if (options.idempotencyKey) headers['Idempotency-Key'] = options.idempotencyKey;
 
     try {
+      if (controller.signal.aborted) throw new DOMException('Request cancelled', 'AbortError');
       const method = options.method ?? (options.body === undefined && !options.multipart ? 'GET' : 'POST');
       const send = () => this.fetchImpl(`${this.baseUrl}/${service}${path.startsWith('/') ? path : `/${path}`}`, {
         method,

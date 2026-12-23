@@ -1,4 +1,4 @@
-﻿import assert from 'node:assert/strict';
+import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { readFileSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -38,6 +38,8 @@ test('cancellation during backoff prevents replay', async t => {
   const api = new ApiClient({ fetchImpl: async () => { calls++; throw new TypeError('offline'); } });
   const pending = assert.rejects(api.request('catalog', '/api/v1/places', { signal: controller.signal }));
   await flush(); controller.abort(); await pending; t.mock.timers.tick(65000); assert.equal(calls, 1);
+  const { getEventListeners } = await import('node:events');
+  assert.equal(getEventListeners(controller.signal, 'abort').length, 0);
 });
 test('writes, authenticated reads, 4xx, schema errors and explicit overrides have no B2 retry', async () => {
   for (const scenario of [
@@ -69,4 +71,47 @@ test('cold request gets 45 seconds per attempt and cannot exceed 65 seconds tota
   t.mock.timers.tick(1); await flush();
   t.mock.timers.tick(1250); await flush(); assert.equal(calls, 2);
   t.mock.timers.tick(18750); await pending; assert.equal(calls, 2);
+});
+
+test('login during anonymous backoff never attaches the new session token', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  let tokens = null;
+  const authorizations = [];
+  const api = new ApiClient({ tokenStore: { get: () => tokens, set: value => { tokens = value; }, clear: () => { tokens = null; } }, fetchImpl: async (_url, options) => {
+    authorizations.push(options.headers.Authorization);
+    return authorizations.length === 1 ? new Response('', { status: 503 }) : ok();
+  } });
+  const pending = api.request('catalog', '/api/v1/places');
+  await flush();
+  tokens = { access_token: 'new-login', refresh_token: 'new-refresh', token_type: 'Bearer', expires_in: 600 };
+  t.mock.timers.tick(1250);
+  assert.deepEqual(await pending, { items: [] });
+  assert.deepEqual(authorizations, [undefined, undefined]);
+  assert.equal(tokens.access_token, 'new-login');
+});
+
+test('zero and negative explicit deadlines abort without retry', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  for (const timeoutMs of [0, -1]) {
+    let calls = 0;
+    const api = new ApiClient({ timeoutMs, fetchImpl: async (_url, options) => {
+      calls++;
+      return new Promise((_resolve, reject) => options.signal.addEventListener('abort', () => reject(new DOMException('timeout', 'AbortError')), { once: true }));
+    } });
+    const pending = assert.rejects(api.request('catalog', '/api/v1/places'), error => error.body.code === 'CLIENT_TIMEOUT');
+    t.mock.timers.tick(1);
+    await pending;
+    assert.equal(calls, 1);
+  }
+});
+
+test('already cancelled request sends nothing and removes abort listeners', async () => {
+  const { getEventListeners } = await import('node:events');
+  const controller = new AbortController();
+  controller.abort();
+  let calls = 0;
+  const api = new ApiClient({ fetchImpl: async () => { calls++; return ok(); } });
+  await assert.rejects(api.request('catalog', '/api/v1/places', { signal: controller.signal }));
+  assert.equal(calls, 0);
+  assert.equal(getEventListeners(controller.signal, 'abort').length, 0);
 });
