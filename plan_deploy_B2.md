@@ -170,7 +170,7 @@ on:
     inputs:
       mode:
         type: choice
-        options: [reconcile, off]
+        options: [reconcile, 'off']
         default: reconcile
         required: true
 permissions:
@@ -357,3 +357,4 @@ Nếu lỗi giao diện, Cloudflare Pages → smarttravel-vn → Deployments →
 - `npm run test:b2`, `npm run test:browser:b2`, `npm run snapshot:b2` là các lệnh tại frontend. Lệnh browser dùng `B2_FRONTEND_URL`, mặc định http://127.0.0.1:5175, cần Vite và Chromium. Snapshot chỉ lấy API công khai ẩn danh và được tạo trước build. Khi snapshot không hợp lệ và không có bản cũ còn hạn, build dừng. Chỉ dùng `B2_ALLOW_API_ONLY=true` khi chủ động chấp nhận chế độ chỉ API.
 - IndexedDB chỉ lưu snapshot tĩnh đã xác minh và lọc trường. Response từ TravelClient có thể mang bearer nên không lưu bền, kể cả sau khi ánh xạ trường. Cache API trong bộ nhớ hiện có tiếp tục hoạt động. Việc merge open data và catalog đầy đủ vẫn chạy nền nhằm giữ hành vi bộ lọc cũ.
 - Budget 8 USD là cảnh báo tiêu credit, không tự ngắt tài nguyên. Giữ Spending Limit On và kiểm tra cả phí ngoài compute. Không suy ra mức tiêu thực tế từ chi phí tháng đang bằng 0 khi grant chưa hết.
+- Trang chủ và Khám phá tải snapshot ẩn danh ngay từ HTML, trước khi React khởi động. Module preview tái sử dụng bản phản hồi bằng clone trong 30 giây đầu, sau đó fetch bình thường. CSS phông Google tải không chặn hiển thị ban đầu và vẫn áp dụng khi sẵn sàng. Đo cả thời gian từ điều hướng và thời gian riêng của dữ liệu, tránh nhầm kết quả mock với tốc độ mạng production.

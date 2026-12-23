@@ -106,8 +106,20 @@ export async function writePublicPreview(value: PublicPreview): Promise<void> {
 
 export async function fetchPublicPreview(): Promise<PublicPreview | null> {
   try {
-    const response = await fetch('/data/b2/places-preview.json', { credentials: 'omit', signal: AbortSignal.timeout(4000) });
-    if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) return null;
+    const early = globalThis as typeof globalThis & {
+      __smartTravelPreviewStartedAt?: number;
+      __smartTravelPreviewResponse?: Promise<Response | null>;
+    };
+    const reuseEarly = early.__smartTravelPreviewResponse && Date.now() - (early.__smartTravelPreviewStartedAt ?? 0) < 30_000;
+    let response: Response | null | undefined;
+    if (reuseEarly) {
+      try { response = (await early.__smartTravelPreviewResponse)?.clone(); }
+      catch { /* A failed or consumed early response must not block a fresh read. */ }
+    }
+    if (!response?.ok || !response.headers.get('content-type')?.includes('application/json')) {
+      response = await fetch('/data/b2/places-preview.json', { credentials: 'omit', signal: AbortSignal.timeout(4000) });
+    }
+    if (!response?.ok || !response.headers.get('content-type')?.includes('application/json')) return null;
     const body = await response.text();
     if (new TextEncoder().encode(body).byteLength > PREVIEW_MAX_BYTES) return null;
     return validatePreview(JSON.parse(body));
