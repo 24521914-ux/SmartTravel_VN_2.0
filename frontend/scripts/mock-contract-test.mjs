@@ -395,3 +395,21 @@ test('routes remove Kiểm duyệt section and redirect legacy /kiem-duyet paths
     { section: null, canonicalUrl: null },
   );
 });
+
+test('429 with Retry-After does not retry and exposes retryAfterSeconds', async () => {
+  let calls = 0;
+  const api = new ApiClient({
+    fetchImpl: async () => {
+      calls++;
+      return new Response(
+        JSON.stringify({ code: 'RATE_LIMITED', message: 'Too many requests', traceId: 'rl-trace', fieldErrors: [] }),
+        { status: 429, headers: { 'Content-Type': 'application/json', 'Retry-After': '45' } }
+      );
+    }
+  });
+  await assert.rejects(
+    api.request('identity', '/api/v1/auth/login', { method: 'POST', authenticated: false, body: { email: 'a@b.invalid', password: 'x' } }),
+    error => error.status === 429 && error.body.code === 'RATE_LIMITED' && error.retryAfterSeconds === 45
+  );
+  assert.equal(calls, 1);
+});

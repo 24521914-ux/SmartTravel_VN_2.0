@@ -161,13 +161,19 @@ export class ApiClient {
         json = { ...DEFAULT_ERROR, code: 'INVALID_PROVIDER_RESPONSE' };
       }
       if (!response.ok) {
-        const error = new ApiError(response.status, normalizeError(json, response.headers.get('X-Correlation-Id')));
         const value = response.headers.get('Retry-After');
+        let delay: number | undefined;
+        let retryAfterSeconds: number | undefined;
         if (value) {
           const seconds = Number(value);
-          const delay = Number.isFinite(seconds) ? seconds * 1_000 : Date.parse(value) - Date.now();
-          if (Number.isFinite(delay)) retryAfter.set(error, Math.max(0, delay));
+          const parsedDelay = Number.isFinite(seconds) ? seconds * 1_000 : Date.parse(value) - Date.now();
+          if (Number.isFinite(parsedDelay)) {
+            delay = Math.max(0, parsedDelay);
+            retryAfterSeconds = Math.max(1, Math.ceil(delay / 1_000));
+          }
         }
+        const error = new ApiError(response.status, normalizeError(json, response.headers.get('X-Correlation-Id')), retryAfterSeconds);
+        if (delay !== undefined) retryAfter.set(error, delay);
         throw error;
       }
       return { data: json as TResponse, headers: response.headers, status: response.status };

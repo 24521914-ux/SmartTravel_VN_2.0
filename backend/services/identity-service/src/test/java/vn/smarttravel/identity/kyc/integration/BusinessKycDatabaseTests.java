@@ -187,4 +187,47 @@ class BusinessKycDatabaseTests {
         assertThat(foundUsers).hasSize(1);
         assertThat(foundUsers.getFirst().get("email")).isEqualTo(bizEmail.toLowerCase());
     }
+
+    @Test
+    void kycUploadUsesTrustedClientIpBucketsDecoupledFromAccount() {
+        byte[] pdfBytes = "%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n".getBytes(StandardCharsets.US_ASCII);
+        var filePart = new ByteArrayResource(pdfBytes) {
+            @Override public String getFilename() { return "license.pdf"; }
+        };
+        var body = new LinkedMultiValueMap<String, Object>();
+        body.add("file", filePart);
+
+        for (int i = 0; i < 10; i++) {
+            var h = new HttpHeaders();
+            h.setContentType(MediaType.MULTIPART_FORM_DATA);
+            h.set("X-Gateway-Credential", "p02-test-gateway-credential-32-bytes");
+            h.set("X-Client-IP", "203.0.113.11");
+            var res = http.exchange("/api/v1/auth/kyc-documents", HttpMethod.POST, new HttpEntity<>(body, h), Map.class);
+            assertThat(res.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        }
+
+        // 11th request from IP A -> 429
+        var ipALimitHeaders = new HttpHeaders();
+        ipALimitHeaders.setContentType(MediaType.MULTIPART_FORM_DATA);
+        ipALimitHeaders.set("X-Gateway-Credential", "p02-test-gateway-credential-32-bytes");
+        ipALimitHeaders.set("X-Client-IP", "203.0.113.11");
+        var limitedRes = http.exchange("/api/v1/auth/kyc-documents", HttpMethod.POST, new HttpEntity<>(body, ipALimitHeaders), Map.class);
+        assertThat(limitedRes.getStatusCode()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
+
+        // IP B concurrently still succeeds (201)
+        var ipBHeaders = new HttpHeaders();
+        ipBHeaders.setContentType(MediaType.MULTIPART_FORM_DATA);
+        ipBHeaders.set("X-Gateway-Credential", "p02-test-gateway-credential-32-bytes");
+        ipBHeaders.set("X-Client-IP", "203.0.113.12");
+        var ipBRes = http.exchange("/api/v1/auth/kyc-documents", HttpMethod.POST, new HttpEntity<>(body, ipBHeaders), Map.class);
+        assertThat(ipBRes.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+
+        // Untrusted spoofed IP A falls back to remoteAddr (still allowed)
+        var spoofHeaders = new HttpHeaders();
+        spoofHeaders.setContentType(MediaType.MULTIPART_FORM_DATA);
+        spoofHeaders.set("X-Gateway-Credential", "wrong-secret");
+        spoofHeaders.set("X-Client-IP", "203.0.113.11");
+        var spoofRes = http.exchange("/api/v1/auth/kyc-documents", HttpMethod.POST, new HttpEntity<>(body, spoofHeaders), Map.class);
+        assertThat(spoofRes.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+    }
 }
