@@ -3,10 +3,37 @@ import { test } from 'node:test';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import ts from 'typescript';
 import { buildPreview, createPreview, publicPlace, validatePreview, API_URL, FALLBACK_URL } from './build-catalog-preview.mjs';
 
 const row = { place_id: 'landmark-1', name: 'Hoi An Ancient Town', name_en: 'Hoi An', email: 'private@example.com', owner_id: 'private-owner', token: 'secret', description: 'private text', status: 'APPROVED', latitude: 15.88, longitude: 108.33, image_url: 'https://res.cloudinary.com/example/image/upload/landmark.webp' };
 const json = value => new Response(JSON.stringify(value), { headers: { 'content-type': 'application/json' } });
+
+test('HTML preview response supports concurrent consumers and expires after startup', async t => {
+  const source = await readFile(new URL('../src/features/places/publicPreview.ts', import.meta.url), 'utf8');
+  const compiled = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 } }).outputText;
+  const { fetchPublicPreview } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
+  const originalFetch = globalThis.fetch;
+  const originalResponse = globalThis.__smartTravelPreviewResponse;
+  const originalStarted = globalThis.__smartTravelPreviewStartedAt;
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+    globalThis.__smartTravelPreviewResponse = originalResponse;
+    globalThis.__smartTravelPreviewStartedAt = originalStarted;
+  });
+  const preview = createPreview({ items: [row] });
+  let requests = 0;
+  globalThis.fetch = async (_url, options) => { requests++; assert.equal(options.credentials, 'omit'); return json(preview); };
+  globalThis.__smartTravelPreviewStartedAt = Date.now();
+  globalThis.__smartTravelPreviewResponse = Promise.resolve(json(preview));
+  const [first, second] = await Promise.all([fetchPublicPreview(), fetchPublicPreview()]);
+  assert.equal(first.items[0].id, row.place_id);
+  assert.deepEqual(second, first);
+  assert.equal(requests, 0);
+  globalThis.__smartTravelPreviewStartedAt = Date.now() - 31_000;
+  assert.deepEqual(await fetchPublicPreview(), first);
+  assert.equal(requests, 1);
+});
 
 test('public allowlist strips PII, ownership, free text, credentials and signed URLs', () => {
   const clean = publicPlace(row);
