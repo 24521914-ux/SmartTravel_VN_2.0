@@ -144,10 +144,12 @@ def run(release_id, output=OUTPUT):
         firm_path = '/api/v1/businesses/' + firm['business_id']
         verification = call('catalog', firm_path + '/verification', 'POST', {'evidence_keys': ['private/p03-synthetic-evidence']}, business, expected=202)
         call('catalog', '/api/v1/admin/business-verifications/' + verification['request_id'] + '/review', 'POST',
-             {'action': 'APPROVE', 'reason': 'P03 synthetic verification'}, admin, expected=202)
+             {'action': 'APPROVE', 'reason': 'P03 synthetic verification'}, admin, expected=202,
+             version=verification['version'])
         claim = call('catalog', firm_path + '/claims', 'POST', {'place_id': place_id, 'evidence_keys': ['private/p03-synthetic-evidence']}, business, expected=201)
         call('catalog', '/api/v1/admin/claims/' + claim['claim_id'] + '/review', 'POST',
-             {'action': 'APPROVE', 'reason': 'P03 synthetic ownership'}, admin, expected=202)
+             {'action': 'APPROVE', 'reason': 'P03 synthetic ownership'}, admin, expected=202,
+             version=claim['version'])
         assert call('catalog', firm_path, token=business)['status'] == 'VERIFIED'
         mark('business', start, 'Business creation, admin verification and place ownership claim approval')
 
