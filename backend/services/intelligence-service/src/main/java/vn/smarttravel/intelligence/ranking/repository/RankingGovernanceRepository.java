@@ -81,10 +81,40 @@ public class RankingGovernanceRepository {
     }
 
     public List<Map<String, Object>> findEvaluationRunForValidation(UUID evalRunId) {
-        return db.queryForList(
-                "SELECT status, split, provenance_tier, query_evaluated, judged_coverage, metrics FROM intelligence.evaluation_runs WHERE eval_run_id = ?",
+        return db.queryForList("""
+                SELECT r.status, r.config_version_id, r.eval_dataset_id, r.baseline_mode,
+                       r.dataset_checksum, r.split, r.provenance_tier, r.query_evaluated,
+                       r.judged_coverage, r.metrics, d.status AS dataset_status
+                FROM intelligence.evaluation_runs r
+                JOIN intelligence.eval_datasets d ON d.eval_dataset_id = r.eval_dataset_id
+                WHERE r.eval_run_id = ?
+                """,
                 evalRunId
         );
+    }
+
+    public Optional<Double> findBaselineEvalNdcg(UUID datasetId, String datasetChecksum, String split, UUID excludingConfigId) {
+        var rows = db.queryForList("""
+                SELECT (r.metrics->>'ndcg_at_10')::double precision AS ndcg
+                FROM intelligence.evaluation_runs r
+                JOIN intelligence.ranking_config_versions c ON c.config_version_id = r.config_version_id
+                WHERE r.eval_dataset_id = ?
+                  AND r.dataset_checksum = ?
+                  AND r.split = ?
+                  AND r.baseline_mode = 'HYBRID_V1'
+                  AND r.status = 'SUCCEEDED'
+                  AND r.config_version_id <> ?
+                  AND c.version_tag = 'hybrid-baseline-v1'
+                  AND (r.metrics->>'ndcg_at_10') IS NOT NULL
+                ORDER BY r.ended_at DESC NULLS LAST, r.created_at DESC
+                LIMIT 1
+                """,
+                datasetId, datasetChecksum, split, excludingConfigId
+        );
+        if (rows.isEmpty() || !(rows.getFirst().get("ndcg") instanceof Number n)) {
+            return Optional.empty();
+        }
+        return Optional.of(n.doubleValue());
     }
 
     public void updateConfigValidation(UUID id, String nextLifecycle, String qualityStatus) {
@@ -226,10 +256,38 @@ public class RankingGovernanceRepository {
         db.update("""
                 UPDATE intelligence.cf_build_jobs
                 SET status='FAILED', error_code='CF_BUILD_FAILED', error_message=?,
-                    ended_at=now(), mutation_version=mutation_version+1
+                    started_at=COALESCE(started_at, created_at, now()),
+                    ended_at=GREATEST(now(), COALESCE(started_at, created_at, now())),
+                    mutation_version=mutation_version+1
                 WHERE job_id=? AND status IN ('QUEUED','RUNNING')
                 """,
                 errorMessage, jobId
+        );
+    }
+
+    public int recoverStaleCfJobs(Set<UUID> activeIds) {
+        if (activeIds == null || activeIds.isEmpty()) {
+            return db.update("""
+                    UPDATE intelligence.cf_build_jobs
+                    SET status='FAILED', error_code='WORKER_INTERRUPTED', error_message='WORKER_INTERRUPTED',
+                        started_at=COALESCE(started_at, created_at, now()),
+                        ended_at=GREATEST(now(), COALESCE(started_at, created_at, now())),
+                        mutation_version=mutation_version+1
+                    WHERE status IN ('QUEUED','RUNNING')
+                      AND COALESCE(started_at, created_at) < now() - interval '15 minutes'
+                    """);
+        }
+        String placeholders = String.join(",", Collections.nCopies(activeIds.size(), "?"));
+        return db.update(
+                "UPDATE intelligence.cf_build_jobs SET status='FAILED', error_code='WORKER_INTERRUPTED', "
+                        + "error_message='WORKER_INTERRUPTED', "
+                        + "started_at=COALESCE(started_at, created_at, now()), "
+                        + "ended_at=GREATEST(now(), COALESCE(started_at, created_at, now())), "
+                        + "mutation_version=mutation_version+1 "
+                        + "WHERE status IN ('QUEUED','RUNNING') "
+                        + "AND COALESCE(started_at, created_at) < now() - interval '15 minutes' "
+                        + "AND job_id NOT IN (" + placeholders + ")",
+                activeIds.toArray()
         );
     }
 

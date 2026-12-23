@@ -33,6 +33,7 @@ public class RankingGovernanceService {
     private final ProjectionService projections;
     private final SnapshotRebuild snapshotRebuild;
     private final RankingBackgroundExecutor bgExecutor;
+    private final String minNdcgLiftConfig;
     private final CohortStatsCalculator cohortCalculator = new CohortStatsCalculator();
     private final ItemBasedCfBuilder cfBuilder = new ItemBasedCfBuilder();
 
@@ -44,12 +45,26 @@ public class RankingGovernanceService {
             SnapshotRebuild snapshotRebuild,
             RankingBackgroundExecutor bgExecutor
     ) {
+        this(govRepo, data, artifacts, projections, snapshotRebuild, bgExecutor, "");
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public RankingGovernanceService(
+            RankingGovernanceRepository govRepo,
+            RankingDataRepository data,
+            ArtifactStore artifacts,
+            ProjectionService projections,
+            SnapshotRebuild snapshotRebuild,
+            RankingBackgroundExecutor bgExecutor,
+            @org.springframework.beans.factory.annotation.Value("${intelligence.ranking.quality-gate.min-ndcg-lift:}") String minNdcgLiftConfig
+    ) {
         this.govRepo = govRepo;
         this.data = data;
         this.artifacts = artifacts;
         this.projections = projections;
         this.snapshotRebuild = snapshotRebuild;
         this.bgExecutor = bgExecutor;
+        this.minNdcgLiftConfig = minNdcgLiftConfig == null ? "" : minNdcgLiftConfig.trim();
     }
 
     // ── Config Versions ──────────────────────────────────────────────────────────
@@ -133,6 +148,9 @@ public class RankingGovernanceService {
             var evalRows = govRepo.findEvaluationRunForValidation(evalRunId);
             require(!evalRows.isEmpty() && "SUCCEEDED".equals(evalRows.getFirst().get("status")), "EVALUATION_NOT_SUCCEEDED");
             var evalRow = evalRows.getFirst();
+            require(id.equals(evalRow.get("config_version_id")), "EVAL_CONFIG_MISMATCH");
+            require("HYBRID_V1".equals(String.valueOf(evalRow.get("baseline_mode"))), "EVAL_BASELINE_MODE_REQUIRED");
+            require("FROZEN".equals(String.valueOf(evalRow.get("dataset_status"))), "EVAL_DATASET_NOT_FROZEN");
             String tier = String.valueOf(evalRow.get("provenance_tier"));
             String evalSplit = String.valueOf(evalRow.get("split"));
             int qEvaluated = ((Number) evalRow.get("query_evaluated")).intValue();
@@ -142,16 +160,25 @@ public class RankingGovernanceService {
             require(violations == 0, "HARD_CONSTRAINT_VIOLATION_IN_EVAL");
 
             String reviewerNote = body.path("reviewer_note").asText("").trim();
-            if ("SYNTHETIC_FIXTURE".equals(tier)) {
-                // Synthetic fixtures verify mechanics, NOT production quality
-                qualityStatus = "QUALITY_PENDING";
-            } else if (!"TEST".equals(evalSplit) || qEvaluated < 3 || judgedCov < 0.5 || reviewerNote.isBlank()) {
-                // Having human labels alone NEVER auto-grants PASSED/QUALITY_VALIDATED:
-                // requires independent holdout TEST eval (>=3 judged queries, >=50% judged coverage) + explicit human reviewer sign-off.
+            if ("SYNTHETIC_FIXTURE".equals(tier)
+                    || !"TEST".equals(evalSplit)
+                    || qEvaluated < 3
+                    || judgedCov < 0.5
+                    || reviewerNote.isBlank()
+                    || minNdcgLiftConfig.isBlank()) {
+                // Before QD-7 threshold is configured or without holdout TEST evidence + human reviewer note, keep QUALITY_PENDING.
                 qualityStatus = "QUALITY_PENDING";
             } else {
-                double ndcg = metrics.path("ndcg_at_10").asDouble(0.0);
-                qualityStatus = ndcg > 0.0 ? "PASSED" : "FAILED";
+                UUID datasetId = (UUID) evalRow.get("eval_dataset_id");
+                String datasetChecksum = String.valueOf(evalRow.get("dataset_checksum"));
+                Optional<Double> baselineNdcg = govRepo.findBaselineEvalNdcg(datasetId, datasetChecksum, evalSplit, id);
+                if (baselineNdcg.isEmpty()) {
+                    qualityStatus = "QUALITY_PENDING";
+                } else {
+                    double minLift = Double.parseDouble(minNdcgLiftConfig);
+                    double candidateNdcg = metrics.path("ndcg_at_10").asDouble(0.0);
+                    qualityStatus = candidateNdcg >= baselineNdcg.get() + minLift ? "PASSED" : "FAILED";
+                }
             }
         }
 
@@ -261,8 +288,10 @@ public class RankingGovernanceService {
         govRepo.insertCfBuildJob(jobId, json(params), codeRevision, cutoff, actor);
         projections.audit(actor, "cf_build_job", jobId.toString(), "ENQUEUE", params);
 
-        AtomicBoolean cancelled = bgExecutor.registerAndSubmit(jobId, () -> executeCfBuildJob(jobId, actor, cutoff, lambda, topK, demoFixture));
-        if (cancelled == null) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "WORKER_BUSY");
+        bgExecutor.registerAndSubmit(
+                jobId,
+                () -> executeCfBuildJob(jobId, actor, cutoff, lambda, topK, demoFixture),
+                rejected -> govRepo.markCfJobFailed(jobId, "WORKER_QUEUE_FULL"));
         return getCfJob(jobId);
     }
 
@@ -354,7 +383,17 @@ public class RankingGovernanceService {
         return rows.getFirst();
     }
 
+    @org.springframework.context.event.EventListener(org.springframework.boot.context.event.ApplicationReadyEvent.class)
+    public void recoverStaleCfJobsOnStartup() {
+        recoverStaleCfJobs();
+    }
+
+    public int recoverStaleCfJobs() {
+        return govRepo.recoverStaleCfJobs(bgExecutor.activeJobIds());
+    }
+
     public List<Map<String, Object>> listCfJobs() {
+        recoverStaleCfJobs();
         return govRepo.listCfJobs();
     }
 
@@ -376,8 +415,8 @@ public class RankingGovernanceService {
         int edges = ((Number) row.get("edge_count")).intValue();
         require(items >= 2 && edges >= 1, "INSUFFICIENT_CF_SUPPORT");
 
-        String quality = Boolean.TRUE.equals(row.get("is_demo_fixture")) ? "QUALITY_PENDING"
-                : (body != null && body.hasNonNull("quality_status") ? body.path("quality_status").asText("QUALITY_PENDING") : "QUALITY_PENDING");
+        // Always keep CF artifacts at QUALITY_PENDING; ignore any client-supplied quality_status.
+        String quality = "QUALITY_PENDING";
 
         govRepo.updateCfArtifactValidated(artifactId, quality);
         projections.audit(actor, "cf_artifact", artifactId.toString(), "VALIDATE", Map.of("items", items, "edges", edges, "quality_status", quality));

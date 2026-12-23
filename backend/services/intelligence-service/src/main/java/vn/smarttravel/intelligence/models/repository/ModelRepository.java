@@ -166,5 +166,15 @@ public class ModelRepository {
         for(var c:candidates){var f=c.features();double rating=f.path("rating_count").asLong()>0?f.path("rating_sum").asDouble()/(5*f.path("rating_count").asLong()):.7;double score=predict(weights,read(json(List.of(1.0,rating,Math.max(0,Math.min(1,f.path("popularity").asDouble()/100))))));var components=new LinkedHashMap<>(c.components());components.put("model",score);output.add(new Candidate(c.id(),c.version(),f,c.asOf(),score,components,c.missing()));}
         output.sort(Comparator.comparingDouble(Candidate::score).reversed().thenComparing(c->c.id().toString()));return output;
     }
-    public int cleanup(){var refs=new HashSet<>(db.query("select artifact_object_key from intelligence.dataset_versions where status='READY' union select artifact_object_key from intelligence.model_versions where status<>'REVOKED' union select logs_object_key from intelligence.training_jobs where logs_object_key is not null",(r,i)->r.getString(1)));return artifacts.cleanup(refs,Instant.now().minus(Duration.ofDays(7)));}
+    public int cleanup(){
+        var refs=new HashSet<>(db.query("""
+                select artifact_object_key from intelligence.dataset_versions where status='READY' and artifact_object_key is not null
+                union select artifact_object_key from intelligence.model_versions where status<>'REVOKED' and artifact_object_key is not null
+                union select logs_object_key from intelligence.training_jobs where logs_object_key is not null
+                union select artifact_object_key from intelligence.cf_artifacts where lifecycle_status<>'REVOKED' and artifact_object_key is not null
+                union select logs_object_key from intelligence.cf_build_jobs where logs_object_key is not null
+                union select artifact_object_key from intelligence.eval_datasets where status='FROZEN' and artifact_object_key is not null
+                """,(r,i)->r.getString(1)));
+        return artifacts.cleanup(refs,Instant.now().minus(Duration.ofDays(7)));
+    }
 }

@@ -588,6 +588,7 @@ public class RankingEvaluationService {
     // ── Offline Evaluation Runs ──────────────────────────────────────────────────
 
     public List<Map<String, Object>> listEvaluationRuns() {
+        recoverStaleJobs();
         return evalRepo.listEvaluationRuns().stream().map(r -> {
             Map<String, Object> m = new LinkedHashMap<>(r);
             m.put("metrics", read(r.get("metrics")));
@@ -597,6 +598,16 @@ public class RankingEvaluationService {
         }).toList();
     }
 
+    @org.springframework.context.event.EventListener(org.springframework.boot.context.event.ApplicationReadyEvent.class)
+    public void recoverStaleJobsOnStartup() {
+        recoverStaleJobs();
+    }
+
+    public int recoverStaleJobs() {
+        Set<UUID> activeIds = bgExecutor.activeJobIds();
+        return evalRepo.recoverStaleEvaluationRuns(activeIds) + evalRepo.recoverStaleTuningJobs(activeIds);
+    }
+
     @Transactional
     public Map<String, Object> startEvaluation(UUID actor, JsonNode body) {
         projections.guardActor(actor);
@@ -604,10 +615,11 @@ public class RankingEvaluationService {
         var dsRows = evalRepo.findDatasetById(datasetId);
         if (dsRows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "EVAL_DATASET_NOT_FOUND");
         var ds = dsRows.getFirst();
-        require(!"REVOKED".equals(ds.get("status")), "DATASET_REVOKED");
+        require("FROZEN".equals(ds.get("status")), "DATASET_NOT_FROZEN");
         require(((Number) ds.get("labeled_count")).intValue() > 0, "NO_LABELED_DATA_FOR_EVALUATION");
 
         var active = data.loadActiveDeployment();
+        UUID cohortSnapshotId = active.cohortSnapshotId();
         UUID configId = body.hasNonNull("config_version_id") && !body.path("config_version_id").asText().isBlank()
                 ? uuid(body, "config_version_id") : active.configVersionId();
         UUID cfId = body.hasNonNull("cf_artifact_id") && !body.path("cf_artifact_id").asText().isBlank()
@@ -619,21 +631,26 @@ public class RankingEvaluationService {
 
         UUID runId = UUID.randomUUID();
         evalRepo.insertEvaluationRun(
-                runId, datasetId, configId, cfId, active.cohortSnapshotId(),
+                runId, datasetId, configId, cfId, cohortSnapshotId,
                 mode.name(), split, ds.get("provenance_tier"), codeRevision, ds.get("checksum"), actor
         );
         projections.audit(actor, "evaluation_run", runId.toString(), "START", Map.of("dataset_id", datasetId, "mode", mode.name(), "split", split));
 
-        bgExecutor.registerAndSubmit(runId, () -> executeEvaluationRun(runId, datasetId, configId, cfId, mode, split));
+        bgExecutor.registerAndSubmit(
+                runId,
+                () -> executeEvaluationRun(runId, datasetId, configId, cfId, cohortSnapshotId, mode, split),
+                rejected -> evalRepo.markEvaluationRunFailed(runId, "WORKER_QUEUE_FULL"));
         return getEvaluationRun(runId);
     }
 
-    private void executeEvaluationRun(UUID runId, UUID datasetId, UUID configId, UUID cfId, BaselineMode mode, String split) {
+    private void executeEvaluationRun(UUID runId, UUID datasetId, UUID configId, UUID cfId, UUID cohortSnapshotId, BaselineMode mode, String split) {
         try {
             if (evalRepo.markEvaluationRunRunning(runId) == 0) return;
 
             RankingConfig cfg = data.loadConfig(configId).orElse(RankingConfig.baseline());
-            CohortStats cohorts = data.loadLatestCohortStats().orElse(CohortStats.empty());
+            CohortStats cohorts = (cohortSnapshotId != null
+                    ? data.loadCohortStats(cohortSnapshotId)
+                    : data.loadLatestCohortStats()).orElse(CohortStats.empty());
             CfArtifactData cf = cfId != null ? data.loadCfArtifactSafe(cfId) : null;
             List<PlaceSnapshot> catalog = data.loadPublishedPlaceSnapshots(cfg.popularityWindowDays());
             Set<UUID> inactiveCats = data.loadInactiveCategories();
@@ -676,6 +693,7 @@ public class RankingEvaluationService {
     // ── Weight Tuning Jobs (Validation Split Only, Never Auto-Activate) ──────────
 
     public List<Map<String, Object>> listTuningJobs() {
+        recoverStaleJobs();
         return evalRepo.listTuningJobs().stream().map(r -> {
             Map<String, Object> m = new LinkedHashMap<>(r);
             m.put("search_space", read(r.get("search_space")));
@@ -733,7 +751,10 @@ public class RankingEvaluationService {
         );
         projections.audit(actor, "tuning_job", jobId.toString(), "START", Map.of("strategy", strategy.name(), "seed", seed, "max_trials", maxTrials));
 
-        bgExecutor.registerAndSubmit(jobId, () -> executeTuningJob(jobId, actor, datasetId, baseConfigId, strategy, seed, maxTrials, guardrails, "SYNTHETIC_FIXTURE".equals(tier)));
+        bgExecutor.registerAndSubmit(
+                jobId,
+                () -> executeTuningJob(jobId, actor, datasetId, baseConfigId, strategy, seed, maxTrials, guardrails, "SYNTHETIC_FIXTURE".equals(tier)),
+                rejected -> evalRepo.markTuningJobFailed(jobId, "WORKER_QUEUE_FULL"));
         return getTuningJob(jobId);
     }
 

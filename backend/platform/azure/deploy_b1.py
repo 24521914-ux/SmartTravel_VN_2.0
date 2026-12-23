@@ -380,6 +380,9 @@ def build_app_spec(
             add_secret_env("WORKLOAD_CLIENT_SECRET", "workload-secret")
             # Disable 1s legacy ML training poll by default; Hybrid Ranking B/C/F/X works via PostgreSQL.
             add_env("INTELLIGENCE_WORKERS_ENABLED", "false")
+            # Separate daily retention/cleanup worker (safe after ModelRepository.cleanup protects CF & FROZEN datasets).
+            add_env("INTELLIGENCE_RETENTION_ENABLED", env_vars.get("INTELLIGENCE_RETENTION_ENABLED", "true"))
+            add_env("INTELLIGENCE_RETENTION_POLL_MS", env_vars.get("INTELLIGENCE_RETENTION_POLL_MS", "86400000"))
 
     # Scale rules: scale-to-zero (minReplicas=0), HTTP concurrency + optional KEDA RabbitMQ scaler.
     scale_rules: list[dict] = [
