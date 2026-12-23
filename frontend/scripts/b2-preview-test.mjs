@@ -33,6 +33,16 @@ test('HTML preview response supports concurrent consumers and expires after star
   globalThis.__smartTravelPreviewStartedAt = Date.now() - 31_000;
   assert.deepEqual(await fetchPublicPreview(), first);
   assert.equal(requests, 1);
+  globalThis.__smartTravelPreviewStartedAt = Date.now();
+  for (const earlyResponse of [null, new Response('unavailable', { status: 503 })]) {
+    globalThis.__smartTravelPreviewResponse = Promise.resolve(earlyResponse);
+    assert.deepEqual(await fetchPublicPreview(), first);
+  }
+  const consumed = json(preview);
+  await consumed.text();
+  globalThis.__smartTravelPreviewResponse = Promise.resolve(consumed);
+  assert.deepEqual(await fetchPublicPreview(), first);
+  assert.equal(requests, 4, 'failed or consumed early responses each fall back to a fresh read');
 });
 
 test('public allowlist strips PII, ownership, free text, credentials and signed URLs', () => {
