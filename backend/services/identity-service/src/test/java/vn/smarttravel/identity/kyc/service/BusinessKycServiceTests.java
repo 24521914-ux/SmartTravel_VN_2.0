@@ -166,6 +166,19 @@ class BusinessKycServiceTests {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.mime_type").value("application/pdf"));
 
+        // Valid PNG image upload gets sanitized by ImageSanitizer (UC05-3 4th upload path)
+        byte[] validPng = java.util.Base64.getDecoder().decode(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==");
+        var uploadedImg = service.uploadKycDocument(validPng, "image/png", "giay-phep.png");
+        assertThat(uploadedImg.get("mime_type")).isEqualTo("image/png");
+        assertThat(((Number) uploadedImg.get("byte_size")).longValue()).isGreaterThan(0L);
+
+        // Corrupted bytes disguised as PNG must be rejected with 400
+        byte[] fakePng = new byte[]{(byte) 137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0};
+        assertThatThrownBy(() -> service.uploadKycDocument(fakePng, "image/png", "bad.png"))
+                .isInstanceOf(IdentityException.class)
+                .satisfies(ex -> assertThat(((IdentityException) ex).status()).isEqualTo(400));
+
         assertThat(AccountType.fromNullable("BUSINESS")).isEqualTo(AccountType.BUSINESS);
         assertThat(KycStatus.fromNullable("APPROVED")).isEqualTo(KycStatus.APPROVED);
     }

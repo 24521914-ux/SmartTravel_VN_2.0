@@ -16,6 +16,7 @@ import vn.smarttravel.identity.auth.service.AuthService;
 import vn.smarttravel.identity.auth.service.SocialAuthService;
 import vn.smarttravel.identity.security.support.Tokens;
 import vn.smarttravel.identity.shared.web.ApiResponses;
+import vn.smarttravel.identity.shared.web.ClientIpResolver;
 import vn.smarttravel.identity.shared.web.RequestHeaders;
 
 @RestController
@@ -24,11 +25,21 @@ public class AuthController {
     private final AuthService service;
     private final SocialAuthService socialAuth;
     private final AuthRateLimit limits;
+    private final ClientIpResolver clientIpResolver;
     private final String googleClientId;
     private final String facebookAppId;
 
     public AuthController(AuthService service, SocialAuthService socialAuth, AuthRateLimit limits) {
-        this(service, socialAuth, limits, "", "");
+        this(service, socialAuth, limits, "", "", new ClientIpResolver(""));
+    }
+
+    public AuthController(
+            AuthService service,
+            SocialAuthService socialAuth,
+            AuthRateLimit limits,
+            String googleClientId,
+            String facebookAppId) {
+        this(service, socialAuth, limits, googleClientId, facebookAppId, new ClientIpResolver(""));
     }
 
     @org.springframework.beans.factory.annotation.Autowired
@@ -37,16 +48,19 @@ public class AuthController {
             SocialAuthService socialAuth,
             AuthRateLimit limits,
             @Value("${identity.social.google.client-id:}") String googleClientId,
-            @Value("${identity.social.facebook.app-id:}") String facebookAppId) {
+            @Value("${identity.social.facebook.app-id:}") String facebookAppId,
+            ClientIpResolver clientIpResolver) {
         this.service = service;
         this.socialAuth = socialAuth;
         this.limits = limits;
         this.googleClientId = googleClientId == null ? "" : googleClientId.trim();
         this.facebookAppId = facebookAppId == null ? "" : facebookAppId.trim();
+        this.clientIpResolver = clientIpResolver == null ? new ClientIpResolver("") : clientIpResolver;
     }
 
-    // Never trust X-Forwarded-For from public clients; deployment must configure a trusted proxy explicitly.
-    private void limit(String action, String account, HttpServletRequest request) { limits.check(action, account, request.getRemoteAddr()); }
+    private void limit(String action, String account, HttpServletRequest request) {
+        limits.check(action, account, clientIpResolver.resolve(request));
+    }
 
     @GetMapping("/api/v1/auth/policy")
     ResponseEntity<Map<String, Object>> authPolicy() {

@@ -218,11 +218,44 @@ public class CatalogRepository {
         if(input.containsKey("opening_exceptions")){db.update("DELETE FROM catalog.opening_exceptions WHERE place_id=?",id);var closed=new HashSet<String>();var opened=new HashSet<String>();for(Object value:(List<?>)input.get("opening_exceptions")){@SuppressWarnings("unchecked")Map<String,Object> exception=(Map<String,Object>)value;String date=exception.get("local_date").toString();boolean isClosed=Boolean.TRUE.equals(exception.get("is_closed"));if(isClosed)closed.add(date);else opened.add(date);if(closed.contains(date)&&opened.contains(date))throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,"Closed holiday cannot contain open shifts");int offset=((Number)exception.getOrDefault("end_day_offset",0)).intValue();if(!isClosed)duration(exception.get("open_time").toString(),exception.get("close_time").toString(),offset);db.update("INSERT INTO catalog.opening_exceptions(exception_id,place_id,local_date,is_closed,open_time,close_time,end_day_offset,reason) VALUES(?,?,?::date,?,?::time,?::time,?,?)",UUID.randomUUID(),id,date,isClosed,exception.get("open_time"),exception.get("close_time"),offset,exception.get("reason"));}}
     }
     private void duration(String open,String close,int offset){long seconds=java.time.LocalTime.parse(close).toSecondOfDay()-java.time.LocalTime.parse(open).toSecondOfDay()+offset*86400L;if(offset<0||offset>1||seconds<=0||seconds>86400)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Opening shift must be 0..24 hours");}
-    private void snapshot(UUID id,UUID actor,String reason) {
-        var full=place(id,false); long version=((Number)full.get("version")).longValue();
+    public void recordSnapshotAndEmit(UUID id, UUID actor, String reason, Map<String,Object> full) {
+        long version=((Number)full.get("version")).longValue();
         db.update("INSERT INTO catalog.place_versions(place_version_id,place_id,version_no,snapshot,reason,created_by) VALUES(?,?,?,?::jsonb,?,?)",UUID.randomUUID(),id,version,encode(full),reason,actor);
         db.update("INSERT INTO catalog.audit_logs(audit_id,actor_id,actor_type,entity_type,entity_id,action,new_value) VALUES(?,?,'USER','place',?,?,?::jsonb)",UUID.randomUUID(),actor,id.toString(),reason,encode(full));
         emit("catalog.place.upserted.v1",id,version,full);
+    }
+    /**
+     * 3-way field-level conflict check using immutable catalog.place_versions snapshots (no migration).
+     * Returns actual version when none of the incoming fields changed between expectedVersion and actual,
+     * otherwise throws 409 CONFLICT.
+     */
+    public long resolveRebaseableVersion(UUID placeId, long expectedVersion, Map<String,Object> incomingFields) {
+        var rows=db.queryForList("SELECT version FROM catalog.places WHERE place_id=? FOR UPDATE",Long.class,placeId);
+        if(rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND,"Place unavailable");
+        long actual=rows.getFirst();
+        if(expectedVersion==actual) return actual;
+        if(expectedVersion<=0||expectedVersion>actual||incomingFields==null||incomingFields.isEmpty())
+            throw new ResponseStatusException(HttpStatus.CONFLICT,"Version conflict");
+        var snapRows=db.queryForList("SELECT snapshot::text FROM catalog.place_versions WHERE place_id=? AND version_no=?",String.class,placeId,expectedVersion);
+        if(snapRows.isEmpty()) throw new ResponseStatusException(HttpStatus.CONFLICT,"Version conflict");
+        Map<String,Object> base;
+        try{@SuppressWarnings("unchecked") Map<String,Object> parsed=json.readValue(snapRows.getFirst(),Map.class);base=parsed;}
+        catch(Exception error){throw new ResponseStatusException(HttpStatus.CONFLICT,"Version conflict");}
+        var current=place(placeId,false);
+        String baseStatus=Objects.toString(base.get("status"),"");
+        String currentStatus=Objects.toString(current.get("status"),"");
+        if(!baseStatus.equals(currentStatus)&&Set.of("ARCHIVED","REJECTED").contains(currentStatus))
+            throw new ResponseStatusException(HttpStatus.CONFLICT,"Version conflict");
+        var normalized=aliases(incomingFields);
+        for(String key:normalized.keySet()){
+            var baseVal=base.get(key)==null?com.fasterxml.jackson.databind.node.NullNode.instance:json.valueToTree(base.get(key));
+            var currVal=current.get(key)==null?com.fasterxml.jackson.databind.node.NullNode.instance:json.valueToTree(current.get(key));
+            if(!baseVal.equals(currVal)) throw new ResponseStatusException(HttpStatus.CONFLICT,"Version conflict");
+        }
+        return actual;
+    }
+    private void snapshot(UUID id,UUID actor,String reason) {
+        recordSnapshotAndEmit(id,actor,reason,place(id,false));
     }
     public void emit(String type,UUID id,long version,Object payload) {
         String aggregate=type.startsWith("catalog.category.")?"category":type.startsWith("catalog.destination.")?"destination":type.startsWith("catalog.business-claim.")?"claim":type.startsWith("catalog.contribution.")?"contribution":type.startsWith("catalog.place-import.")?"import":type.startsWith("domain.")?"deletion":"place";

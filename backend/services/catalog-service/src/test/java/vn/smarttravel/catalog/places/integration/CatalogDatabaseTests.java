@@ -268,4 +268,51 @@ class CatalogDatabaseTests {
         var unitRow=taxonomy.list("geographic-units").stream().filter(r->unit.equals(r.get("geographic_unit_id"))).findFirst().orElseThrow();
         assertThat(unitRow.get("aliases")).isEqualTo(taxonomy.get("geographic-units",unit).get("aliases"));
     }
+
+    @Test void placeMediaSubmissionAttachesAndThreeWayConflictRebasesNonOverlappingChanges(){
+        UUID place=create("Three-way fixture");
+        UUID company=(UUID)business.create(USER,Map.of("display_name","Rebase business")).get("business_id");
+        business.verify(company,1,"VERIFIED");
+        @SuppressWarnings("unchecked") var claim=(Map<String,Object>)business.claim(company,USER,Map.of("place_id",place,"evidence_object_key","private/proof"));
+        UUID claimId=(UUID)claim.get("claim_id");
+        business.reviewClaim(claimId,OTHER,"APPROVED","ok");
+
+        // Pending change_request on description at expected_version=1
+        @SuppressWarnings("unchecked") var descReq=(Map<String,Object>)business.request(claimId,USER,1,Map.of("description","Updated description after photo"));
+        // Pending change_request on name_en at expected_version=1 (will overlap with an admin edit on name_en)
+        @SuppressWarnings("unchecked") var nameEnReq=(Map<String,Object>)business.request(claimId,USER,1,Map.of("name_en","Stale business EN"));
+
+        // Submit and approve a place photo via MediaRepository (bumps version 1 -> 2 and records place_versions snapshot).
+        var mediaRepo=new vn.smarttravel.catalog.media.repository.MediaRepository(db);
+        UUID photoId=UUID.randomUUID();
+        mediaRepo.create(photoId,"quarantine/"+USER+"/"+photoId,"sha-photo","image/png",70,USER,"IMAGE_REENCODE_V1",java.time.Instant.now());
+        mediaRepo.attachPlaceSubmission(photoId,place,USER);
+        mediaRepo.approveAndAttach(photoId,OTHER,"clean photo",places);
+        assertThat(places.place(place,false).get("version")).isEqualTo(2L);
+        assertThat(db.queryForObject("SELECT count(*) FROM catalog.place_versions WHERE place_id=? AND version_no=2",Integer.class,place)).isEqualTo(1);
+
+        // Non-overlapping change_request on description MUST rebase and succeed (version 2 -> 3) while keeping the photo.
+        @SuppressWarnings("unchecked") var descResult=(Map<String,Object>)business.reviewRequest((UUID)descReq.get("request_id"),OTHER,"APPROVED","rebase ok");
+        assertThat(descResult.get("status")).isEqualTo("APPROVED");
+        var afterDesc=places.place(place,false);
+        assertThat(afterDesc.get("version")).isEqualTo(3L);
+        assertThat(afterDesc.get("description")).isEqualTo("Updated description after photo");
+        assertThat((List<?>)afterDesc.get("media_keys")).hasSize(1);
+
+        // Overlapping media_keys rebase MUST throw 409 because photo approval altered media_keys.
+        assertThatThrownBy(()->places.resolveRebaseableVersion(place,1,Map.of("media_keys",List.of())))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                .satisfies(ex->assertThat(((org.springframework.web.server.ResponseStatusException)ex).getStatusCode().value()).isEqualTo(409));
+
+        // Overlapping change_request on name_en after admin edits name_en MUST return CONFLICT (version 3 -> 4).
+        places.update(place,3,Map.of("name_en","Admin EN"),OTHER);
+        @SuppressWarnings("unchecked") var nameEnResult=(Map<String,Object>)business.reviewRequest((UUID)nameEnReq.get("request_id"),OTHER,"APPROVED","check conflict");
+        assertThat(nameEnResult.get("status")).isEqualTo("CONFLICT");
+
+        // Archived place must also reject stale expected_version rebase (version 4 -> 5).
+        places.update(place,4,Map.of("status","ARCHIVED"),OTHER);
+        assertThatThrownBy(()->places.resolveRebaseableVersion(place,1,Map.of("opening_hours",List.of())))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                .satisfies(ex->assertThat(((org.springframework.web.server.ResponseStatusException)ex).getStatusCode().value()).isEqualTo(409));
+    }
 }

@@ -40,7 +40,17 @@ security:
 smarttravel:
   gateway:
     ai-enabled: ${AI_ENABLED:false}
+    edge-secret: ${EDGE_SECRET:}
     response-timeout: ${GATEWAY_RESPONSE_TIMEOUT:2s}
+    rate-limit:
+      enabled: ${GATEWAY_RATE_LIMIT_ENABLED:false}
+      shadow: ${GATEWAY_RATE_LIMIT_SHADOW:false}
+      max-keys: ${GATEWAY_RATE_LIMIT_MAX_KEYS:10000}
+      auth-per-minute: ${GATEWAY_RATE_LIMIT_AUTH_PER_MINUTE:30}
+      upload-per-minute: ${GATEWAY_RATE_LIMIT_UPLOAD_PER_MINUTE:20}
+      write-per-minute: ${GATEWAY_RATE_LIMIT_WRITE_PER_MINUTE:120}
+      read-per-minute: ${GATEWAY_RATE_LIMIT_READ_PER_MINUTE:300}
+      recommendations-per-minute: ${GATEWAY_RATE_LIMIT_RECOMMENDATIONS_PER_MINUTE:30}
     limits:
       max-body-bytes: ${GATEWAY_MAX_BODY_BYTES:1048576}
     cors:
