@@ -27,6 +27,7 @@ import {
   getCachedMergedCatalog,
   setCachedMergedCatalog,
 } from './catalogCache';
+import { fetchPublicPreview, readPublicPreview, writePublicPreview, type PublicPreview } from './publicPreview';
 import './explore-voyage.css';
 
 export interface ExploreSectionProps {
@@ -161,6 +162,8 @@ export function ExploreSection({
   const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  const [previewGeneratedAt, setPreviewGeneratedAt] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
   const [query, setQuery] = useState('');
   const [appliedQuery, setAppliedQuery] = useState('');
   const [selectedPlace, setSelectedPlace] = useState<Resource | null>(null);
@@ -186,6 +189,29 @@ export function ExploreSection({
     const id = ++requestId.current;
     setLoading(true);
     setError(false);
+    setPreviewGeneratedAt(null);
+    setRefreshing(true);
+    let usableInitialData = false;
+    let apiReady = false;
+    let previewTimestamp = 0;
+    const isDefaultRequest = !searchQuery && !categoryId && !nextCursor && !Object.values(appliedFilters.current).some(Boolean);
+    if (isDefaultRequest) {
+      const displayPreview = (preview: PublicPreview | null) => {
+        if (!preview || apiReady || id !== requestId.current || Date.parse(preview.generatedAt) <= previewTimestamp) return;
+        previewTimestamp = Date.parse(preview.generatedAt);
+        usableInitialData = true;
+        setPreviewGeneratedAt(preview.generatedAt);
+        setPlaces(preview.items);
+        setCursor(null);
+        setError(false);
+        setLoading(false);
+      };
+      void readPublicPreview(locale).then(displayPreview);
+      void fetchPublicPreview().then(preview => {
+        displayPreview(preview);
+        if (preview) void writePublicPreview({ ...preview, locale });
+      });
+    }
     try {
       const hasAppliedFilters = Boolean(
         searchQuery || categoryId || nextCursor || Object.values(appliedFilters.current).some(v => v !== ''),
@@ -202,6 +228,8 @@ export function ExploreSection({
         if (!forceRefresh) {
           const cached = getCachedMergedCatalog(travel);
           if (cached) {
+            apiReady = true;
+            usableInitialData = true;
             masterCatalog.current = cached;
             setCategories(cached.categories);
             setDestinationsList(cached.destinations);
@@ -212,12 +240,29 @@ export function ExploreSection({
           }
         }
 
+        // Render the first API page independently of taxonomy and open-data loading.
+        const firstPagePromise = cachedFirstPlacesPage(travel, 12, { force: forceRefresh }).then(page => {
+          if (id !== requestId.current) return page;
+          apiReady = true;
+          setPreviewGeneratedAt(null);
+          setRefreshing(false);
+          usableInitialData = true;
+          setPlaces(page.items);
+          setCursor(page.next_cursor ?? null);
+          setLoading(false);
+          setError(false);
+          return page;
+        });
+        const taxonomy = (kind: 'categories' | 'destinations' | 'geographic-units', update: (rows: Resource[]) => void) =>
+          cachedTaxonomy(travel, kind, { force: forceRefresh }).then(rows => {
+            if (id === requestId.current) update(rows);
+            return rows;
+          }).catch(() => [] as Resource[]);
         const [openData, firstPage, rawCats, rawDests, rawGeos] = await Promise.all([
-          loadOpenDataPlaces(),
-          cachedFirstPlacesPage(travel, 12, { force: forceRefresh }),
-          cachedTaxonomy(travel, 'categories', { force: forceRefresh }).catch(() => [] as Resource[]),
-          cachedTaxonomy(travel, 'destinations', { force: forceRefresh }).catch(() => [] as Resource[]),
-          cachedTaxonomy(travel, 'geographic-units', { force: forceRefresh }).catch(() => [] as Resource[]),
+          loadOpenDataPlaces(), firstPagePromise,
+          taxonomy('categories', setCategories),
+          taxonomy('destinations', setDestinationsList),
+          taxonomy('geographic-units', setGeographicUnits),
         ]);
         if (id !== requestId.current) return;
         if (openData.length) openDataRef.current = openData;
@@ -253,7 +298,7 @@ export function ExploreSection({
           if (hydratedInitial.length > 0) {
             masterCatalog.current = null;
             setPlaces(hydratedInitial);
-            setCursor(null);
+            setCursor(firstPage.next_cursor ?? null);
             setLoading(false);
 
             void fetchAllRemainingPlaces(travel, firstPage, { force: forceRefresh })
@@ -272,6 +317,7 @@ export function ExploreSection({
                 setDestinationsList(merged.destinations);
                 setGeographicUnits(merged.geographicUnits);
                 setPlaces(merged.places);
+                setCursor(null);
               })
               .catch(() => {
                 // Keep initial subset usable if background hydration fails
@@ -329,9 +375,9 @@ export function ExploreSection({
       );
       setCursor(data.next_cursor ?? null);
     } catch {
-      if (id === requestId.current) setError(true);
+      if (id === requestId.current && !usableInitialData) setError(true);
     } finally {
-      if (id === requestId.current) setLoading(false);
+      if (id === requestId.current) { setLoading(false); setRefreshing(false); }
     }
   }
 
@@ -888,6 +934,12 @@ export function ExploreSection({
             </div>
           )}
 
+          {previewGeneratedAt && (
+            <p role="status" className="ev-preview-status">
+              {text('Dữ liệu đã lưu', 'Saved places')} | {new Date(previewGeneratedAt).toLocaleString(locale === 'en' ? 'en-GB' : 'vi-VN')}
+              {' | '}{refreshing ? text('Đang cập nhật dữ liệu...', 'Updating places...') : text('Chưa kết nối được máy chủ. Bạn vẫn có thể xem các địa điểm đã lưu.', 'Server unavailable. You can still browse saved places.')}
+            </p>
+          )}
           {error ? (
             <ErrorState onRetry={() => void loadPlaces(appliedQuery, category)} />
           ) : loading && !places.length ? (

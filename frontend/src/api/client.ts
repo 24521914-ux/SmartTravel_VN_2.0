@@ -1,6 +1,8 @@
 import { bearer, type TokenStore } from './auth';
 import { ApiError, type ApiErrorBody, type RequestOptions, type ServiceName } from './types';
 
+const retryAfter = new WeakMap<ApiError, number>();
+
 const DEFAULT_ERROR: ApiErrorBody = { code: 'CLIENT_ERROR', message: 'Unexpected API response', traceId: 'unavailable', fieldErrors: [] };
 
 function isPublicReadPath(service: ServiceName, path: string): boolean {
@@ -30,7 +32,7 @@ export class ApiClient {
   private readonly baseUrl: string;
   private readonly tokenStore?: TokenStore;
   private readonly fetchImpl: typeof fetch;
-  private readonly timeoutMs: number;
+  private readonly timeoutMs?: number;
   private readonly correlationId: () => string;
   private readonly refreshSession?: () => Promise<unknown>;
   private refreshFlight?: Promise<unknown>;
@@ -40,8 +42,7 @@ export class ApiClient {
     this.baseUrl = (options.baseUrl ?? '/api').replace(/\/$/, '');
     this.tokenStore = options.tokenStore;
     this.fetchImpl = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
-    // Let the cloud Gateway's 15-second deadline return its error before aborting locally.
-    this.timeoutMs = options.timeoutMs ?? 20_000;
+    this.timeoutMs = options.timeoutMs;
     this.correlationId = options.correlationId ?? (() => crypto.randomUUID());
     this.refreshSession = options.refreshSession;
   }
@@ -56,9 +57,43 @@ export class ApiClient {
     path: string,
     options: RequestOptions<TBody> = {},
   ): Promise<{ data: TResponse; headers: Headers; status: number }> {
+    const method = options.method ?? (options.body === undefined && !options.multipart ? 'GET' : 'POST');
+    const hasAuthorization = Object.keys(options.headers ?? {}).some(key => key.toLowerCase() === 'authorization');
+    const anonymous = options.authenticated === false || !bearer(this.tokenStore?.get() ?? null);
+    const retryable = method === 'GET' && options.body === undefined && !options.multipart
+      && anonymous && !hasAuthorization && isPublicReadPath(service, path);
+    // An anonymous public request keeps its identity if login occurs during backoff.
+    const attemptOptions = retryable ? { ...options, authenticated: false } : options;
+    const deadline = Date.now() + 65_000;
+    for (let attempt = 0; ; attempt++) {
+      const remaining = deadline - Date.now();
+      try {
+        return await this.requestOnce<TResponse, TBody>(service, path, attemptOptions,
+          Math.min(this.timeoutMs ?? (retryable ? 45_000 : 20_000), remaining));
+      } catch (error) {
+        // Explicit caller deadlines retain their single-attempt contract.
+        if (!retryable || this.timeoutMs !== undefined || attempt >= 2 || options.signal?.aborted
+          || !(error instanceof ApiError)
+          || !([502, 503, 504].includes(error.status)
+            || error.body.code === 'NETWORK_ERROR' || error.body.code === 'CLIENT_TIMEOUT')) throw error;
+        const delay = Math.max((attempt === 0 ? 1_000 : 3_000) + Math.floor(Math.random() * 250), retryAfter.get(error) ?? 0);
+        if (Date.now() + delay >= deadline) throw error;
+        await new Promise<void>((resolve, reject) => {
+          const abort = () => { clearTimeout(timer); options.signal?.removeEventListener('abort', abort); reject(new ApiError(408, { ...DEFAULT_ERROR, code: 'CLIENT_TIMEOUT', message: 'Request cancelled' })); };
+          const timer = setTimeout(() => { options.signal?.removeEventListener('abort', abort); resolve(); }, delay);
+          options.signal?.addEventListener('abort', abort, { once: true });
+          if (options.signal?.aborted) abort();
+        });
+      }
+    }
+  }
+
+  private async requestOnce<TResponse, TBody>(
+    service: ServiceName, path: string, options: RequestOptions<TBody>, timeoutMs: number,
+  ): Promise<{ data: TResponse; headers: Headers; status: number }> {
     if (options.multipart && options.body !== undefined) throw new Error('Use either JSON body or multipart, not both');
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), this.timeoutMs);
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
     const abort = () => controller.abort();
     if (options.signal?.aborted) controller.abort();
     else options.signal?.addEventListener('abort', abort, { once: true });
@@ -74,6 +109,7 @@ export class ApiClient {
     if (options.idempotencyKey) headers['Idempotency-Key'] = options.idempotencyKey;
 
     try {
+      if (controller.signal.aborted) throw new DOMException('Request cancelled', 'AbortError');
       const method = options.method ?? (options.body === undefined && !options.multipart ? 'GET' : 'POST');
       const send = () => this.fetchImpl(`${this.baseUrl}/${service}${path.startsWith('/') ? path : `/${path}`}`, {
         method,
@@ -120,8 +156,20 @@ export class ApiClient {
       const text = await response.text();
       let json: unknown;
       try { json = text ? JSON.parse(text) : undefined; }
-      catch { throw new ApiError(response.status, { ...DEFAULT_ERROR, code: 'INVALID_PROVIDER_RESPONSE' }); }
-      if (!response.ok) throw new ApiError(response.status, normalizeError(json, response.headers.get('X-Correlation-Id')));
+      catch {
+        if (![502, 503, 504].includes(response.status)) throw new ApiError(response.status, { ...DEFAULT_ERROR, code: 'INVALID_PROVIDER_RESPONSE' });
+        json = { ...DEFAULT_ERROR, code: 'INVALID_PROVIDER_RESPONSE' };
+      }
+      if (!response.ok) {
+        const error = new ApiError(response.status, normalizeError(json, response.headers.get('X-Correlation-Id')));
+        const value = response.headers.get('Retry-After');
+        if (value) {
+          const seconds = Number(value);
+          const delay = Number.isFinite(seconds) ? seconds * 1_000 : Date.parse(value) - Date.now();
+          if (Number.isFinite(delay)) retryAfter.set(error, Math.max(0, delay));
+        }
+        throw error;
+      }
       return { data: json as TResponse, headers: response.headers, status: response.status };
     } catch (error) {
       if (error instanceof ApiError) throw error;
