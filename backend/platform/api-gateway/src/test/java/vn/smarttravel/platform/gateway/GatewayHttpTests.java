@@ -80,6 +80,11 @@ class GatewayHttpTests {
                 .exchange()
                 .expectStatus().isOk()
                 .expectHeader().valueEquals("Access-Control-Allow-Origin", "http://localhost:5173");
+        client.get().uri("/api/identity/api/v1/auth/policy")
+                .header("Origin", "http://localhost:5173")
+                .exchange()
+                .expectHeader().value("Access-Control-Expose-Headers",
+                        val -> org.assertj.core.api.Assertions.assertThat(val).contains("Retry-After"));
     }
 
     @Test

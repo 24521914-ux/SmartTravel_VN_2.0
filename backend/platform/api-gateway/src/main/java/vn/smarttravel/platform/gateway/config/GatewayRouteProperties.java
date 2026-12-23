@@ -5,6 +5,7 @@ import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.ConstructorBinding;
 import org.springframework.validation.annotation.Validated;
 import jakarta.validation.constraints.NotNull;
 
@@ -14,15 +15,50 @@ public record GatewayRouteProperties(
         Map<String, ServiceRoute> services,
         Cors cors,
         RequestLimits limits,
-        Duration responseTimeout) {
+        Duration responseTimeout,
+        String edgeSecret,
+        RateLimit rateLimit) {
+    public GatewayRouteProperties(
+            Map<String, ServiceRoute> services,
+            Cors cors,
+            RequestLimits limits,
+            Duration responseTimeout) {
+        this(services, cors, limits, responseTimeout, "", null);
+    }
+
+    @ConstructorBinding
     public GatewayRouteProperties {
         services = services == null ? new LinkedHashMap<>() : Map.copyOf(services);
         cors = cors == null ? new Cors(java.util.List.of("http://localhost:5173")) : cors;
         limits = limits == null ? new RequestLimits(1_048_576L) : limits;
         responseTimeout = responseTimeout == null ? Duration.ofSeconds(2) : responseTimeout;
+        edgeSecret = edgeSecret == null ? "" : edgeSecret.trim();
+        rateLimit = rateLimit == null ? RateLimit.defaults() : rateLimit;
         if(responseTimeout.isZero() || responseTimeout.isNegative() || responseTimeout.compareTo(Duration.ofSeconds(30))>0
                 || limits.maxBodyBytes()<1 || limits.maxBodyBytes()>16_777_216)
             throw new IllegalArgumentException("Invalid bounded gateway request or timeout limit");
+    }
+
+    public record RateLimit(
+            boolean enabled,
+            boolean shadow,
+            int maxKeys,
+            int authPerMinute,
+            int uploadPerMinute,
+            int writePerMinute,
+            int readPerMinute,
+            int recommendationsPerMinute) {
+        public RateLimit {
+            if (maxKeys < 1 || maxKeys > 100_000
+                    || authPerMinute < 1 || uploadPerMinute < 1
+                    || writePerMinute < 1 || readPerMinute < 1
+                    || recommendationsPerMinute < 1) {
+                throw new IllegalArgumentException("Invalid gateway rate limit configuration");
+            }
+        }
+        public static RateLimit defaults() {
+            return new RateLimit(false, false, 10_000, 30, 20, 120, 300, 30);
+        }
     }
 
     public record ServiceRoute(@NotNull URI uri, String pathPrefix, String audience, java.util.List<String> requiredScopes) {
