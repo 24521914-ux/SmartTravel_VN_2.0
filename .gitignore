@@ -7,3 +7,5 @@
 /.env.cloud
 /.env.local
 /.env*.tmp
+# B2 public snapshot is generated from anonymous API responses during build.
+frontend/public/data/b2/places-preview.json

@@ -1,2 +1,6 @@
 /*
   Cross-Origin-Opener-Policy: same-origin-allow-popups
+
+/data/b2/*
+  Cache-Control: public, max-age=300, must-revalidate
+  X-Content-Type-Options: nosniff
