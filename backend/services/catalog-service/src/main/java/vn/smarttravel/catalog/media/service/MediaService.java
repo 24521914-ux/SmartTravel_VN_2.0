@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.URI;
+import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -16,9 +17,11 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Arrays;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
@@ -31,18 +34,23 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.server.ResponseStatusException;
 import vn.smarttravel.catalog.media.repository.MediaRepository;
+import vn.smarttravel.catalog.places.repository.CatalogRepository;
 import vn.smarttravel.catalog.shared.http.BoundedJsonClient;
 import vn.smarttravel.catalog.shared.http.LimitedBodyHandler;
 
-/** Manages quarantine upload, malware scan review, and filesystem or Cloudinary delivery. */
+/** Manages quarantine upload, QD-1 image sanitization, scanner modes, and filesystem or authenticated Cloudinary delivery. */
 @Service
 public class MediaService {
+    public static final String CLOUDINARY_AUTH_PREFIX = "cloudinary:authenticated:";
     private static final int MAX_REMOTE_IMAGE_BYTES = 12 * 1024 * 1024;
     private static final int MAX_API_JSON_BYTES = 1_000_000;
 
     private final MediaRepository repo;
     private final Path root;
     private final BoundedJsonClient scanner;
+    private final String scannerUrl;
+    private final String scannerMode;
+    private final CatalogRepository catalogRepository;
     private final boolean useCloudinary;
     private final String cloudName;
     private final String apiKey;
@@ -60,7 +68,20 @@ public class MediaService {
             .build();
 
     public MediaService(MediaRepository repo, String directory, String scannerUrl) {
-        this(repo, directory, scannerUrl, "filesystem", "", "", "", "smarttravel", "https://api.cloudinary.com");
+        this(repo, directory, scannerUrl, "filesystem", "", "", "", "smarttravel", "https://api.cloudinary.com", "http", null);
+    }
+
+    public MediaService(
+            MediaRepository repo,
+            String directory,
+            String scannerUrl,
+            String provider,
+            String cloudName,
+            String apiKey,
+            String apiSecret,
+            String cloudinaryFolder,
+            String cloudinaryApiBase) {
+        this(repo, directory, scannerUrl, provider, cloudName, apiKey, apiSecret, cloudinaryFolder, cloudinaryApiBase, "sanitize", null);
     }
 
     @Autowired
@@ -73,10 +94,15 @@ public class MediaService {
             @Value("${catalog.media.cloudinary.api-key:}") String apiKey,
             @Value("${catalog.media.cloudinary.api-secret:}") String apiSecret,
             @Value("${catalog.media.cloudinary.folder:smarttravel}") String cloudinaryFolder,
-            @Value("${catalog.media.cloudinary.api-base-url:https://api.cloudinary.com}") String cloudinaryApiBase) {
+            @Value("${catalog.media.cloudinary.api-base-url:https://api.cloudinary.com}") String cloudinaryApiBase,
+            @Value("${catalog.media.scanner-mode:sanitize}") String scannerMode,
+            @Autowired(required = false) CatalogRepository catalogRepository) {
         this.repo = repo;
         this.root = Path.of(directory).toAbsolutePath().normalize();
-        this.scanner = new BoundedJsonClient(scannerUrl, "");
+        this.scannerUrl = scannerUrl == null ? "" : scannerUrl.trim().replaceAll("/+$", "");
+        this.scanner = new BoundedJsonClient(this.scannerUrl, "");
+        this.scannerMode = (scannerMode == null || scannerMode.isBlank() ? "sanitize" : scannerMode.trim()).toLowerCase(Locale.ROOT);
+        this.catalogRepository = catalogRepository;
         this.useCloudinary = "cloudinary".equalsIgnoreCase(provider == null ? "" : provider.trim());
         this.cloudName = cloudName == null ? "" : cloudName.trim();
         this.apiKey = apiKey == null ? "" : apiKey.trim();
@@ -88,29 +114,38 @@ public class MediaService {
     }
 
     public Object upload(byte[] bytes, String mime, UUID actor, boolean evidence) {
-        if (bytes.length < 4 || bytes.length > 10 * 1024 * 1024) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Media size must be 4 bytes..10 MB");
-        }
-        boolean png = bytes.length >= 8 && Arrays.equals(
-                Arrays.copyOf(bytes, 8), new byte[]{(byte) 137, 80, 78, 71, 13, 10, 26, 10});
-        boolean jpeg = (bytes[0] & 255) == 255 && (bytes[1] & 255) == 216 && (bytes[2] & 255) == 255;
-        if (!(png && "image/png".equals(mime)) && !(jpeg && "image/jpeg".equals(mime))) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "MIME signature mismatch");
+        return upload(bytes, mime, actor, evidence, null);
+    }
+
+    public Object upload(byte[] bytes, String mime, UUID actor, boolean evidence, UUID placeId) {
+        ImageSanitizer.SanitizedImage clean = ImageSanitizer.sanitize(bytes, mime, false);
+        if (placeId != null && !repo.placeExists(placeId)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Place not found");
         }
 
         UUID id = UUID.randomUUID();
-        String checksum = sha256Hex(bytes);
+        byte[] cleanBytes = clean.bytes();
 
         if (useCloudinary) {
             ensureCloudinaryConfigured();
             String folder = cloudinaryFolder + (evidence ? "/private/" : "/quarantine/") + actor;
             String publicId = id.toString();
-            String type = evidence ? "authenticated" : "upload";
-            String ext = png ? "png" : "jpg";
-            String secureUrl = uploadToCloudinary(bytes, mime, ext, folder, publicId, type);
-            String key = evidence ? "private/" + actor + "/" + id : secureUrl;
+            // Always upload as authenticated so unapproved images are never readable on a public CDN URL (L28).
+            String type = "authenticated";
+            String ext = "image/png".equals(clean.mimeType()) ? "png" : "jpg";
+            uploadToCloudinary(cleanBytes, clean.mimeType(), ext, folder, publicId, type);
+            // Omit file extension so trailing segment is the exact UUID expected by frontend mediaUrl() UUID_RE.
+            String key = evidence
+                    ? "private/" + actor + "/" + id
+                    : CLOUDINARY_AUTH_PREFIX + folder + "/" + id;
             try {
-                return repo.create(id, key, checksum, mime, bytes.length, actor);
+                Object created = repo.create(
+                        id, key, clean.checksum(), clean.mimeType(), clean.byteSize(), actor,
+                        clean.sanitizerVersion(), clean.sanitizedAt());
+                if (placeId != null) {
+                    repo.attachPlaceSubmission(id, placeId, actor);
+                }
+                return created;
             } catch (RuntimeException failure) {
                 destroyCloudinaryQuietly(folder + "/" + publicId, type);
                 throw failure;
@@ -121,9 +156,15 @@ public class MediaService {
         Path file = resolve(key);
         try {
             Files.createDirectories(file.getParent());
-            Files.write(file, bytes, StandardOpenOption.CREATE_NEW);
+            Files.write(file, cleanBytes, StandardOpenOption.CREATE_NEW);
             try {
-                return repo.create(id, key, checksum, mime, bytes.length, actor);
+                Object created = repo.create(
+                        id, key, clean.checksum(), clean.mimeType(), clean.byteSize(), actor,
+                        clean.sanitizerVersion(), clean.sanitizedAt());
+                if (placeId != null) {
+                    repo.attachPlaceSubmission(id, placeId, actor);
+                }
+                return created;
             } catch (RuntimeException failure) {
                 Files.deleteIfExists(file);
                 throw failure;
@@ -215,6 +256,30 @@ public class MediaService {
         return digestHex("SHA-1", (joined + apiSecret).getBytes(StandardCharsets.UTF_8));
     }
 
+    private String buildSignedCloudinaryDownloadUrl(String fullPublicId, String mimeType) {
+        ensureCloudinaryConfigured();
+        String format = "image/png".equalsIgnoreCase(mimeType) ? "png" : "jpg";
+        long timestamp = Instant.now().getEpochSecond();
+        var signedParams = new TreeMap<String, String>();
+        signedParams.put("format", format);
+        signedParams.put("public_id", fullPublicId);
+        signedParams.put("timestamp", String.valueOf(timestamp));
+        signedParams.put("type", "authenticated");
+        String signature = signCloudinaryParams(signedParams);
+
+        return cloudinaryApiBase + "/v1_1/" + cloudName + "/image/download"
+                + "?api_key=" + urlEncode(apiKey)
+                + "&format=" + urlEncode(format)
+                + "&public_id=" + urlEncode(fullPublicId)
+                + "&timestamp=" + timestamp
+                + "&type=authenticated"
+                + "&signature=" + urlEncode(signature);
+    }
+
+    private static String urlEncode(String raw) {
+        return URLEncoder.encode(raw, StandardCharsets.UTF_8);
+    }
+
     private static byte[] buildMultipartBody(
             String boundary, Map<String, String> fields, String filename, String mime, byte[] fileBytes)
             throws IOException {
@@ -236,10 +301,6 @@ public class MediaService {
         }
         out.write(("--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
         return out.toByteArray();
-    }
-
-    private static String sha256Hex(byte[] bytes) {
-        return digestHex("SHA-256", bytes);
     }
 
     private static String digestHex(String algorithm, byte[] input) {
@@ -270,17 +331,116 @@ public class MediaService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Invalid media state transition");
         }
         if ("APPROVED".equals(status)) {
-            try {
-                var response = scanner.request(
-                        "POST", "/scan", Map.of("object_key", media.get("object_key"), "checksum", media.get("checksum")));
-                if (response == null || !Boolean.TRUE.equals(response.get("clean"))) {
-                    throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Media scan rejected");
+            if ("sanitize".equals(scannerMode)) {
+                ensureSanitized(id, media);
+            } else if ("clamav".equals(scannerMode)) {
+                streamScanOrThrow(readMediaBytes(media).bytes());
+            } else {
+                try {
+                    var response = scanner.request(
+                            "POST", "/scan", Map.of("object_key", media.get("object_key"), "checksum", media.get("checksum")));
+                    if (response == null || !Boolean.TRUE.equals(response.get("clean"))) {
+                        throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Media scan rejected");
+                    }
+                } catch (RestClientException failure) {
+                    throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Scanner unavailable");
                 }
-            } catch (RestClientException failure) {
-                throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Scanner unavailable");
+            }
+            if (catalogRepository != null) {
+                return repo.approveAndAttach(id, reviewer, reason, catalogRepository);
             }
         }
         return repo.review(id, reviewer, status, reason);
+    }
+
+    private void ensureSanitized(UUID id, Map<String, Object> media) {
+        String existingVersion = Objects.toString(media.get("sanitizer_version"), "");
+        if (ImageSanitizer.VERSION.equals(existingVersion)) {
+            return;
+        }
+        byte[] raw = readMediaBytes(media).bytes();
+        String mime = Objects.toString(media.get("mime_type"), "");
+        ImageSanitizer.SanitizedImage clean;
+        try {
+            clean = ImageSanitizer.sanitize(raw, mime, true);
+        } catch (ResponseStatusException rse) {
+            if (rse.getStatusCode().value() == 503) {
+                throw rse;
+            }
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Media failed sanitization");
+        }
+        overwriteStoredBytes(media, clean);
+        repo.updateSanitized(id, clean.checksum(), clean.mimeType(), clean.byteSize(), clean.sanitizerVersion(), clean.sanitizedAt());
+    }
+
+    private void overwriteStoredBytes(Map<String, Object> media, ImageSanitizer.SanitizedImage clean) {
+        String key = Objects.toString(media.get("object_key"), "");
+        if (key.startsWith(CLOUDINARY_AUTH_PREFIX)) {
+            String fullPublicId = key.substring(CLOUDINARY_AUTH_PREFIX.length());
+            int slash = fullPublicId.lastIndexOf('/');
+            String folder = slash >= 0 ? fullPublicId.substring(0, slash) : cloudinaryFolder;
+            String publicId = slash >= 0 ? fullPublicId.substring(slash + 1) : fullPublicId;
+            String ext = "image/png".equals(clean.mimeType()) ? "png" : "jpg";
+            uploadToCloudinary(clean.bytes(), clean.mimeType(), ext, folder, publicId, "authenticated");
+            return;
+        }
+        if (key.startsWith("https://") || key.startsWith("http://")) {
+            return;
+        }
+        try {
+            Path file = resolve(key);
+            Files.createDirectories(file.getParent());
+            Files.write(file, clean.bytes(), StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
+        } catch (IOException error) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Media storage unavailable");
+        }
+    }
+
+    private void streamScanOrThrow(byte[] bytes) {
+        try {
+            HttpRequest req = HttpRequest.newBuilder(URI.create(scannerUrl + "/scan"))
+                    .timeout(Duration.ofSeconds(5))
+                    .header("Content-Type", "application/octet-stream")
+                    .POST(HttpRequest.BodyPublishers.ofByteArray(bytes))
+                    .build();
+            HttpResponse<byte[]> resp = cdnHttp.send(req, new LimitedBodyHandler(65536, Duration.ofSeconds(5)));
+            if (resp.statusCode() != 200) {
+                throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Scanner unavailable");
+            }
+            Map<String, Object> parsed = json.readValue(resp.body(), new TypeReference<>() {});
+            if (!Boolean.TRUE.equals(parsed.get("clean"))) {
+                throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Media scan rejected");
+            }
+        } catch (ResponseStatusException rse) {
+            throw rse;
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Scanner unavailable");
+        } catch (Exception error) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Scanner unavailable");
+        }
+    }
+
+    public Map<String, Object> sanitizeLegacyApprovedMedia() {
+        int sanitizedCount = 0;
+        int rejectedCount = 0;
+        for (Map<String, Object> row : repo.listLegacyApprovedUnsanitized()) {
+            UUID id = (UUID) row.get("media_id");
+            try {
+                ensureSanitized(id, row);
+                sanitizedCount++;
+            } catch (ResponseStatusException rse) {
+                if (rse.getStatusCode().value() == 503) {
+                    throw rse;
+                }
+                repo.markRejectedSystem(id, "Failed QD-1 legacy image sanitization");
+                rejectedCount++;
+            }
+        }
+        var summary = new LinkedHashMap<String, Object>();
+        summary.put("sanitized", sanitizedCount);
+        summary.put("rejected", rejectedCount);
+        return summary;
     }
 
     public record PublicContent(byte[] bytes, String mimeType) {}
@@ -289,10 +449,14 @@ public class MediaService {
         return repo.get(id, false);
     }
 
-    public PublicContent publicContent(UUID id) {
-        var media = repo.get(id, true);
+    /** Shared loader for publicContent and admin preview (UC07-1). */
+    public PublicContent readMediaBytes(Map<String, Object> media) {
         String key = media.get("object_key").toString();
         String mime = media.get("mime_type").toString();
+        if (key.startsWith(CLOUDINARY_AUTH_PREFIX)) {
+            String fullPublicId = key.substring(CLOUDINARY_AUTH_PREFIX.length());
+            return new PublicContent(fetchRemoteBytes(buildSignedCloudinaryDownloadUrl(fullPublicId, mime)), mime);
+        }
         if (key.startsWith("https://") || key.startsWith("http://")) {
             return new PublicContent(fetchRemoteBytes(key), mime);
         }
@@ -301,6 +465,10 @@ public class MediaService {
         } catch (IOException error) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
+    }
+
+    public PublicContent publicContent(UUID id) {
+        return readMediaBytes(repo.get(id, true));
     }
 
     private byte[] fetchRemoteBytes(String remoteUrl) {

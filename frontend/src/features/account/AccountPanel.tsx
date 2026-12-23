@@ -29,6 +29,7 @@ import {
   validateLicenseFile,
   type AccountType,
 } from '../../shared/validation/businessKycAndMaps';
+import { normalizeImageForUpload } from '../../shared/media/normalizeImageForUpload';
 import './account-auth.css';
 import './account-settings.css';
 
@@ -203,7 +204,12 @@ export function AccountPanel() {
           ? text('Email hoặc mật khẩu không đúng, hoặc tài khoản không thể đăng nhập.', 'Incorrect email or password, or the account cannot sign in.')
           : text('Mã không hợp lệ, đã dùng hoặc hết hạn. Hãy yêu cầu mã mới.', 'The code is invalid, used or expired. Request a new code.'));
       } else if (error instanceof ApiError && error.status === 429) {
-        setError(text('Bạn đã yêu cầu quá nhiều lần. Vui lòng chờ rồi thử lại.', 'Too many requests. Please wait before trying again.'));
+        setError(error.retryAfterSeconds
+          ? text(
+            `Bạn đã yêu cầu quá nhiều lần. Vui lòng chờ ${error.retryAfterSeconds} giây rồi thử lại.`,
+            `Too many requests. Please wait ${error.retryAfterSeconds} seconds before trying again.`,
+          )
+          : text('Bạn đã yêu cầu quá nhiều lần. Vui lòng chờ rồi thử lại.', 'Too many requests. Please wait before trying again.'));
       } else setError(error instanceof Error ? error.message : text('Không thực hiện được yêu cầu.', 'Unable to complete the request.'));
     }
     finally { setBusy(false); }
@@ -414,7 +420,8 @@ export function AccountPanel() {
                         throw new Error(fileErr);
                       }
                       const uploadFd = new FormData();
-                      uploadFd.append('file', businessLicenseFile!);
+                      const readyLicenseFile = await normalizeImageForUpload(businessLicenseFile!);
+                      uploadFd.append('file', readyLicenseFile);
                       const uploadedDoc = await apiClient.request<{ document_url: string }>(
                         'identity',
                         '/api/v1/auth/kyc-documents',

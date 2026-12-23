@@ -10,6 +10,7 @@ const PHONE_REGEX = /^[0-9+()\-\s]{8,20}$/;
 const ALLOWED_LICENSE_MIMES = new Set(['application/pdf', 'image/jpeg', 'image/jpg', 'image/png']);
 const ALLOWED_LICENSE_EXT = /\.(pdf|jpe?g|png)$/i;
 
+// WebP remains selectable here because normalizeImageForUpload() converts WebP -> JPEG before upload (QD-1).
 const ALLOWED_IMAGE_MIMES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
 const ALLOWED_IMAGE_EXT = /\.(jpe?g|png|webp)$/i;
 

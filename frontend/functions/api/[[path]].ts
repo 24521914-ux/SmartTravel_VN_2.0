@@ -2,6 +2,7 @@
 // Keeps the frontend SPA and API on the exact same origin (FE-P04-01) and hides the backend URL.
 interface Env {
   GATEWAY_ORIGIN?: string;
+  EDGE_SECRET?: string;
 }
 
 const FORWARD_HEADERS = [
@@ -37,6 +38,12 @@ export const onRequest = async (context: { request: Request; env: Env }): Promis
   for (const name of FORWARD_HEADERS) {
     const val = context.request.headers.get(name);
     if (val !== null) headers.set(name, val);
+  }
+  const edgeSecret = (context.env.EDGE_SECRET || '').trim();
+  const cfIp = (context.request.headers.get('CF-Connecting-IP') || '').trim();
+  if (edgeSecret && cfIp) {
+    headers.set('X-Client-IP', cfIp);
+    headers.set('X-Edge-Secret', edgeSecret);
   }
 
   const method = context.request.method.toUpperCase();

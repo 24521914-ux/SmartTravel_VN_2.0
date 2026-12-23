@@ -1,7 +1,11 @@
 package vn.smarttravel.trip.itinerary.service;
 
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import vn.smarttravel.trip.itinerary.repository.TripStore;
 import java.util.*;
 import static vn.smarttravel.trip.shared.web.ApiValues.*;
@@ -11,7 +15,33 @@ import static vn.smarttravel.trip.shared.web.ApiValues.*;
 @Transactional
 public class DayTravelService {
     private final TripStore store;
-    public DayTravelService(TripStore store) { this.store=store; }
+    private final ObjectProvider<DayTravelWorker> workerProvider;
+
+    public DayTravelService(TripStore store) {
+        this(store, null);
+    }
+
+    @Autowired
+    public DayTravelService(TripStore store, ObjectProvider<DayTravelWorker> workerProvider) {
+        this.store = store;
+        this.workerProvider = workerProvider;
+    }
+
+    private void scheduleAfterCommit() {
+        if (workerProvider == null) return;
+        DayTravelWorker worker = workerProvider.getIfAvailable();
+        if (worker == null) return;
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    worker.triggerAsync();
+                }
+            });
+        } else {
+            worker.triggerAsync();
+        }
+    }
 
     public void synchronizeTrip(UUID trip) {
         for (var day:store.travelDays(trip))
@@ -23,6 +53,7 @@ public class DayTravelService {
         var items=store.travelItems(trip,day);
         var existing=store.travelLegs(trip,day);
         var retained=new HashSet<UUID>();
+        boolean createdOrInvalidatedPending = false;
         for(int index=1;index<items.size();index++) {
             var from=items.get(index-1);var to=items.get(index);
             var old=existing.stream().filter(leg->leg.get("from_item_id").equals(from.get("item_id"))&&leg.get("to_item_id").equals(to.get("item_id"))).findFirst();
@@ -30,13 +61,19 @@ public class DayTravelService {
             if(old.isEmpty()) {
                 UUID leg=UUID.randomUUID();retained.add(leg);
                 store.insertTravelLeg(leg,trip,day,from.get("item_id"),to.get("item_id"),coordinates,UUID.randomUUID());
+                createdOrInvalidatedPending = true;
             } else {
                 var leg=old.get();retained.add((UUID)leg.get("leg_id"));
-                if(!coordinates.equals(leg.get("coordinates_key"))) invalidate((UUID)leg.get("leg_id"),leg.get("transport_mode").toString(),coordinates);
+                if(!coordinates.equals(leg.get("coordinates_key"))) {
+                    String mode = leg.get("transport_mode").toString();
+                    invalidate((UUID)leg.get("leg_id"),mode,coordinates);
+                    if (!"SELF_MANAGED".equals(mode)) createdOrInvalidatedPending = true;
+                }
             }
         }
         for(var leg:existing) if(!retained.contains(leg.get("leg_id")))
             store.deleteTravelLeg(leg.get("leg_id"));
+        if (createdOrInvalidatedPending) scheduleAfterCommit();
     }
 
     static String coordinatesKey(Map<String,Object> from,Map<String,Object> to) {
@@ -63,6 +100,7 @@ public class DayTravelService {
         require(Set.of("DRIVE","WALK","BICYCLE","SELF_MANAGED").contains(mode),400,"INVALID_MODE");
         var row=store.requireTravelLeg(trip,day,leg);
         invalidate(leg,mode,row.get("coordinates_key").toString());
+        if (!"SELF_MANAGED".equals(mode)) scheduleAfterCommit();
         long next=store.changed(trip,user,"TRAVEL_MODE_CHANGED");
         return response(store.travelLeg(leg),next);
     }

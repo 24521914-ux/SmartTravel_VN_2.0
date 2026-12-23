@@ -24,22 +24,30 @@ import org.springframework.web.multipart.MultipartFile;
 import vn.smarttravel.identity.auth.service.AuthRateLimit;
 import vn.smarttravel.identity.kyc.dto.UpdateKycStatusRequest;
 import vn.smarttravel.identity.kyc.service.BusinessKycService;
+import vn.smarttravel.identity.shared.web.ClientIpResolver;
 
 @RestController
 public class BusinessKycController {
     private final BusinessKycService service;
     private final AuthRateLimit limits;
+    private final ClientIpResolver clientIpResolver;
 
     public BusinessKycController(BusinessKycService service, AuthRateLimit limits) {
+        this(service, limits, new ClientIpResolver(""));
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public BusinessKycController(BusinessKycService service, AuthRateLimit limits, ClientIpResolver clientIpResolver) {
         this.service = service;
         this.limits = limits;
+        this.clientIpResolver = clientIpResolver == null ? new ClientIpResolver("") : clientIpResolver;
     }
 
     @PostMapping(value = "/api/v1/auth/kyc-documents", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<Map<String, Object>> uploadKycDocument(
             @RequestParam("file") MultipartFile file,
             HttpServletRequest request) throws IOException {
-        limits.check("kyc-upload", request.getRemoteAddr(), request.getRemoteAddr());
+        limits.checkKycUpload(clientIpResolver.resolve(request));
         var uploaded = service.uploadKycDocument(file.getBytes(), file.getContentType(), file.getOriginalFilename());
         return ResponseEntity.status(HttpStatus.CREATED).body(uploaded);
     }
@@ -54,7 +62,7 @@ public class BusinessKycController {
                 .header(HttpHeaders.CONTENT_DISPOSITION,
                         ContentDisposition.inline().filename(doc.filename()).build().toString())
                 .header("X-Content-Type-Options", "nosniff")
-                .header("Content-Security-Policy", "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'")
+                .header("Content-Security-Policy", "default-src 'none'; sandbox")
                 .cacheControl(CacheControl.noStore())
                 .body(doc.bytes());
     }

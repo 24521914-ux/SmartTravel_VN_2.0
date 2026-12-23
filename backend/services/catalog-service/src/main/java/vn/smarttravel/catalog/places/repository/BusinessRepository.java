@@ -70,7 +70,7 @@ public class BusinessRepository {
             if(!row.get("claim_status").equals("APPROVED"))throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Claim revoked");
             long expected=((Number)row.get("expected_place_version")).longValue();UUID place=(UUID)row.get("place_id");
             long actual=db.queryForObject("SELECT version FROM catalog.places WHERE place_id=? FOR UPDATE",Long.class,place);
-            if(actual!=expected)decision="CONFLICT";else{try{@SuppressWarnings("unchecked")Map<String,Object> fields=json.readValue(row.get("field_changes").toString(),Map.class);catalog.updateAtPriority(place,expected,fields,admin,3);}catch(com.fasterxml.jackson.core.JsonProcessingException e){throw new IllegalStateException(e);}}
+            try{@SuppressWarnings("unchecked")Map<String,Object> fields=json.readValue(row.get("field_changes").toString(),Map.class);long targetVersion=actual==expected?actual:catalog.resolveRebaseableVersion(place,expected,fields);catalog.updateAtPriority(place,targetVersion,fields,admin,3);}catch(ResponseStatusException conflict){if(conflict.getStatusCode().value()==409)decision="CONFLICT";else throw conflict;}catch(com.fasterxml.jackson.core.JsonProcessingException e){throw new IllegalStateException(e);}
         }
         if(db.update("UPDATE catalog.change_requests SET status=?,reviewed_by=?,reviewed_at=now(),reason=?,version=version+1 WHERE request_id=? AND version=?",decision,admin,reason,request,expectedVersion)!=1)throw new ResponseStatusException(HttpStatus.CONFLICT,"Version conflict");
         return Map.of("request_id",request,"status",decision,"version",actualVersion+1);
