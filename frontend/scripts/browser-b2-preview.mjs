@@ -81,4 +81,3 @@ try {
   console.log('PASS API failure and blocked IndexedDB retain valid snapshot cards');
   await offlineContext.close();
 } catch(error) { console.error((await page.locator('body').innerText()).slice(0,2500)); throw error; } finally { releaseApi(); releaseTaxonomy(); await browser.close(); }
-
