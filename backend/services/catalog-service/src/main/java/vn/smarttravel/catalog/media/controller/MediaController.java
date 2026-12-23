@@ -49,7 +49,12 @@ public class MediaController {
     Object review(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID id,
+            @RequestHeader(value = "If-Match", required = false) String expected,
             @RequestBody Map<String, String> body) {
+        if (expected != null && !expected.isBlank()
+                && vn.smarttravel.catalog.shared.web.VersionHeaders.parse(expected) != 1L) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Version conflict");
+        }
         String action = body.get("action");
         if (!Set.of("APPROVE", "REJECT", "REVOKE").contains(action == null ? "" : action)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid media action");

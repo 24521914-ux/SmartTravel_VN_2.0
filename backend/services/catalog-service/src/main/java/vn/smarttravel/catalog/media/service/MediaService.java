@@ -324,6 +324,12 @@ public class MediaService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Decision and reason required");
         }
         var media = repo.get(id, false);
+        String currentStatus = String.valueOf(media.get("moderation_status"));
+        boolean allowed = ("PENDING".equals(currentStatus) && Set.of("APPROVED", "REJECTED").contains(status))
+                || ("APPROVED".equals(currentStatus) && "REJECTED".equals(status));
+        if (!allowed) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Invalid media state transition");
+        }
         if ("APPROVED".equals(status)) {
             if ("sanitize".equals(scannerMode)) {
                 ensureSanitized(id, media);

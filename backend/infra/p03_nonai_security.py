@@ -233,12 +233,14 @@ def run():
                                     {'evidence_keys': ['private/p03-security-synthetic-evidence']}, business, (202,))
             matrix.check('business-admin-verify', 'catalog',
                          '/api/v1/admin/business-verifications/' + verified['request_id'] + '/review', 'POST',
-                         {'action': 'APPROVE', 'reason': 'P03 synthetic ownership isolation'}, admin, (202,))
+                         {'action': 'APPROVE', 'reason': 'P03 synthetic ownership isolation'}, admin, (202,),
+                         version=verified['version'])
             claim = matrix.check('business-owner-claim', 'catalog', firm_path + '/claims', 'POST',
                                  {'place_id': place['place_id'], 'evidence_keys': ['private/p03-security-synthetic-evidence']},
                                  business, (201,))
             matrix.check('business-admin-claim', 'catalog', '/api/v1/admin/claims/' + claim['claim_id'] + '/review',
-                         'POST', {'action': 'APPROVE', 'reason': 'P03 synthetic ownership'}, admin, (202,))
+                         'POST', {'action': 'APPROVE', 'reason': 'P03 synthetic ownership'}, admin, (202,),
+                         version=claim['version'])
             change_path = '/api/v1/claims/' + claim['claim_id'] + '/change-requests'
             change = {'expected_version': place['version'], 'fields': {'name': 'P03 authorized proposal'}}
             matrix.check('claim-stranger-change-denied', 'catalog', change_path, 'POST', change, second_business, (403,))
