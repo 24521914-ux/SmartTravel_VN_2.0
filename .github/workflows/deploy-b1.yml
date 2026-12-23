@@ -287,6 +287,8 @@ jobs:
           VITE_LOCAL_MAILBOX_URL: ''
         run: |
           npm ci
+          node --test scripts/b2-client-test.mjs scripts/b2-preview-test.mjs
+          node scripts/build-catalog-preview.mjs
           npm run build
 
       - name: Deploy to Cloudflare Pages

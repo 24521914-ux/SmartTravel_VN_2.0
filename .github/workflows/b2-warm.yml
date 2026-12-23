@@ -1,0 +1,42 @@
+name: B2 warm window
+on:
+  schedule:
+    - cron: '53 0 * * *'
+    - cron: '13 1 * * *'
+    - cron: '3 9,11,13 * * *'
+    - cron: '33 13 * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [reconcile, 'off']
+        default: reconcile
+        required: true
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: deploy-b1-production
+  cancel-in-progress: false
+jobs:
+  reconcile:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      B2_ENABLED: ${{ vars.B2_ENABLED }}
+      B2_END_HOUR: ${{ vars.B2_END_HOUR }}
+      B2_UNTIL: ${{ vars.B2_UNTIL }}
+      AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      MODE: ${{ inputs.mode || 'reconcile' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_B2_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Test schedule policy
+        run: python -m unittest discover -s backend/platform/azure -p test_b2_schedule.py -v
+      - name: Reconcile warm window
+        run: python backend/platform/azure/b2_schedule.py --mode "$MODE" --apply
