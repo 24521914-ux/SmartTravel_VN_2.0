@@ -29,6 +29,7 @@ import {
   validateLicenseFile,
   type AccountType,
 } from '../../shared/validation/businessKycAndMaps';
+import { normalizeImageForUpload } from '../../shared/media/normalizeImageForUpload';
 import './account-auth.css';
 import './account-settings.css';
 
@@ -414,7 +415,8 @@ export function AccountPanel() {
                         throw new Error(fileErr);
                       }
                       const uploadFd = new FormData();
-                      uploadFd.append('file', businessLicenseFile!);
+                      const readyLicenseFile = await normalizeImageForUpload(businessLicenseFile!);
+                      uploadFd.append('file', readyLicenseFile);
                       const uploadedDoc = await apiClient.request<{ document_url: string }>(
                         'identity',
                         '/api/v1/auth/kyc-documents',

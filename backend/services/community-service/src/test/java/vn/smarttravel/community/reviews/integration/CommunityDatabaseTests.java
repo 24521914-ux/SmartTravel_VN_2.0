@@ -121,10 +121,33 @@ class CommunityDatabaseTests {
     }
     @Test void localMediaRejectsMimeCrossOwnerAndQuarantineBeforeApproval(){
         var media=context.getBean(vn.smarttravel.community.reviews.service.UgcMediaService.class);var repo=context.getBean(CommunityRepository.class);var row=(Document)reviews.createReview(USER,PLACE,4,"Media fixture");String id=row.getString("_id");
+        byte[] validPng=java.util.Base64.getDecoder().decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==");
         assertThatThrownBy(()->media.stage(id,USER,new byte[]{1,2,3,4},"image/png")).isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
-        String key=media.stage(id,USER,new byte[]{(byte)137,80,78,71,13,10,26,10},"image/png");assertThatThrownBy(()->media.approved(USER,key)).isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+        String key=media.stage(id,USER,validPng,"image/png");assertThatThrownBy(()->media.approved(USER,key)).isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+        String stagedId=key.substring(key.lastIndexOf('/')+1);
+        assertThat(mongo.findOne(Query.query(Criteria.where("_id").is(stagedId)),Document.class,"review_media").getString("sanitizer_version")).isEqualTo("IMAGE_REENCODE_V1");
         assertThatThrownBy(()->repo.editWithMedia(USER,id,1,4,"Attach fixture",List.of("quarantine/"+OTHER+"/forged"))).isInstanceOf(org.springframework.web.server.ResponseStatusException.class);assertThat(mongo.findOne(Query.query(Criteria.where("_id").is(id)),Document.class,"reviews").get("version")).isEqualTo(1L);
-        repo.editWithMedia(USER,id,1,4,"Attach fixture",List.of(key));assertThatThrownBy(()->reviews.moderate(OTHER,id,2,"APPROVE","checked")).isInstanceOf(org.springframework.web.server.ResponseStatusException.class);unavailable=true;assertThatThrownBy(()->media.scan(USER,key)).isInstanceOf(org.springframework.web.server.ResponseStatusException.class);unavailable=false;media.scan(USER,key);reviews.moderate(OTHER,id,2,"APPROVE","clean");assertThat(media.approved(USER,key)).hasSize(8);assertThatThrownBy(()->media.approved(OTHER,key)).isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+        repo.editWithMedia(USER,id,1,4,"Attach fixture",List.of(key));assertThatThrownBy(()->reviews.moderate(OTHER,id,2,"APPROVE","checked")).isInstanceOf(org.springframework.web.server.ResponseStatusException.class);unavailable=true;assertThatThrownBy(()->media.scan(USER,key)).isInstanceOf(org.springframework.web.server.ResponseStatusException.class);unavailable=false;media.scan(USER,key);reviews.moderate(OTHER,id,2,"APPROVE","clean");assertThat(media.approved(USER,key)).startsWith((byte)137,(byte)80,(byte)78,(byte)71);assertThat(media.readPublicById(stagedId).bytes()).startsWith((byte)137,(byte)80,(byte)78,(byte)71);assertThatThrownBy(()->media.approved(OTHER,key)).isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+
+        // UC05-1: Legacy APPROVED review_media without sanitizer_version must 404 publicly and be fixed/rejected by backfill.
+        String legacyOkId=UUID.randomUUID().toString();
+        String legacyOkKey="quarantine/"+USER+"/"+legacyOkId;
+        String legacyBadId=UUID.randomUUID().toString();
+        String legacyBadKey="quarantine/"+USER+"/"+legacyBadId;
+        try{
+            java.nio.file.Path okFile=mediaRoot.resolve(legacyOkKey);
+            java.nio.file.Files.createDirectories(okFile.getParent());
+            java.nio.file.Files.write(okFile,validPng);
+            java.nio.file.Files.write(mediaRoot.resolve(legacyBadKey),new byte[]{1,2,3,4,5,6,7,8});
+        }catch(Exception e){throw new RuntimeException(e);}
+        mongo.insert(new Document("_id",legacyOkId).append("review_id",id).append("owner_id",USER).append("object_key",legacyOkKey).append("mime","image/png").append("status","APPROVED"),"review_media");
+        mongo.insert(new Document("_id",legacyBadId).append("review_id",id).append("owner_id",USER).append("object_key",legacyBadKey).append("mime","image/png").append("status","APPROVED"),"review_media");
+        assertThatThrownBy(()->media.readPublicById(legacyOkId)).isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+        var summary=media.sanitizeLegacyApprovedMedia();
+        assertThat(summary).containsEntry("sanitized",1).containsEntry("rejected",1);
+        assertThat(media.readPublicById(legacyOkId).mimeType()).isEqualTo("image/png");
+        assertThatThrownBy(()->media.readPublicById(legacyBadId)).isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+        assertThat(media.sanitizeLegacyApprovedMedia()).containsEntry("sanitized",0).containsEntry("rejected",0);
     }
 
     @Test void reportHideKeepsResolvedReportStateAndHidesApprovedReview(){

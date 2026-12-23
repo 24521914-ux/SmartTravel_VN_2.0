@@ -62,11 +62,14 @@ class PlaceContributeTests {
         UUID userId = UUID.randomUUID();
         when(repo.resolveGeographicUnitId(any(), anyDouble(), anyDouble())).thenReturn(geoId);
         when(repo.resolveCategoryIds(any(), any())).thenReturn(List.of());
+        UUID imgId = UUID.randomUUID();
+        String imgUrl = "/api/catalog/api/v1/contribute-files/" + imgId;
+        when(repo.findFile(imgId, "IMAGE")).thenReturn(Map.of("owner_user_id", userId, "file_kind", "IMAGE"));
         when(repo.createContribution(
                 eq(userId), eq("USER"), eq("PENDING_APPROVAL"),
                 eq("Quán Cà Phê Phố Cổ"), eq("Quán Cà Phê Phố Cổ"), eq("Không gian yên tĩnh nhìn ra hồ"),
                 eq(21.028511), eq(105.854444), eq(geoId),
-                any(), eq(null), eq("restaurant"), eq(List.of()), eq(List.of("/api/catalog/api/v1/contribute-files/1")), eq(List.of()), eq(null)))
+                any(), eq(null), eq("restaurant"), eq(List.of()), eq(List.of(imgUrl)), eq(List.of()), eq(null)))
                 .thenReturn(Map.of("status", "PENDING_APPROVAL", "author_type", "USER"));
 
         var service = new PlaceContributeService(repo, "");
@@ -76,7 +79,7 @@ class PlaceContributeTests {
                 null, null, null, "restaurant", null, null,
                 "Không gian yên tĩnh nhìn ra hồ",
                 null,
-                List.of("/api/catalog/api/v1/contribute-files/1"),
+                List.of(imgUrl),
                 null);
 
         var result = service.contribute(jwt(userId, List.of("USER"), "USER", "NONE"), req);
@@ -91,12 +94,18 @@ class PlaceContributeTests {
         UUID catId = UUID.randomUUID();
         when(repo.resolveGeographicUnitId(any(), anyDouble(), anyDouble())).thenReturn(geoId);
         when(repo.resolveCategoryIds(any(), any())).thenReturn(List.of(catId));
+        UUID licId = UUID.randomUUID();
+        UUID bizImgId = UUID.randomUUID();
+        String licUrl = "/api/catalog/api/v1/contribute-licenses/" + licId;
+        String bizImgUrl = "/api/catalog/api/v1/contribute-files/" + bizImgId;
+        when(repo.findFile(licId, "LICENSE")).thenReturn(Map.of("owner_user_id", bizId, "file_kind", "LICENSE"));
+        when(repo.findFile(bizImgId, "IMAGE")).thenReturn(Map.of("owner_user_id", bizId, "file_kind", "IMAGE"));
         when(repo.createContribution(
                 eq(bizId), eq("BUSINESS"), eq("PUBLISHED"),
                 eq("Resort Biển Đà Nẵng - Chi nhánh 2"), any(), eq("Resort 5 sao ven biển Mỹ Khê"),
                 eq(16.054407), eq(108.244202), eq(geoId),
-                any(), eq("/api/catalog/api/v1/contribute-licenses/lic-1"),
-                eq("hotel"), eq(List.of("Hồ bơi vô cực", "Spa")), eq(List.of("/api/catalog/api/v1/contribute-files/img-1")),
+                any(), eq(licUrl),
+                eq("hotel"), eq(List.of("Hồ bơi vô cực", "Spa")), eq(List.of(bizImgUrl)),
                 eq(List.of(catId)), eq(null)))
                 .thenReturn(Map.of("status", "PUBLISHED", "author_type", "BUSINESS"));
 
@@ -106,8 +115,8 @@ class PlaceContributeTests {
                 "https://www.google.com/maps/place/My+Khe/@16.054407,108.244202,16z",
                 null, null, null, "hotel", List.of(catId), List.of("Hồ bơi vô cực", "Spa"),
                 "Resort 5 sao ven biển Mỹ Khê",
-                "/api/catalog/api/v1/contribute-licenses/lic-1",
-                List.of("/api/catalog/api/v1/contribute-files/img-1"),
+                licUrl,
+                List.of(bizImgUrl),
                 null);
 
         // PENDING KYC -> 403 Forbidden
@@ -124,7 +133,7 @@ class PlaceContributeTests {
                 "Resort CN 2", null,
                 "https://www.google.com/maps/@16.054407,108.244202,16z",
                 null, null, null, "hotel", List.of(catId), List.of("Spa"),
-                "Resort 5 sao", null, List.of("/api/catalog/api/v1/contribute-files/img-1"), null);
+                "Resort 5 sao", null, List.of(bizImgUrl), null);
         assertThatThrownBy(() -> service.contribute(jwt(bizId, List.of("BUSINESS"), "BUSINESS", "APPROVED"), missingBranchLicense))
                 .isInstanceOf(ResponseStatusException.class)
                 .satisfies(ex -> assertThat(((ResponseStatusException) ex).getStatusCode().value()).isEqualTo(400));
@@ -136,8 +145,8 @@ class PlaceContributeTests {
                 eq(bizId), eq("BUSINESS"), eq("PUBLISHED"),
                 eq("Resort Biển Đà Nẵng - Chi nhánh 2"), any(), eq("Resort 5 sao ven biển Mỹ Khê"),
                 eq(16.054407), eq(108.244202), eq(geoId),
-                any(), eq("/api/catalog/api/v1/contribute-licenses/lic-1"),
-                eq("hotel"), eq(List.of("Hồ bơi vô cực", "Spa")), eq(List.of("/api/catalog/api/v1/contribute-files/img-1")),
+                any(), eq(licUrl),
+                eq("hotel"), eq(List.of("Hồ bơi vô cực", "Spa")), eq(List.of(bizImgUrl)),
                 eq(List.of(catId)), eq(null));
     }
 

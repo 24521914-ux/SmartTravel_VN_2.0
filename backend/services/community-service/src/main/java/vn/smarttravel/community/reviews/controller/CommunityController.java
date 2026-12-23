@@ -61,7 +61,32 @@ public class CommunityController {
     private String admin(Jwt jwt){var roles=jwt.getClaimAsStringList("roles");if(roles==null||!roles.contains("ADMIN"))throw new ResponseStatusException(HttpStatus.FORBIDDEN);return user(jwt);}
     private long version(String header){return vn.smarttravel.community.shared.web.VersionHeaders.parse(header);}
 
-    @GetMapping("/api/v1/places/{id}/reviews") Object reviews(@PathVariable String id){return page(((List<Document>)service.reviews(id)).stream().map(vn.smarttravel.community.shared.web.Representations::review).toList());}
+    @GetMapping("/api/v1/places/{id}/reviews")
+    Object reviews(@PathVariable String id) {
+        @SuppressWarnings("unchecked")
+        List<Document> rows = (List<Document>) service.reviews(id);
+        Map<String, List<Map<String, Object>>> publicMediaByReview = new HashMap<>();
+        if (ugcMedia != null && !rows.isEmpty()) {
+            List<String> reviewIds = rows.stream().map(r -> r.getString("_id")).toList();
+            for (Document m : ugcMedia.listByReviewIds(reviewIds)) {
+                String sanitizerVersion = m.getString("sanitizer_version");
+                if ("APPROVED".equals(m.getString("status"))
+                        && sanitizerVersion != null && !sanitizerVersion.isBlank()) {
+                    String rid = m.getString("review_id");
+                    String mid = m.getString("_id");
+                    publicMediaByReview.computeIfAbsent(rid, k -> new ArrayList<>())
+                            .add(Map.of(
+                                    "media_id", mid,
+                                    "url", "/api/community/api/v1/review-media/" + mid));
+                }
+            }
+        }
+        return page(rows.stream().map(row -> {
+            var out = new LinkedHashMap<String, Object>(vn.smarttravel.community.shared.web.Representations.review(row));
+            out.put("media", publicMediaByReview.getOrDefault(row.getString("_id"), List.of()));
+            return (Map<String, Object>) out;
+        }).toList());
+    }
 
     @PostMapping("/api/v1/places/{id}/reviews") @ResponseStatus(HttpStatus.CREATED)
     Object create(@AuthenticationPrincipal Jwt jwt,@PathVariable String id,@RequestHeader(value="Idempotency-Key",required=false) String key,@RequestBody Map<String,Object> body){
@@ -135,6 +160,13 @@ public class CommunityController {
                 "review_id", updated.getString("review_id"),
                 "object_key", updated.getString("object_key"),
                 "status", updated.getString("status"));
+    }
+
+    @PostMapping("/api/v1/admin/review-media/sanitize-legacy")
+    Map<String, Object> sanitizeLegacyReviewMedia(@AuthenticationPrincipal Jwt jwt) {
+        admin(jwt);
+        if (ugcMedia == null) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
+        return ugcMedia.sanitizeLegacyApprovedMedia();
     }
 
     @PatchMapping("/api/v1/reviews/{id}") Object edit(@AuthenticationPrincipal Jwt jwt,@PathVariable String id,@RequestHeader(value="If-Match",required=false) String expected,@RequestBody Map<String,Object> body){return review((Document)service.editWithMedia(user(jwt),id,version(expected),((Number)body.get("rating")).intValue(),Objects.toString(body.get("content"),""),(List<String>)body.get("media_keys")));}

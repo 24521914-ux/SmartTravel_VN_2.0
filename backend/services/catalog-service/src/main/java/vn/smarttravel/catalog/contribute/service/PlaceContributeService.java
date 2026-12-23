@@ -32,6 +32,7 @@ import vn.smarttravel.catalog.contribute.dto.ApprovePlaceRequest;
 import vn.smarttravel.catalog.contribute.dto.PlaceContributeRequest;
 import vn.smarttravel.catalog.contribute.repository.PlaceContributeRepository;
 import vn.smarttravel.catalog.contribute.support.GoogleMapsUrlParser;
+import vn.smarttravel.catalog.media.service.ImageSanitizer;
 import vn.smarttravel.catalog.shared.http.LimitedBodyHandler;
 
 @Service
@@ -41,8 +42,16 @@ public class PlaceContributeService {
 
     private static final byte[] PNG_MAGIC = new byte[]{(byte) 137, 80, 78, 71, 13, 10, 26, 10};
     private static final byte[] PDF_MAGIC = new byte[]{0x25, 0x50, 0x44, 0x46, 0x2D};
+    private static final java.util.regex.Pattern CONTRIBUTE_IMAGE_PATTERN =
+            java.util.regex.Pattern.compile("^/api/catalog/api/v1/contribute-files/([0-9a-fA-F-]{36})$");
+    private static final java.util.regex.Pattern CONTRIBUTE_LICENSE_PATTERN =
+            java.util.regex.Pattern.compile("^/api/catalog/api/v1/contribute-licenses/([0-9a-fA-F-]{36})$");
 
-    public record StoredFile(String filename, String mimeType, byte[] bytes) {}
+    public record StoredFile(String filename, String mimeType, byte[] bytes, boolean publicVisible) {
+        public StoredFile(String filename, String mimeType, byte[] bytes) {
+            this(filename, mimeType, bytes, false);
+        }
+    }
 
     private final PlaceContributeRepository repository;
     private final String identitySessionUri;
@@ -83,10 +92,25 @@ public class PlaceContributeService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Dung lượng tệp phải từ 5 byte đến tối đa 10MB.");
         }
         String mimeType = detectAndValidateMime(bytes, declaredMime, "LICENSE".equals(kind));
+        byte[] storedBytes = bytes;
+        long storedSize = bytes.length;
+        String sha256;
+        String sanitizerVersion = null;
+        Instant sanitizedAt = null;
+        if (!"application/pdf".equals(mimeType)) {
+            ImageSanitizer.SanitizedImage clean = ImageSanitizer.sanitize(bytes, declaredMime, true);
+            storedBytes = clean.bytes();
+            mimeType = clean.mimeType();
+            storedSize = clean.byteSize();
+            sha256 = clean.checksum();
+            sanitizerVersion = clean.sanitizerVersion();
+            sanitizedAt = clean.sanitizedAt();
+        } else {
+            sha256 = sha256Hex(bytes);
+        }
         String safeName = sanitizeFilename(originalFilename, mimeType);
         UUID fileId = UUID.randomUUID();
-        String sha256 = sha256Hex(bytes);
-        repository.saveFile(fileId, actorId, kind, safeName, mimeType, bytes.length, sha256, bytes);
+        repository.saveFile(fileId, actorId, kind, safeName, mimeType, storedSize, sha256, storedBytes, sanitizerVersion, sanitizedAt);
 
         String url = "LICENSE".equals(kind)
                 ? "/api/catalog/api/v1/contribute-licenses/" + fileId
@@ -98,15 +122,33 @@ public class PlaceContributeService {
                 "kind", kind,
                 "file_name", safeName,
                 "mime_type", mimeType,
-                "byte_size", bytes.length);
+                "byte_size", storedSize);
     }
 
     public StoredFile readPublicImage(UUID fileId) {
+        return readPublicImage(null, fileId);
+    }
+
+    public StoredFile readPublicImage(Jwt jwt, UUID fileId) {
         var row = repository.findFile(fileId, "IMAGE");
+        boolean isPublic = repository.isContributeImagePubliclyVisible(fileId);
+        if (!isPublic) {
+            if (jwt == null || jwt.getSubject() == null || jwt.getSubject().isBlank()) {
+                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required");
+            }
+            UUID actorId = requireAuthenticatedUser(jwt);
+            var roles = jwt.getClaimAsStringList("roles");
+            boolean isAdmin = roles != null && roles.contains("ADMIN");
+            UUID ownerId = (UUID) row.get("owner_user_id");
+            if (!isAdmin && !actorId.equals(ownerId)) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Bạn không có quyền truy cập hình ảnh chưa duyệt này.");
+            }
+        }
         return new StoredFile(
                 (String) row.get("original_filename"),
                 (String) row.get("mime_type"),
-                (byte[]) row.get("file_bytes"));
+                (byte[]) row.get("file_bytes"),
+                isPublic);
     }
 
     public StoredFile readLicenseDocument(Jwt jwt, UUID fileId) {
@@ -167,6 +209,9 @@ public class PlaceContributeService {
         if (req.imageUrls() != null && req.imageUrls().size() > MAX_IMAGES) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Chỉ được phép tải lên tối đa 10 hình ảnh.");
         }
+        for (String imgUrl : cleanImages) {
+            validateOwnedContributeFile(actorId, imgUrl, "IMAGE", CONTRIBUTE_IMAGE_PATTERN);
+        }
 
         String branchLicenseUrl = trimToNull(req.branchLicenseUrl());
         if (isBusiness) {
@@ -178,6 +223,9 @@ public class PlaceContributeService {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                         "Cơ sở kinh doanh phải tải lên tối thiểu 1 hình ảnh (tối đa 10 ảnh).");
             }
+        }
+        if (branchLicenseUrl != null) {
+            validateOwnedContributeFile(actorId, branchLicenseUrl, "LICENSE", CONTRIBUTE_LICENSE_PATTERN);
         }
 
         String businessCategory = trimToNull(req.businessCategory());
@@ -324,6 +372,19 @@ public class PlaceContributeService {
         }
         List<String> cleanServices = req.services() != null ? sanitizeStringList(req.services(), 50) : null;
         List<String> cleanImages = req.retainedImageUrls() != null ? sanitizeStringList(req.retainedImageUrls(), MAX_IMAGES) : null;
+        if (cleanImages != null) {
+            var existing = repository.findContributionById(placeId);
+            @SuppressWarnings("unchecked")
+            List<String> originalImages = existing.get("image_urls") instanceof List<?> list
+                    ? list.stream().map(Object::toString).toList()
+                    : List.of();
+            for (String url : cleanImages) {
+                if (!originalImages.contains(url)) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                            "Danh sách ảnh giữ lại chỉ được chứa ảnh gốc của chính bài đóng góp này.");
+                }
+            }
+        }
 
         var updated = repository.quickEditAndApprove(
                 placeId,
@@ -456,6 +517,30 @@ public class PlaceContributeService {
         return actorId;
     }
 
+    private void validateOwnedContributeFile(
+            UUID actorId, String url, String expectedKind, java.util.regex.Pattern pattern) {
+        var matcher = pattern.matcher(url);
+        if (!matcher.matches()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "LICENSE".equals(expectedKind)
+                            ? "Đường dẫn giấy phép cơ sở không hợp lệ (chỉ chấp nhận tệp tải lên hệ thống)."
+                            : "Đường dẫn hình ảnh không hợp lệ (chỉ chấp nhận tệp tải lên hệ thống).");
+        }
+        UUID fileId = UUID.fromString(matcher.group(1));
+        Map<String, Object> file;
+        try {
+            file = repository.findFile(fileId, expectedKind);
+        } catch (ResponseStatusException notFound) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Không tìm thấy tệp tải lên tương ứng.");
+        }
+        UUID ownerId = (UUID) file.get("owner_user_id");
+        if (ownerId == null || !actorId.equals(ownerId)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "Bạn không có quyền sử dụng tệp tải lên của tài khoản khác.");
+        }
+    }
+
     static String detectAndValidateMime(byte[] bytes, String declaredMime, boolean allowPdf) {
         String declared = declaredMime == null ? "" : declaredMime.trim().toLowerCase(Locale.ROOT);
         if ("image/jpg".equals(declared)) {
@@ -464,9 +549,6 @@ public class PlaceContributeService {
         boolean isPdf = bytes.length >= 5 && Arrays.equals(Arrays.copyOf(bytes, 5), PDF_MAGIC);
         boolean isPng = bytes.length >= 8 && Arrays.equals(Arrays.copyOf(bytes, 8), PNG_MAGIC);
         boolean isJpeg = bytes.length >= 3 && (bytes[0] & 0xFF) == 0xFF && (bytes[1] & 0xFF) == 0xD8 && (bytes[2] & 0xFF) == 0xFF;
-        boolean isWebp = !allowPdf && bytes.length >= 12
-                && bytes[0] == 'R' && bytes[1] == 'I' && bytes[2] == 'F' && bytes[3] == 'F'
-                && bytes[8] == 'W' && bytes[9] == 'E' && bytes[10] == 'B' && bytes[11] == 'P';
 
         if (allowPdf && isPdf && (declared.isEmpty() || "application/pdf".equals(declared) || "application/octet-stream".equals(declared))) {
             return "application/pdf";
@@ -477,20 +559,16 @@ public class PlaceContributeService {
         if (isJpeg && (declared.isEmpty() || "image/jpeg".equals(declared) || "application/octet-stream".equals(declared))) {
             return "image/jpeg";
         }
-        if (isWebp && (declared.isEmpty() || "image/webp".equals(declared) || "application/octet-stream".equals(declared))) {
-            return "image/webp";
-        }
         throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                 allowPdf
                         ? "Giấy phép cơ sở chỉ chấp nhận định dạng PDF, JPG hoặc PNG (tối đa 10MB)."
-                        : "Hình ảnh địa điểm chỉ chấp nhận định dạng JPG, PNG hoặc WEBP (tối đa 10MB).");
+                        : "Hình ảnh địa điểm chỉ chấp nhận định dạng JPG hoặc PNG (tối đa 10MB). Ảnh WebP vui lòng chuyển sang JPG trước khi tải lên.");
     }
 
     private static String sanitizeFilename(String raw, String mimeType) {
         String ext = switch (mimeType) {
             case "application/pdf" -> ".pdf";
             case "image/png" -> ".png";
-            case "image/webp" -> ".webp";
             default -> ".jpg";
         };
         if (raw == null || raw.isBlank()) {

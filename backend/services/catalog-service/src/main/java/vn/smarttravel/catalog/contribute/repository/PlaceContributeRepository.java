@@ -45,17 +45,36 @@ public class PlaceContributeRepository {
             long byteSize,
             String sha256,
             byte[] fileBytes) {
+        saveFile(fileId, ownerUserId, fileKind, originalFilename, mimeType, byteSize, sha256, fileBytes, null, null);
+    }
+
+    @Transactional
+    public void saveFile(
+            UUID fileId,
+            UUID ownerUserId,
+            String fileKind,
+            String originalFilename,
+            String mimeType,
+            long byteSize,
+            String sha256,
+            byte[] fileBytes,
+            String sanitizerVersion,
+            Instant sanitizedAt) {
         UserMutationFence.acquire(db, ownerUserId);
         db.update("""
             INSERT INTO catalog.contribute_files(
-              file_id, owner_user_id, file_kind, original_filename, mime_type, byte_size, sha256, file_bytes
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            """, fileId, ownerUserId, fileKind, originalFilename, mimeType, byteSize, sha256, fileBytes);
+              file_id, owner_user_id, file_kind, original_filename, mime_type, byte_size, sha256, file_bytes,
+              sanitizer_version, sanitized_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+                fileId, ownerUserId, fileKind, originalFilename, mimeType, byteSize, sha256, fileBytes,
+                sanitizerVersion, sanitizedAt == null ? null : Timestamp.from(sanitizedAt));
     }
 
     public Map<String, Object> findFile(UUID fileId, String expectedKind) {
         var rows = db.queryForList("""
-            SELECT file_id, owner_user_id, file_kind, original_filename, mime_type, byte_size, sha256, file_bytes, created_at
+            SELECT file_id, owner_user_id, file_kind, original_filename, mime_type, byte_size, sha256, file_bytes,
+                   sanitizer_version, sanitized_at, created_at
             FROM catalog.contribute_files
             WHERE file_id = ? AND file_kind = ?
             """, fileId, expectedKind);
@@ -63,6 +82,25 @@ public class PlaceContributeRepository {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "File not found");
         }
         return rows.getFirst();
+    }
+
+    public boolean isContributeImagePubliclyVisible(UUID fileId) {
+        String url = "/api/catalog/api/v1/contribute-files/" + fileId;
+        Boolean visible = db.queryForObject("""
+            SELECT EXISTS (
+              SELECT 1 FROM catalog.places p
+              WHERE p.status = 'PUBLISHED'
+                AND p.image_urls @> jsonb_build_array(?::text)
+            ) OR EXISTS (
+              SELECT 1 FROM catalog.place_media pm
+              JOIN catalog.places p USING (place_id)
+              JOIN catalog.media_assets m USING (media_id)
+              WHERE p.status = 'PUBLISHED'
+                AND m.object_key = ?
+                AND m.moderation_status = 'APPROVED'
+            )
+            """, Boolean.class, url, url);
+        return Boolean.TRUE.equals(visible);
     }
 
     public UUID resolveGeographicUnitId(UUID requestedGeoId, double lat, double lon) {
@@ -393,7 +431,11 @@ public class PlaceContributeRepository {
         }
 
         UUID creator = current.get("created_by") instanceof UUID uid ? uid : adminId;
-        db.update("DELETE FROM catalog.place_media WHERE place_id = ?", placeId);
+        db.update("""
+            DELETE FROM catalog.place_media
+            WHERE place_id = ?
+              AND media_id NOT IN (SELECT media_id FROM catalog.place_media_submissions WHERE place_id = ?)
+            """, placeId, placeId);
         syncApprovedPlaceMedia(placeId, creator, finalImages);
 
         var fullCanonical = catalogRepository.place(placeId, false);
@@ -484,29 +526,70 @@ public class PlaceContributeRepository {
         return formatContributionRow(rows.getFirst());
     }
 
+    private static final java.util.regex.Pattern CONTRIBUTE_FILE_URL_PATTERN =
+            java.util.regex.Pattern.compile("^/api/catalog/api/v1/contribute-files/([0-9a-fA-F-]{36})$");
+
     private void syncApprovedPlaceMedia(UUID placeId, UUID actorId, List<String> imageUrls) {
         if (imageUrls == null || imageUrls.isEmpty()) {
             return;
         }
-        db.update("DELETE FROM catalog.place_media WHERE place_id = ?", placeId);
-        int sortOrder = 0;
+        // Preserve user-submitted photos in catalog.place_media_submissions (UC04-1).
+        db.update("""
+            DELETE FROM catalog.place_media
+            WHERE place_id = ?
+              AND media_id NOT IN (SELECT media_id FROM catalog.place_media_submissions WHERE place_id = ?)
+            """, placeId, placeId);
+        Integer nextOrderRow = db.queryForObject(
+                "SELECT COALESCE(MAX(sort_order), -1) + 1 FROM catalog.place_media WHERE place_id = ?",
+                Integer.class, placeId);
+        int sortOrder = nextOrderRow == null ? 0 : nextOrderRow;
         for (String rawUrl : imageUrls) {
             if (rawUrl == null || rawUrl.isBlank()) continue;
             String key = rawUrl.trim();
             if (key.startsWith("private/")) continue;
+
+            var matcher = CONTRIBUTE_FILE_URL_PATTERN.matcher(key);
+            if (!matcher.matches()) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid contribute image reference");
+            }
+            UUID fileId = UUID.fromString(matcher.group(1));
+            var fileRows = db.queryForList("""
+                SELECT mime_type, byte_size, sha256, sanitizer_version, sanitized_at
+                FROM catalog.contribute_files
+                WHERE file_id = ? AND file_kind = 'IMAGE'
+                """, fileId);
+            if (fileRows.isEmpty()) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Contribute image file not found");
+            }
+            var fileMeta = fileRows.getFirst();
+            String mimeType = Objects.toString(fileMeta.get("mime_type"), "image/jpeg");
+            long byteSize = ((Number) fileMeta.get("byte_size")).longValue();
+            String checksum = Objects.toString(fileMeta.get("sha256"), "");
+            String sanitizerVersion = (String) fileMeta.get("sanitizer_version");
+            Timestamp sanitizedAt = (Timestamp) fileMeta.get("sanitized_at");
+
             var existing = db.queryForList("SELECT media_id FROM catalog.media_assets WHERE object_key = ?", key);
             UUID mediaId;
             if (existing.isEmpty()) {
                 mediaId = UUID.randomUUID();
-                String checksum = sha256Hex(key.getBytes(StandardCharsets.UTF_8));
                 db.update("""
                     INSERT INTO catalog.media_assets(
-                      media_id, object_key, checksum, mime_type, byte_size, created_by, moderation_status
-                    ) VALUES (?, ?, ?, 'image/jpeg', 1024, ?, 'APPROVED')
-                    """, mediaId, key, checksum, actorId);
+                      media_id, object_key, checksum, mime_type, byte_size, created_by, moderation_status,
+                      sanitizer_version, sanitized_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, 'APPROVED', ?, ?)
+                    """, mediaId, key, checksum, mimeType, byteSize, actorId, sanitizerVersion, sanitizedAt);
             } else {
                 mediaId = (UUID) existing.getFirst().get("media_id");
-                db.update("UPDATE catalog.media_assets SET moderation_status = 'APPROVED' WHERE media_id = ?", mediaId);
+                db.update("""
+                    UPDATE catalog.media_assets
+                    SET moderation_status = 'APPROVED',
+                        checksum = ?,
+                        mime_type = ?,
+                        byte_size = ?,
+                        sanitizer_version = COALESCE(?, sanitizer_version),
+                        sanitized_at = COALESCE(?, sanitized_at)
+                    WHERE media_id = ?
+                    """, checksum, mimeType, byteSize, sanitizerVersion, sanitizedAt, mediaId);
             }
             db.update("INSERT INTO catalog.place_media(place_id, media_id, sort_order) VALUES (?, ?, ?) ON CONFLICT (place_id, media_id) DO NOTHING",
                     placeId, mediaId, sortOrder++);
