@@ -328,8 +328,60 @@ public class RankingEvaluationRepository {
     }
 
     public void markEvaluationRunFailed(UUID runId, String errorMessage) {
-        db.update("UPDATE intelligence.evaluation_runs SET status='FAILED', error_message=?, ended_at=now() WHERE eval_run_id=?",
+        db.update("""
+                UPDATE intelligence.evaluation_runs
+                SET status='FAILED', error_message=?,
+                    started_at=COALESCE(started_at, created_at, now()),
+                    ended_at=GREATEST(now(), COALESCE(started_at, created_at, now()))
+                WHERE eval_run_id=?
+                """,
                 errorMessage, runId);
+    }
+
+    public int recoverStaleEvaluationRuns(Set<UUID> activeIds) {
+        if (activeIds == null || activeIds.isEmpty()) {
+            return db.update("""
+                    UPDATE intelligence.evaluation_runs
+                    SET status='FAILED', error_message='WORKER_INTERRUPTED',
+                        started_at=COALESCE(started_at, created_at, now()),
+                        ended_at=GREATEST(now(), COALESCE(started_at, created_at, now()))
+                    WHERE status IN ('QUEUED','RUNNING')
+                      AND COALESCE(started_at, created_at) < now() - interval '15 minutes'
+                    """);
+        }
+        String placeholders = String.join(",", Collections.nCopies(activeIds.size(), "?"));
+        return db.update(
+                "UPDATE intelligence.evaluation_runs SET status='FAILED', error_message='WORKER_INTERRUPTED', "
+                        + "started_at=COALESCE(started_at, created_at, now()), "
+                        + "ended_at=GREATEST(now(), COALESCE(started_at, created_at, now())) "
+                        + "WHERE status IN ('QUEUED','RUNNING') "
+                        + "AND COALESCE(started_at, created_at) < now() - interval '15 minutes' "
+                        + "AND eval_run_id NOT IN (" + placeholders + ")",
+                activeIds.toArray()
+        );
+    }
+
+    public int recoverStaleTuningJobs(Set<UUID> activeIds) {
+        if (activeIds == null || activeIds.isEmpty()) {
+            return db.update("""
+                    UPDATE intelligence.tuning_jobs
+                    SET status='FAILED', error_message='WORKER_INTERRUPTED',
+                        started_at=COALESCE(started_at, created_at, now()),
+                        ended_at=GREATEST(now(), COALESCE(started_at, created_at, now()))
+                    WHERE status IN ('QUEUED','RUNNING')
+                      AND COALESCE(started_at, created_at) < now() - interval '15 minutes'
+                    """);
+        }
+        String placeholders = String.join(",", Collections.nCopies(activeIds.size(), "?"));
+        return db.update(
+                "UPDATE intelligence.tuning_jobs SET status='FAILED', error_message='WORKER_INTERRUPTED', "
+                        + "started_at=COALESCE(started_at, created_at, now()), "
+                        + "ended_at=GREATEST(now(), COALESCE(started_at, created_at, now())) "
+                        + "WHERE status IN ('QUEUED','RUNNING') "
+                        + "AND COALESCE(started_at, created_at) < now() - interval '15 minutes' "
+                        + "AND tuning_job_id NOT IN (" + placeholders + ")",
+                activeIds.toArray()
+        );
     }
 
     public List<Map<String, Object>> findEvaluationRunById(UUID runId) {
@@ -466,7 +518,13 @@ public class RankingEvaluationRepository {
     }
 
     public void markTuningJobFailed(UUID jobId, String errorMessage) {
-        db.update("UPDATE intelligence.tuning_jobs SET status='FAILED', error_message=?, ended_at=now() WHERE tuning_job_id=?",
+        db.update("""
+                UPDATE intelligence.tuning_jobs
+                SET status='FAILED', error_message=?,
+                    started_at=COALESCE(started_at, created_at, now()),
+                    ended_at=GREATEST(now(), COALESCE(started_at, created_at, now()))
+                WHERE tuning_job_id=?
+                """,
                 errorMessage, jobId);
     }
 

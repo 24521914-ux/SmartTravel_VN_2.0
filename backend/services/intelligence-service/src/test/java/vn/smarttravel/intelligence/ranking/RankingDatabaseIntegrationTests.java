@@ -58,6 +58,11 @@ class RankingDatabaseIntegrationTests {
     @Autowired RankingServingService serving;
     @Autowired RankingGovernanceService governance;
     @Autowired RankingEvaluationService evaluation;
+    @Autowired vn.smarttravel.intelligence.models.service.ModelService models;
+    @Autowired vn.smarttravel.intelligence.recommendations.service.BasicService basic;
+    @Autowired vn.smarttravel.intelligence.models.artifacts.ArtifactStore artifacts;
+    @Autowired RankingBackgroundExecutor bgExecutor;
+    @org.springframework.beans.factory.annotation.Value("${intelligence.artifact-root:.local/intelligence-artifacts}") String artifactRootPath;
 
     static HttpServer stub;
     static final Map<UUID, Boolean> visibility = new ConcurrentHashMap<>();
@@ -296,5 +301,158 @@ class RankingDatabaseIntegrationTests {
                 "relevance_grade", 3
         ))));
         assertThat(((Number) afterGrade.get("labeled_count")).intValue()).isEqualTo(1);
+    }
+
+    @Test
+    void cleanupRetentionAndGpsRoundingProtectActiveArtifactsAndLongTermSignals() throws Exception {
+        java.nio.file.Path root = java.nio.file.Path.of(artifactRootPath).toAbsolutePath().normalize();
+        String cfArtContent = "{\"kind\":\"cf_artifact\",\"tag\":\"" + UUID.randomUUID() + "\"}";
+        String cfLogContent = "{\"kind\":\"cf_log\",\"tag\":\"" + UUID.randomUUID() + "\"}";
+        String evalContent = "{\"kind\":\"eval_frozen\",\"tag\":\"" + UUID.randomUUID() + "\"}";
+        String orphanContent = "{\"kind\":\"orphan\",\"tag\":\"" + UUID.randomUUID() + "\"}";
+        String cfArtKey = artifacts.write(cfArtContent);
+        String cfLogKey = artifacts.write(cfLogContent);
+        String evalKey = artifacts.write(evalContent);
+        String orphanKey = artifacts.write(orphanContent);
+
+        UUID cfJobId = UUID.randomUUID();
+        UUID cfArtId = UUID.randomUUID();
+        UUID frozenDsId = UUID.randomUUID();
+        db.update("""
+                INSERT INTO intelligence.cf_build_jobs(job_id, status, code_revision, cutoff_at, logs_object_key, started_at, ended_at, created_by)
+                VALUES (?, 'SUCCEEDED', 'test-rev', now(), ?, now(), now(), ?)
+                """, cfJobId, cfLogKey, ADMIN);
+        db.update("""
+                INSERT INTO intelligence.cf_artifacts(artifact_id, job_id, version_tag, artifact_object_key, checksum, dataset_checksum, cutoff_at, user_count, item_count, edge_count, lifecycle_status, quality_status, created_by)
+                VALUES (?, ?, ?, ?, ?, ?, now(), 2, 2, 1, 'ACTIVE', 'QUALITY_PENDING', ?)
+                """, cfArtId, cfJobId, "cf-ret-" + UUID.randomUUID().toString().substring(0, 8), cfArtKey, hash(cfArtContent), hash("ds"), ADMIN);
+        db.update("""
+                INSERT INTO intelligence.eval_datasets(eval_dataset_id, name, dataset_kind, provenance_tier, status, artifact_object_key, checksum, created_by)
+                VALUES (?, 'FrozenRetention', 'JUDGMENT', 'HUMAN_LABELED', 'FROZEN', ?, ?, ?)
+                """, frozenDsId, evalKey, hash(evalContent), ADMIN);
+
+        java.nio.file.attribute.FileTime eightDaysAgo = java.nio.file.attribute.FileTime.from(Instant.now().minus(java.time.Duration.ofDays(8)));
+        for (String key : List.of(cfArtKey, cfLogKey, evalKey, orphanKey)) {
+            java.nio.file.Files.setLastModifiedTime(root.resolve(key), eightDaysAgo);
+        }
+
+        models.cleanup();
+        assertThat(java.nio.file.Files.exists(root.resolve(cfArtKey))).isTrue();
+        assertThat(java.nio.file.Files.exists(root.resolve(cfLogKey))).isTrue();
+        assertThat(java.nio.file.Files.exists(root.resolve(evalKey))).isTrue();
+        assertThat(java.nio.file.Files.exists(root.resolve(orphanKey))).isFalse();
+
+        // Retention on recommendation_requests (91d delete, 31d clear debug_payload, 29d keep) & interactions (100d SEARCH delete vs FAVORITE_ADDED keep)
+        UUID req91 = UUID.randomUUID(), req31 = UUID.randomUUID(), req29 = UUID.randomUUID();
+        db.update("INSERT INTO intelligence.recommendation_requests(request_id, session_id, mode, algorithm_version, criteria, top_n, debug_payload, created_at) VALUES (?, ?, 'BASIC', 'v1', '{}'::jsonb, 10, '{\"d\":1}'::jsonb, now() - interval '91 days')", req91, UUID.randomUUID());
+        db.update("INSERT INTO intelligence.recommendation_requests(request_id, session_id, mode, algorithm_version, criteria, top_n, debug_payload, created_at) VALUES (?, ?, 'BASIC', 'v1', '{}'::jsonb, 10, '{\"d\":2}'::jsonb, now() - interval '31 days')", req31, UUID.randomUUID());
+        db.update("INSERT INTO intelligence.recommendation_requests(request_id, session_id, mode, algorithm_version, criteria, top_n, debug_payload, created_at) VALUES (?, ?, 'BASIC', 'v1', '{}'::jsonb, 10, '{\"d\":3}'::jsonb, now() - interval '29 days')", req29, UUID.randomUUID());
+
+        UUID searchEvt = UUID.randomUUID(), favEvt = UUID.randomUUID();
+        db.update("INSERT INTO intelligence.interactions(event_id, user_id, place_id, event_type, session_id, occurred_at) VALUES (?, ?, NULL, 'SEARCH', ?, now() - interval '100 days')", searchEvt, USER, UUID.randomUUID());
+        db.update("INSERT INTO intelligence.interactions(event_id, user_id, place_id, event_type, session_id, occurred_at) VALUES (?, ?, ?, 'FAVORITE_ADDED', ?, now() - interval '100 days')", favEvt, USER, UUID.randomUUID(), UUID.randomUUID());
+
+        basic.retention();
+        assertThat(db.queryForObject("SELECT COUNT(*) FROM intelligence.recommendation_requests WHERE request_id = ?", Integer.class, req91)).isZero();
+        assertThat(db.queryForObject("SELECT debug_payload IS NULL FROM intelligence.recommendation_requests WHERE request_id = ?", Boolean.class, req31)).isTrue();
+        assertThat(db.queryForObject("SELECT debug_payload IS NOT NULL FROM intelligence.recommendation_requests WHERE request_id = ?", Boolean.class, req29)).isTrue();
+        assertThat(db.queryForObject("SELECT COUNT(*) FROM intelligence.interactions WHERE event_id = ?", Integer.class, searchEvt)).isZero();
+        assertThat(db.queryForObject("SELECT COUNT(*) FROM intelligence.interactions WHERE event_id = ?", Integer.class, favEvt)).isEqualTo(1);
+
+        // GPS rounding on stored recommendation_requests.criteria (2 decimal places)
+        seedPlace("GPS Round Place", 50_000.0, 5, 10.0, List.of("quiet"), 16.054456, 108.202167);
+        var rankRes = serving.rankPublic(null, read(json(Map.of(
+                "topN", 5,
+                "currency", "VND",
+                "origin", Map.of("latitude", 16.054456, "longitude", 108.202167)
+        ))));
+        UUID storedReqId = UUID.fromString(rankRes.get("recommendation_request_id").toString());
+        JsonNode storedCriteria = read(db.queryForObject("SELECT criteria::text FROM intelligence.recommendation_requests WHERE request_id = ?", String.class, storedReqId));
+        assertThat(storedCriteria.path("origin").path("latitude").asDouble()).isEqualTo(16.05);
+        assertThat(storedCriteria.path("origin").path("longitude").asDouble()).isEqualTo(108.2);
+    }
+
+    @Test
+    void qualityGateRequiresFrozenDatasetSnapshotReproAndStaleJobsRecoverSafely() throws Exception {
+        UUID placeA = seedPlace("Eval Place A", 40_000.0, 5, 10.0, List.of("quiet"), 16.05, 108.22);
+        UUID draftDs = (UUID) evaluation.createDataset(ADMIN, read(json(Map.of("name", "DraftGateDs", "dataset_kind", "JUDGMENT", "provenance_tier", "HUMAN_LABELED")))).get("eval_dataset_id");
+        evaluation.upsertJudgment(ADMIN, draftDs, read(json(Map.of("query_id", "q1", "scenario_group", "g1", "place_id", placeA, "relevance_grade", 3, "split", "TEST"))));
+
+        // DRAFT dataset rejected by startEvaluation
+        assertThatThrownBy(() -> evaluation.startEvaluation(ADMIN, read(json(Map.of("eval_dataset_id", draftDs, "baseline_mode", "HYBRID_V1", "split", "TEST")))))
+                .hasMessageContaining("DATASET_NOT_FROZEN");
+
+        // Freeze dataset, start eval, wait for completion, and check cohort_snapshot_id is recorded
+        evaluation.freezeDataset(ADMIN, draftDs);
+        UUID candidateCfg = (UUID) governance.createConfig(ADMIN, read(json(Map.of("name", "CandGate", "version_tag", "cand-gate-" + UUID.randomUUID().toString().substring(0, 6), "weights", Map.of("basic", 0.3, "content", 0.4, "collaborative", 0.1, "context", 0.2))))).get("config_version_id");
+        UUID otherCfg = (UUID) governance.createConfig(ADMIN, read(json(Map.of("name", "OtherGate", "version_tag", "other-gate-" + UUID.randomUUID().toString().substring(0, 6), "weights", Map.of("basic", 0.2, "content", 0.5, "collaborative", 0.1, "context", 0.2))))).get("config_version_id");
+
+        var evalStart = evaluation.startEvaluation(ADMIN, read(json(Map.of("eval_dataset_id", draftDs, "config_version_id", candidateCfg, "baseline_mode", "HYBRID_V1", "split", "TEST"))));
+        UUID evalRunId = (UUID) evalStart.get("eval_run_id");
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        String evalStatus = "QUEUED";
+        while (System.nanoTime() < deadline) {
+            evalStatus = String.valueOf(evaluation.getEvaluationRun(evalRunId).get("status"));
+            if ("SUCCEEDED".equals(evalStatus) || "FAILED".equals(evalStatus)) break;
+            Thread.sleep(25);
+        }
+        assertThat(evalStatus).isEqualTo("SUCCEEDED");
+
+        // Config mismatch rejected
+        assertThatThrownBy(() -> governance.validateConfig(ADMIN, otherCfg, read(json(Map.of("evaluation_run_id", evalRunId, "reviewer_note", "mismatch")))))
+                .hasMessageContaining("EVAL_CONFIG_MISMATCH");
+        // Without min-ndcg-lift (before QD-7), validateConfig stays QUALITY_PENDING
+        var validated = governance.validateConfig(ADMIN, candidateCfg, read(json(Map.of("evaluation_run_id", evalRunId, "reviewer_note", "pending qd7"))));
+        assertThat(validated.get("quality_status")).isEqualTo("QUALITY_PENDING");
+
+        // validateCfArtifact ignores client-supplied quality_status=PASSED
+        String cfJson = "{\"algorithm\":\"cf_item_v1\",\"neighbors\":{}}";
+        String cfKey = artifacts.write(cfJson);
+        UUID cfId = UUID.randomUUID();
+        db.update("""
+                INSERT INTO intelligence.cf_artifacts(artifact_id, version_tag, artifact_object_key, checksum, dataset_checksum, cutoff_at, user_count, item_count, edge_count, lifecycle_status, quality_status, is_demo_fixture, created_by)
+                VALUES (?, ?, ?, ?, ?, now(), 2, 2, 1, 'DRAFT', 'UNVALIDATED', false, ?)
+                """, cfId, "cf-val-" + UUID.randomUUID().toString().substring(0, 8), cfKey, hash(cfJson), hash("ds2"), ADMIN);
+        var cfValidated = governance.validateCfArtifact(ADMIN, cfId, read(json(Map.of("quality_status", "PASSED"))));
+        assertThat(cfValidated.get("quality_status")).isEqualTo("QUALITY_PENDING");
+
+        // Stale job recovery (> 15m) marks orphaned QUEUED/RUNNING as FAILED (WORKER_INTERRUPTED), leaves active job untouched
+        UUID staleEvalId = UUID.randomUUID(), staleTuneId = UUID.randomUUID(), staleCfId = UUID.randomUUID(), activeCfId = UUID.randomUUID();
+        db.update("""
+                INSERT INTO intelligence.evaluation_runs(eval_run_id, eval_dataset_id, config_version_id, baseline_mode, split, status, provenance_tier, code_revision, created_at, created_by)
+                VALUES (?, ?, ?, 'HYBRID_V1', 'TEST', 'QUEUED', 'HUMAN_LABELED', 'test', now() - interval '20 minutes', ?)
+                """, staleEvalId, draftDs, candidateCfg, ADMIN);
+        db.update("""
+                INSERT INTO intelligence.tuning_jobs(tuning_job_id, eval_dataset_id, base_config_version_id, strategy, seed, max_trials, status, code_revision, created_at, created_by)
+                VALUES (?, ?, ?, 'RANDOM', 42, 5, 'RUNNING', 'test', now() - interval '20 minutes', ?)
+                """, staleTuneId, draftDs, candidateCfg, ADMIN);
+        db.update("""
+                INSERT INTO intelligence.cf_build_jobs(job_id, status, code_revision, cutoff_at, created_at, created_by)
+                VALUES (?, 'QUEUED', 'test', now(), now() - interval '20 minutes', ?)
+                """, staleCfId, ADMIN);
+        db.update("""
+                INSERT INTO intelligence.cf_build_jobs(job_id, status, code_revision, cutoff_at, created_at, created_by)
+                VALUES (?, 'RUNNING', 'test', now(), now() - interval '20 minutes', ?)
+                """, activeCfId, ADMIN);
+
+        CountDownLatch releaseActive = new CountDownLatch(1);
+        try {
+            bgExecutor.registerAndSubmit(activeCfId, () -> {
+                try { releaseActive.await(5, TimeUnit.SECONDS); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
+            });
+            evaluation.recoverStaleJobs();
+            governance.recoverStaleCfJobs();
+        } finally {
+            releaseActive.countDown();
+        }
+
+        assertThat(db.queryForMap("SELECT status, error_message FROM intelligence.evaluation_runs WHERE eval_run_id = ?", staleEvalId))
+                .containsEntry("status", "FAILED").containsEntry("error_message", "WORKER_INTERRUPTED");
+        assertThat(db.queryForMap("SELECT status, error_message FROM intelligence.tuning_jobs WHERE tuning_job_id = ?", staleTuneId))
+                .containsEntry("status", "FAILED").containsEntry("error_message", "WORKER_INTERRUPTED");
+        assertThat(db.queryForMap("SELECT status, error_code, error_message FROM intelligence.cf_build_jobs WHERE job_id = ?", staleCfId))
+                .containsEntry("status", "FAILED").containsEntry("error_code", "WORKER_INTERRUPTED").containsEntry("error_message", "WORKER_INTERRUPTED");
+        assertThat(db.queryForObject("SELECT status FROM intelligence.cf_build_jobs WHERE job_id = ?", String.class, activeCfId))
+                .isEqualTo("RUNNING");
     }
 }

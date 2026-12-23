@@ -124,5 +124,11 @@ public class BasicRepository {
         for(var c:selected){String explanation=json(Map.of("components",c.components(),"missing",c.missing(),"fallback_reason",Objects.requireNonNullElse(reason,"NONE")));db.update("insert into intelligence.recommendation_results(request_id,place_id,rank,score,explanation,catalog_version) values(?,?,?,?,?::jsonb,?)",request,c.id(),++rank,c.score(),explanation,c.version());items.add(Map.of("place_id",c.id(),"score",c.score(),"explanation",explanation));}
         return Map.of("request_id",request,"version",version,"data_as_of",dataAsOf.toString(),"fallback",mode.equals("FALLBACK"),"items",items);
     }
-        public int retention(){db.update("delete from intelligence.interaction_rate_limits where window_start<now()-interval '1 day'");db.update("delete from intelligence.idempotency_records where expires_at<now()");return db.update("delete from intelligence.interactions where occurred_at<now()-interval '90 days'");}
+        public int retention(){
+            db.update("delete from intelligence.interaction_rate_limits where window_start<now()-interval '1 day'");
+            db.update("delete from intelligence.idempotency_records where expires_at<now()");
+            db.update("update intelligence.recommendation_requests set debug_payload=null where created_at<now()-interval '30 days' and debug_payload is not null");
+            db.update("delete from intelligence.recommendation_requests where created_at<now()-interval '90 days'");
+            return db.update("delete from intelligence.interactions where occurred_at<now()-interval '90 days' and event_type in ('SEARCH','PLACE_VIEW')");
+        }
 }

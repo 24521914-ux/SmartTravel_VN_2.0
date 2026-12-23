@@ -2,9 +2,12 @@ package vn.smarttravel.intelligence.ranking.service;
 
 import jakarta.annotation.PreDestroy;
 import java.util.Map;
+import java.util.Set;
+import java.util.HashSet;
 import java.util.UUID;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -31,18 +34,32 @@ public class RankingBackgroundExecutor {
     private final ConcurrentHashMap<UUID, Future<?>> runningFutures = new ConcurrentHashMap<>();
 
     public AtomicBoolean registerAndSubmit(UUID jobId, Runnable task) {
+        return registerAndSubmit(jobId, task, null);
+    }
+
+    public AtomicBoolean registerAndSubmit(UUID jobId, Runnable task, Consumer<Throwable> onRejected) {
         AtomicBoolean cancelled = new AtomicBoolean(false);
         cancelFlags.put(jobId, cancelled);
         Runnable submitAction = () -> {
-            Future<?> future = executor.submit(() -> {
-                try {
-                    task.run();
-                } finally {
-                    runningFutures.remove(jobId);
-                    cancelFlags.remove(jobId);
+            try {
+                Future<?> future = executor.submit(() -> {
+                    try {
+                        task.run();
+                    } finally {
+                        runningFutures.remove(jobId);
+                        cancelFlags.remove(jobId);
+                    }
+                });
+                runningFutures.put(jobId, future);
+            } catch (RejectedExecutionException rejected) {
+                runningFutures.remove(jobId);
+                cancelFlags.remove(jobId);
+                if (onRejected != null) {
+                    onRejected.accept(rejected);
+                } else {
+                    throw rejected;
                 }
-            });
-            runningFutures.put(jobId, future);
+            }
         };
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
@@ -62,6 +79,12 @@ public class RankingBackgroundExecutor {
             submitAction.run();
         }
         return cancelled;
+    }
+
+    public Set<UUID> activeJobIds() {
+        Set<UUID> active = new HashSet<>(runningFutures.keySet());
+        active.addAll(cancelFlags.keySet());
+        return active;
     }
 
     public boolean requestCancel(UUID jobId) {

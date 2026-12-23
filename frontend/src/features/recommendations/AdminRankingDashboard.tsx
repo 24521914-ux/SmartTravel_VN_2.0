@@ -112,6 +112,8 @@ export function AdminRankingDashboard({ travel }: AdminRankingDashboardProps) {
   const [wContext, setWContext] = useState('0.25');
   const [activateReason, setActivateReason] = useState('');
   const [activateAllowDemo, setActivateAllowDemo] = useState(false);
+  const [validateEvalRunId, setValidateEvalRunId] = useState('');
+  const [validateReviewerNote, setValidateReviewerNote] = useState('');
   const [analyticsHours, setAnalyticsHours] = useState(168);
 
   const runAction = useCallback(async (fn: () => Promise<void>) => {
@@ -1248,7 +1250,7 @@ export function AdminRankingDashboard({ travel }: AdminRankingDashboardProps) {
                             {String(ev.provenance_tier)}
                           </span>
                         </td>
-                        <td><span className="ark-pill">{String(ev.status)}</span></td>
+                        <td><span className="ark-pill">{String(ev.status)}</span>{ev.error_message ? <div style={{ fontSize: '0.75rem', color: 'var(--color-danger, #c2410c)' }}>{String(ev.error_message)}</div> : null}{ev.status === 'FAILED' && <Button type="button" variant="secondary" disabled={busy} onClick={() => void runAction(async () => { await adminRankingApi.startEvaluation(travel, { eval_dataset_id: String(ev.eval_dataset_id), config_version_id: ev.config_version_id ? String(ev.config_version_id) : undefined, baseline_mode: String(ev.baseline_mode ?? 'HYBRID_V1'), split: String(ev.split ?? 'VALIDATION') }); await refreshAll(); showToast('Đã chạy lại evaluation run.', 'success'); })}>Chạy lại</Button>}</td>
                         <td><strong>{fmt(m.ndcg_at_10, 4)}</strong></td>
                         <td>{fmt(m.precision_at_10, 4)}</td>
                         <td>{m.recall_at_10 == null ? '—' : fmt(m.recall_at_10, 4)}</td>
@@ -1276,7 +1278,7 @@ export function AdminRankingDashboard({ travel }: AdminRankingDashboardProps) {
                       <td>{String(tj.dataset_name)}</td>
                       <td>{String(tj.strategy)} · seed={String(tj.seed)}</td>
                       <td>{String(tj.completed_trials)} / {String(tj.max_trials)}</td>
-                      <td><span className="ark-pill">{String(tj.status)}</span></td>
+                      <td><span className="ark-pill">{String(tj.status)}</span>{tj.error_message ? <div style={{ fontSize: '0.75rem', color: 'var(--color-danger, #c2410c)' }}>{String(tj.error_message)}</div> : null}{tj.status === 'FAILED' && <Button type="button" variant="secondary" disabled={busy} onClick={() => void runAction(async () => { await adminRankingApi.startTuning(travel, { eval_dataset_id: String(tj.eval_dataset_id), strategy: String(tj.strategy ?? 'RANDOM'), seed: Number(tj.seed ?? 42), max_trials: Number(tj.max_trials ?? 12), allow_demo_tuning: Boolean(tj.is_demo_run) }); await refreshAll(); showToast('Đã chạy lại tuning job.', 'success'); })}>Chạy lại</Button>}</td>
                       <td>{tj.is_demo_run ? <span className="ark-pill is-warn">DEMO</span> : '—'}</td>
                       <td>{tj.best_config_version_id ? <code>{String(tj.best_config_version_id).slice(0, 8)}</code> : '—'}</td>
                       <td>
@@ -1373,7 +1375,7 @@ export function AdminRankingDashboard({ travel }: AdminRankingDashboardProps) {
                       {cfJobs.slice(0, 5).map(j => (
                         <tr key={String(j.job_id)}>
                           <td><code>{String(j.job_id).slice(0, 8)}</code></td>
-                          <td><span className="ark-pill">{String(j.status)}</span></td>
+                          <td><span className="ark-pill">{String(j.status)}</span>{j.error_message ? <div style={{ fontSize: '0.75rem', color: 'var(--color-danger, #c2410c)' }}>{String(j.error_message)}</div> : null}{j.status === 'FAILED' && <Button type="button" variant="secondary" disabled={busy} onClick={() => void runAction(async () => { await adminRankingApi.enqueueCfBuild(travel, { lambda: 10.0, top_k: 100 }); await refreshAll(); showToast('Đã chạy lại CF build job.', 'success'); })}>Chạy lại</Button>}</td>
                           <td>{String(j.progress_pct)}%</td>
                           <td>{String(j.created_at ?? '').slice(0, 19)}</td>
                         </tr>
@@ -1417,6 +1419,21 @@ export function AdminRankingDashboard({ travel }: AdminRankingDashboardProps) {
                 <span>Lý do Activate / Rollback (bắt buộc cho Audit Log)</span>
                 <input value={activateReason} onChange={e => setActivateReason(e.target.value)} placeholder="vd: Activate challenger sau khi kiểm tra validation" />
               </label>
+              <label className="ark-field">
+                <span>Evaluation Run dùng khi Validate (tùy chọn)</span>
+                <select value={validateEvalRunId} onChange={e => setValidateEvalRunId(e.target.value)}>
+                  <option value="">Không gắn evaluation run (giữ QUALITY_PENDING)</option>
+                  {evaluations.filter(ev => ev.status === 'SUCCEEDED').map(ev => (
+                    <option key={String(ev.eval_run_id)} value={String(ev.eval_run_id)}>
+                      {`${String(ev.dataset_name)} · ${String(ev.baseline_mode)} / ${String(ev.split)} · ${String(ev.eval_run_id).slice(0, 8)}`}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="ark-field">
+                <span>Ghi chú người duyệt (bắt buộc để xét PASSED)</span>
+                <input value={validateReviewerNote} onChange={e => setValidateReviewerNote(e.target.value)} placeholder="vd: Đã rà kết quả TEST so sánh baseline" />
+              </label>
               <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: '0.82rem', alignSelf: 'end', paddingBottom: 8 }}>
                 <input type="checkbox" checked={activateAllowDemo} onChange={e => setActivateAllowDemo(e.target.checked)} />
                 Cho phép Activate ở chế độ DEMO (khi chưa qua Human Quality Gate)
@@ -1438,7 +1455,10 @@ export function AdminRankingDashboard({ travel }: AdminRankingDashboardProps) {
                         <td className="ark-row-actions">
                           {c.lifecycle_status === 'DRAFT' && (
                             <Button type="button" variant="secondary" disabled={busy} onClick={() => void runAction(async () => {
-                              await adminRankingApi.validateConfig(travel, id);
+                              const payload: Record<string, unknown> = {};
+                              if (validateEvalRunId) payload.evaluation_run_id = validateEvalRunId;
+                              if (validateReviewerNote.trim()) payload.reviewer_note = validateReviewerNote.trim();
+                              await adminRankingApi.validateConfig(travel, id, payload);
                               await refreshAll();
                               showToast('Đã validate cấu hình.', 'success');
                             })}>Validate</Button>

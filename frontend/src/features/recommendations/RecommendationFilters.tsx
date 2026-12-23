@@ -236,8 +236,8 @@ export function RecommendationFilters({
           ...filters,
           origin: {
             label: text('Vị trí hiện tại của bạn', 'Your current location'),
-            latitude: pos.coords.latitude,
-            longitude: pos.coords.longitude,
+            latitude: Math.round(pos.coords.latitude * 1000) / 1000,
+            longitude: Math.round(pos.coords.longitude * 1000) / 1000,
             source: 'geolocation',
           },
           radiusKm: filters.radiusKm || '5',

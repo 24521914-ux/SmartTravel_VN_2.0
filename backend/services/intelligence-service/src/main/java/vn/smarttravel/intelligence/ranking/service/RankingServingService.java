@@ -76,6 +76,26 @@ public class RankingServingService {
         return data.loadPublicStats();
     }
 
+    static JsonNode redactCriteriaCoordinates(JsonNode input) {
+        if (input == null || !input.isObject()) return input;
+        com.fasterxml.jackson.databind.node.ObjectNode copy = ((com.fasterxml.jackson.databind.node.ObjectNode) input).deepCopy();
+        roundCoordField(copy, "latitude");
+        roundCoordField(copy, "longitude");
+        JsonNode origin = copy.get("origin");
+        if (origin instanceof com.fasterxml.jackson.databind.node.ObjectNode originObj) {
+            roundCoordField(originObj, "latitude");
+            roundCoordField(originObj, "longitude");
+        }
+        return copy;
+    }
+
+    private static void roundCoordField(com.fasterxml.jackson.databind.node.ObjectNode obj, String field) {
+        JsonNode node = obj.get(field);
+        if (node != null && node.isNumber() && Double.isFinite(node.asDouble())) {
+            obj.put(field, Math.round(node.asDouble() * 100.0) / 100.0);
+        }
+    }
+
     @Transactional
     public Map<String, Object> rankPublic(UUID userId, JsonNode input) {
         long startNanos = System.nanoTime();
@@ -132,6 +152,7 @@ public class RankingServingService {
             Map<String, Object> debugPayload = buildDebugPayload(request, output, verified, deployment, visibilityRejected, latencyMs);
 
             String mode = output.fallbackUsed() ? "FALLBACK" : "BASIC";
+            String sanitizedCriteriaJson = json(redactCriteriaCoordinates(input));
             List<Map<String, Object>> publicResults = new ArrayList<>(verified.size());
             if (verified.isEmpty()) {
                 servingRepo.insertEmptyRecommendationRequest(
@@ -140,7 +161,7 @@ public class RankingServingService {
                         sessionId,
                         mode,
                         "hybrid-v1:" + deployment.config().versionTag(),
-                        json(input),
+                        sanitizedCriteriaJson,
                         request.topN(),
                         latencyMs,
                         output.fallbackReason(),
@@ -179,7 +200,7 @@ public class RankingServingService {
                         sessionId,
                         mode,
                         "hybrid-v1:" + deployment.config().versionTag(),
-                        json(input),
+                        sanitizedCriteriaJson,
                         request.topN(),
                         latencyMs,
                         output.fallbackReason(),
