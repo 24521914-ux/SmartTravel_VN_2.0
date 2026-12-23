@@ -15,11 +15,17 @@ for (const name of ['auth', 'authPolicy', 'client', 'types', 'identity', 'travel
   const output = ts.transpileModule(input, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
   writeFileSync(resolve(directory, `${name}.js`), output.replace(/from '(.\/\w+)'/g, "from '$1.js'"));
 }
+{
+  const routesInput = readFileSync(resolve(root, 'src/app/routes.ts'), 'utf8');
+  const routesOutput = ts.transpileModule(routesInput, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
+  writeFileSync(resolve(directory, 'routes.js'), routesOutput);
+}
 const { ApiClient } = await import(pathToFileURL(resolve(directory, 'client.js')));
 const { IdentityClient } = await import(pathToFileURL(resolve(directory, 'identity.js')));
 const { TravelClient } = await import(pathToFileURL(resolve(directory, 'travel.js')));
 const { memoryTokenStore } = await import(pathToFileURL(resolve(directory, 'auth.js')));
 const { resolveEmailVerificationState, resolveSocialProviderId, AUTH_POLICY_TTL_MS } = await import(pathToFileURL(resolve(directory, 'authPolicy.js')));
+const { isSection, resolveRoute } = await import(pathToFileURL(resolve(directory, 'routes.js')));
 const pair = (suffix = 'old') => ({ access_token: `access-${suffix}`, refresh_token: `refresh-${suffix}`, token_type: 'Bearer', expires_in: 600 });
 const response = value => new Response(JSON.stringify(value), { status: 200, headers: { 'Content-Type': 'application/json' } });
 const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; };
@@ -363,4 +369,29 @@ test('stale bearer on public catalog GET retries anonymously after throwing refr
   assert.deepEqual(authHeaders, ['Bearer access-expired', null]);
   assert.equal(result.items.length, 1);
   assert.equal(tokens.get(), null);
+});
+
+test('routes remove Kiểm duyệt section and redirect legacy /kiem-duyet paths to /quan-tri?tab=moderation', () => {
+  assert.equal(isSection('Kiểm duyệt'), false);
+  assert.equal(isSection('Quản trị'), true);
+  assert.deepEqual(
+    resolveRoute({ pathname: '/kiem-duyet', search: '', hash: '' }),
+    { section: 'Quản trị', canonicalUrl: '/quan-tri?tab=moderation' },
+  );
+  assert.deepEqual(
+    resolveRoute({ pathname: '/kiem-duyet/', search: '?source=test', hash: '#main-content' }),
+    { section: 'Quản trị', canonicalUrl: '/quan-tri?source=test&tab=moderation#main-content' },
+  );
+  assert.deepEqual(
+    resolveRoute({ pathname: '/app', search: '', hash: '#/Ki%E1%BB%83m%20duy%E1%BB%87t' }),
+    { section: 'Quản trị', canonicalUrl: '/quan-tri?tab=moderation' },
+  );
+  assert.deepEqual(
+    resolveRoute({ pathname: '/quan-tri', search: '?tab=users', hash: '' }),
+    { section: 'Quản trị', canonicalUrl: '/quan-tri?tab=users' },
+  );
+  assert.deepEqual(
+    resolveRoute({ pathname: '/khong-ton-tai', search: '', hash: '' }),
+    { section: null, canonicalUrl: null },
+  );
 });

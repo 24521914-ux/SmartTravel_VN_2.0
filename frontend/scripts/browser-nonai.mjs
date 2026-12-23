@@ -201,8 +201,17 @@ try {
   mark('business', 'Create business and submit verification');
   mark('async_ack', 'Verification UI displays pending review');
   await logout(); await login('admin');
-  await responsiveCheck('admin', 'Kiểm duyệt');
+  assert.equal(await page.getByRole('navigation').getByRole('button', { name: 'Kiểm duyệt', exact: true }).count(), 0);
   await responsiveCheck('admin', 'Quản trị');
+  await page.locator('[data-admin-tab="moderation"]').click();
+  await idle();
+  for (const width of [320, 390, 768, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `admin/Quản trị-Kiểm duyệt/${width} overflow`);
+    responsive.push({ role: 'admin', section: 'Quản trị-Kiểm duyệt', width, status: 'PASS' });
+  }
+  await page.screenshot({ path: resolve(output, 'admin-Quản trị-Kiểm duyệt.png'), fullPage: true });
+  assert.equal(await page.locator('[data-admin-tab="ranking"]').count(), 0);
   assert.equal(await page.locator('option[value=models]').count(), 0);
   await responsiveCheck('admin', 'Tài khoản');
   mark('admin', 'Moderation and source admin; model controls absent');

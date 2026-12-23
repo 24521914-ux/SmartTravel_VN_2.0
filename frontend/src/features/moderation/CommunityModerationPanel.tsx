@@ -1,12 +1,11 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { Badge, Icon, Button, RoundedSelect, ShortId, formatRelativeTime, localizeModerationStatus } from '../../shared/ui';
+import { useEffect, useRef, useState } from 'react';
+import { Badge, Icon, RoundedSelect, ShortId, formatRelativeTime, localizeModerationStatus } from '../../shared/ui';
 import type { TravelClient, Resource, Page } from '../../shared/api';
 import { apiClient, tokenStore } from '../../api/session';
 import { useToast } from '../../app/providers/ToastProvider';
 import { useAppPreferences } from '../../app/providers/AppPreferences';
-import { AdminApprovalDashboard } from './AdminApprovalDashboard';
 
-export interface ModerationConsoleProps {
+export interface CommunityModerationPanelProps {
   travel: TravelClient;
   busy?: boolean;
 }
@@ -79,7 +78,7 @@ function ProtectedReviewImage({ src, alt }: { src: string; alt: string }) {
   return <img src={resolvedSrc} alt={alt} />;
 }
 
-export function ModerationConsole({ travel, busy = false }: ModerationConsoleProps) {
+export function CommunityModerationPanel({ travel, busy = false }: CommunityModerationPanelProps) {
   const { showToast } = useToast();
   const { text, locale, formatCurrency } = useAppPreferences();
   const [items, setItems] = useState<Resource[]>([]);
@@ -88,7 +87,9 @@ export function ModerationConsole({ travel, busy = false }: ModerationConsolePro
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [mode, setMode] = useState<ModerationKind>('reviews');
-  const [reason, setReason] = useState('');
+  const [reasons, setReasons] = useState<Record<string, string>>({});
+  const [missingReasonId, setMissingReasonId] = useState<string | null>(null);
+  const reasonInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
 
   const isReviewMode = mode === 'reviews' || mode === 'approved-history' || mode === 'hidden-reviews';
 
@@ -200,14 +201,24 @@ export function ModerationConsole({ travel, busy = false }: ModerationConsolePro
 
   useEffect(() => {
     setItems([]);
+    setReasons({});
+    setMissingReasonId(null);
     void loadItems();
   }, [mode, travel]);
 
   async function handleReviewMediaDecision(reviewId: string, mediaId: string, action: 'APPROVE' | 'REJECT') {
+    const customReason = (reasons[reviewId] ?? '').trim();
+    if (action === 'REJECT' && !customReason) {
+      setMissingReasonId(reviewId);
+      setError(text('Vui lòng nhập lý do từ chối ảnh đính kèm trước khi xác nhận.', 'Please enter a reason before rejecting the attached photo.'));
+      reasonInputRefs.current[reviewId]?.focus();
+      return;
+    }
     setError('');
+    setMissingReasonId(null);
     setLoading(true);
     try {
-      const mediaReason = reason.trim() || (action === 'APPROVE' ? 'Ảnh hợp lệ' : 'Ảnh không đạt chuẩn');
+      const mediaReason = customReason || 'Ảnh hợp lệ';
       const updated = await apiClient.request<Resource>(
         'community',
         `/api/v1/admin/review-media/${encodeURIComponent(mediaId)}/moderate`,
@@ -239,26 +250,34 @@ export function ModerationConsole({ travel, busy = false }: ModerationConsolePro
   }
 
   async function handleModerateItem(item: Resource, action: string) {
-    const trimmedReason =
-      reason.trim() ||
-      (mode === 'approved-history' && action === 'HIDE'
-        ? 'Quản trị viên ẩn đánh giá đã duyệt'
-        : mode === 'hidden-reviews' && action === 'RESTORE'
-          ? 'Quản trị viên khôi phục đánh giá'
-          : mode === 'reports' && action === 'APPROVE'
-            ? 'Đã xác minh báo cáo và giữ nguyên đánh giá'
-            : mode === 'reports' && action === 'HIDE'
-              ? 'Xác nhận báo cáo đúng sự thật và ẩn đánh giá vi phạm'
-              : mode === 'reports' && action === 'REJECT'
-                ? 'Bỏ qua báo cáo không đủ căn cứ'
-                : '');
-    if (mode !== 'places' && !trimmedReason) {
-      setError(text('Nhập lý do trước khi lưu quyết định kiểm duyệt.', 'Please enter a moderation reason before saving.'));
+    const id = resourceId(item);
+    const customReason = (reasons[id] ?? '').trim();
+    if ((mode === 'reviews' || mode === 'contributions') && action === 'REJECT' && !customReason) {
+      setMissingReasonId(id);
+      setError(text('Vui lòng nhập lý do từ chối trước khi lưu quyết định.', 'Please enter a rejection reason before rejecting.'));
+      reasonInputRefs.current[id]?.focus();
       return;
     }
-    const id = resourceId(item);
+    const defaultReason =
+      mode === 'reviews' && action === 'APPROVE'
+        ? 'Đánh giá hợp lệ, đã duyệt'
+        : mode === 'contributions' && action === 'APPROVE'
+          ? 'Đề xuất hợp lệ, đã duyệt'
+          : mode === 'approved-history' && action === 'HIDE'
+            ? 'Quản trị viên ẩn đánh giá đã duyệt'
+            : mode === 'hidden-reviews' && action === 'RESTORE'
+              ? 'Quản trị viên khôi phục đánh giá'
+              : mode === 'reports' && action === 'APPROVE'
+                ? 'Đã xác minh báo cáo và giữ nguyên đánh giá'
+                : mode === 'reports' && action === 'HIDE'
+                  ? 'Xác nhận báo cáo đúng sự thật và ẩn đánh giá vi phạm'
+                  : mode === 'reports' && action === 'REJECT'
+                    ? 'Bỏ qua báo cáo không đủ căn cứ'
+                    : '';
+    const trimmedReason = customReason || defaultReason;
     const version = Number(item.version ?? 1);
     setError('');
+    setMissingReasonId(null);
     setLoading(true);
     try {
       if (mode === 'places') {
@@ -307,29 +326,15 @@ export function ModerationConsole({ travel, busy = false }: ModerationConsolePro
         }
       }
       setItems(prev => prev.filter(r => resourceId(r) !== id));
+      setReasons(prev => {
+        if (!(id in prev)) return prev;
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+      setMissingReasonId(prev => (prev === id ? null : prev));
     } catch (err) {
       setError(err instanceof Error ? err.message : text('Không lưu được quyết định.', 'Could not save moderation decision.'));
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function reviewBusiness(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const data = new FormData(e.currentTarget);
-    setError('');
-    setLoading(true);
-    try {
-      await travel.mutate(
-        'catalog',
-        `/admin/${String(data.get('kind'))}/${encodeURIComponent(String(data.get('verification')))}/review`,
-        { action: data.get('action'), reason: data.get('reason') },
-        'POST',
-        Number(data.get('version')),
-      );
-      showToast(text('Đã lưu quyết định xét duyệt.', 'Saved verification decision.'), 'success');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : text('Không lưu được quyết định.', 'Could not save decision.'));
     } finally {
       setLoading(false);
     }
@@ -343,69 +348,7 @@ export function ModerationConsole({ travel, busy = false }: ModerationConsolePro
   }
 
   return (
-    <div className="moderation-console-layout" style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-      {/* 1. CATALOG-SERVICE PLACE MODERATION & KYC HUB */}
-      <AdminApprovalDashboard travel={travel} apiClient={apiClient} defaultTab="contribute" />
-
-      <details className="travel-panel kyc-review-accordion" style={{ padding: '18px 24px' }}>
-        <summary style={{ fontWeight: 700, fontSize: '1.02rem', cursor: 'pointer', outline: 'none' }}>
-          {text(
-            'Xét duyệt hồ sơ xác minh doanh nghiệp & Yêu cầu quản lý địa điểm',
-            'Business Verification & Place Claim Review',
-          )}
-        </summary>
-        <form onSubmit={e => void reviewBusiness(e)} className="clay-form" style={{ marginTop: '16px', maxWidth: '520px' }}>
-          <div className="form-group">
-            <label htmlFor="verify-id">{text('Mã hồ sơ xác minh', 'Verification ID')}</label>
-            <input id="verify-id" name="verification" required placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" />
-          </div>
-          <div className="form-group">
-            <label htmlFor="verify-kind">{text('Loại hồ sơ', 'Record Type')}</label>
-            <RoundedSelect
-              id="verify-kind"
-              name="kind"
-              label={text('Loại hồ sơ', 'Record Type')}
-              defaultValue="business-verifications"
-              options={[
-                { value: 'business-verifications', label: text('Xác minh doanh nghiệp', 'Business Verification') },
-                { value: 'claims', label: text('Yêu cầu quản lý địa điểm', 'Place Claim') },
-                { value: 'change-requests', label: text('Yêu cầu sửa địa điểm', 'Place Change Request') },
-              ]}
-            />
-          </div>
-          <div className="form-group">
-            <label htmlFor="verify-version">{text('Phiên bản hồ sơ', 'Record Version')}</label>
-            <input id="verify-version" name="version" type="number" min="1" step="1" required />
-          </div>
-          <div className="form-group">
-            <label htmlFor="verify-action">{text('Quyết định', 'Decision')}</label>
-            <RoundedSelect
-              id="verify-action"
-              name="action"
-              label={text('Quyết định', 'Decision')}
-              defaultValue="APPROVE"
-              options={[
-                { value: 'APPROVE', label: text('Chấp thuận hồ sơ', 'Approve') },
-                { value: 'REJECT', label: text('Từ chối hồ sơ', 'Reject') },
-              ]}
-            />
-          </div>
-          <div className="form-group">
-            <label htmlFor="verify-reason">{text('Lý do nhận xét', 'Review Reason')}</label>
-            <input
-              id="verify-reason"
-              name="reason"
-              required
-              placeholder={text('Giấy tờ hợp lệ, đúng thông tin đăng ký...', 'Valid documentation...')}
-            />
-          </div>
-          <Button type="submit" disabled={loading || busy} icon="check">
-            {text('Lưu quyết định xác minh', 'Save Verification Decision')}
-          </Button>
-        </form>
-      </details>
-
-      {/* 2. COMMUNITY-SERVICE REVIEWS, APPROVED-HISTORY, REPORTS & CONTRIBUTIONS */}
+    <div className="moderation-console-layout" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
       {error && (
         <p role="alert" className="travel-error" style={{ margin: 0 }}>
           {error}
@@ -462,23 +405,6 @@ export function ModerationConsole({ travel, busy = false }: ModerationConsolePro
             </button>
           </div>
         </div>
-
-        {mode !== 'places' && (
-          <label htmlFor="moderation-reason" style={{ display: 'flex', flexDirection: 'column', gap: 6, fontWeight: 600, fontSize: '0.88rem' }}>
-            {text('Lý do kiểm duyệt', 'Moderation Reason')}
-            <input
-              id="moderation-reason"
-              value={reason}
-              onChange={e => setReason(e.target.value)}
-              maxLength={1024}
-              placeholder={text(
-                'Nhập ghi chú hoặc lý do kiểm duyệt (áp dụng cho thao tác duyệt, ẩn đánh giá hoặc bỏ qua)...',
-                'Enter moderation note or reason...',
-              )}
-              style={{ padding: '9px 12px', borderRadius: 10, border: '1px solid var(--color-border)' }}
-            />
-          </label>
-        )}
 
         {/* 1-Column Horizontal List View (70% Content Left · 30% Actions Right) */}
         <div className="moderation-queue-list" role="list">
@@ -672,8 +598,36 @@ export function ModerationConsole({ travel, busy = false }: ModerationConsolePro
                   )}
                 </div>
 
-                {/* Right Column (30%): Single-Row Action Buttons with Clear Visual Hierarchy */}
+                {/* Right Column (30%): Inline Reason Input & Action Buttons */}
                 <div className="moderation-row-actions">
+                  {mode !== 'places' && (
+                    <input
+                      ref={el => { reasonInputRefs.current[id] = el; }}
+                      type="text"
+                      className={`moderation-inline-reason${missingReasonId === id ? ' is-invalid' : ''}`}
+                      maxLength={1024}
+                      placeholder={
+                        mode === 'reviews' || mode === 'contributions'
+                          ? text('Lý do từ chối (bắt buộc khi từ chối)...', 'Rejection reason (required when rejecting)...')
+                          : mode === 'approved-history'
+                            ? text('Lý do ẩn đánh giá (tùy chọn)...', 'Reason to hide review (optional)...')
+                            : mode === 'hidden-reviews'
+                              ? text('Ghi chú khôi phục (tùy chọn)...', 'Restore note (optional)...')
+                              : text('Ghi chú xử lý báo cáo (tùy chọn)...', 'Report note (optional)...')
+                      }
+                      aria-label={`${text('Lý do kiểm duyệt cho', 'Moderation reason for')} ${rowHeading}`}
+                      aria-invalid={missingReasonId === id || undefined}
+                      value={reasons[id] ?? ''}
+                      onChange={e => {
+                        const val = e.target.value;
+                        setReasons(prev => ({ ...prev, [id]: val }));
+                        if (missingReasonId === id && val.trim()) {
+                          setMissingReasonId(null);
+                          setError('');
+                        }
+                      }}
+                    />
+                  )}
                   <div className="mod-action-group">
                     {mode === 'approved-history' ? (
                       <button

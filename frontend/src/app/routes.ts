@@ -7,7 +7,6 @@ export const SECTION_PATHS = {
   'Thông báo': '/thong-bao',
   'Tài khoản': '/tai-khoan',
   'Doanh nghiệp': '/doanh-nghiep',
-  'Kiểm duyệt': '/kiem-duyet',
   'Quản trị': '/quan-tri',
   'Đóng góp': '/dong-gop',
 } as const;
@@ -22,19 +21,33 @@ export function isSection(section: string): section is Section {
 export function resolveRoute({ pathname, search, hash }: Pick<Location, 'pathname' | 'search' | 'hash'>) {
   const path = pathname.replace(/\/+$/, '') || '/';
   const alias = path === '/' || path === '/app';
+  const isLegacyModerationPath = path === '/kiem-duyet';
   const matched = (Object.entries(SECTION_PATHS) as [Section, string][])
     .find(([, routePath]) => routePath === path);
 
-  if (!alias && !matched) return { section: null, canonicalUrl: null };
+  if (!alias && !matched && !isLegacyModerationPath) return { section: null, canonicalUrl: null };
 
   let legacySection: Section | null = null;
+  let isLegacyModerationHash = false;
   if (hash) {
     try {
       const decoded = decodeURIComponent(hash.replace(/^#\/?/, ''));
-      if (isSection(decoded)) legacySection = decoded;
+      if (decoded === 'Kiểm duyệt') {
+        isLegacyModerationHash = true;
+        legacySection = 'Quản trị';
+      } else if (isSection(decoded)) {
+        legacySection = decoded;
+      }
     } catch {
       // A malformed old bookmark must not prevent the application from loading.
     }
+  }
+
+  if (isLegacyModerationHash || (!legacySection && isLegacyModerationPath)) {
+    const params = new URLSearchParams(search);
+    if (!params.has('tab')) params.set('tab', 'moderation');
+    const canonicalUrl = `${SECTION_PATHS['Quản trị']}?${params.toString()}${isLegacyModerationHash ? '' : hash}`;
+    return { section: 'Quản trị' as const, canonicalUrl };
   }
 
   const section = legacySection ?? matched?.[0] ?? 'Khám phá';

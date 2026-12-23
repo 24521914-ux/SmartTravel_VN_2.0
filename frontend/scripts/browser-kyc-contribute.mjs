@@ -64,6 +64,7 @@ try {
         return route.fulfill({
           status: 202,
           contentType: 'application/json',
+          headers: { 'X-Email-Verification-Required': 'false' },
           body: JSON.stringify({ request_id: crypto.randomUUID(), status: 'ACCEPTED', version: 1 }),
         });
       }
@@ -460,10 +461,21 @@ try {
     assert.equal(contributedPayloads[0].imageUrls.length, 2);
     assert.ok(contributedPayloads[0].branchLicenseUrl);
 
-    // 4. Switch to ADMIN -> verify /kiem-duyet (Contribute Quick-Edit & Approve, KYC Approval, review_media, approved-history, Report Hidden), /thong-bao & /quan-tri!
+    // 4. Switch to ADMIN -> verify /kiem-duyet redirects to /quan-tri?tab=moderation, no duplicate approval hub, approval & moderation tabs, /thong-bao & users!
     currentSessionMode = 'ADMIN';
     await page.goto(`${baseUrl}/kiem-duyet`);
-    // Default tab on /kiem-duyet is Contribute Moderation (catalog-service)
+    await page.waitForFunction(() => window.location.pathname === '/quan-tri' && new URLSearchParams(window.location.search).get('tab') === 'moderation');
+    await page.locator('.moderation-console-layout').waitFor();
+    assert.equal(await page.locator('.admin-approval-hub').count(), 0, 'Moderation tab must not duplicate AdminApprovalDashboard');
+    assert.equal(
+      await page.getByRole('navigation', { name: /Điều hướng ứng dụng/i }).getByRole('button', { name: 'Kiểm duyệt', exact: true }).count(),
+      0,
+      'Navbar must not contain removed Kiểm duyệt item',
+    );
+
+    // Switch to Approval tab -> verify Contribute Quick-Edit & Approve, KYC Approval, and Catalog claim accordion
+    await page.locator('[data-admin-tab="approval"]').click();
+    await page.getByRole('tab', { name: /Duyệt Bài đóng góp/i }).click();
     await page.getByText('Làng Chài Nam Ô').waitFor();
     await page.getByRole('button', { name: /Sửa nhanh & Duyệt/i }).click();
     const drawer = page.getByRole('dialog', { name: /Sửa nhanh & Duyệt địa điểm/i });
@@ -480,18 +492,32 @@ try {
     await page.getByText('0312345678').waitFor();
     await page.getByRole('button', { name: /^Duyệt hồ sơ$/i }).click();
     assert.equal(kycDecisionBody.kyc_status, 'APPROVED');
+    assert.equal(await page.locator('.kyc-review-accordion').count(), 1, 'Catalog claim accordion must live under approval tab');
 
     // Verify top clearance below floating navbar (pt-28 / 112px)
     const mainPaddingTop = await page.locator('main.main-content').evaluate(el => parseFloat(getComputedStyle(el).paddingTop));
     assert.ok(mainPaddingTop >= 96, `Expected main-content paddingTop >= 96px, got ${mainPaddingTop}`);
 
-    // Verify Community review_media inline approval + approved-history direct Hide + Report Hide Review button!
+    // Switch back to Moderation tab -> verify per-card inline reason (reject requires reason, approve does not), review_media, approved-history & reports!
+    await page.locator('[data-admin-tab="moderation"]').click();
+    assert.equal(await page.locator('#moderation-reason').count(), 0, 'Global #moderation-reason input must be removed');
     await page.getByText(/Ảnh đính kèm review_media/i).waitFor();
-    await page.locator('#moderation-reason').fill('Kiểm duyệt chuẩn cộng đồng');
-    await page.locator('.moderation-card').getByRole('button', { name: /^Duyệt$/i }).click();
+    const pendingReviewCard = page.locator('.moderation-card').first();
+    const pendingReasonInput = pendingReviewCard.locator('input.moderation-inline-reason');
+
+    // Reject without reason must be blocked and mark inline input invalid
+    await pendingReviewCard.locator('.mod-action-group').getByRole('button', { name: /^Từ chối$/i }).click();
+    await page.locator('[role="alert"]').first().waitFor();
+    assert.equal(await pendingReasonInput.getAttribute('aria-invalid'), 'true');
+    assert.equal(reviewModerationBody, null, 'Reject without inline reason must not submit API request');
+    await page.getByText(/Đánh giá kèm ảnh review_media chờ duyệt/).first().waitFor();
+
+    // Approve without entering any reason must succeed and send a non-blank default reason
+    await pendingReviewCard.locator('.mod-action-group').getByRole('button', { name: /^Duyệt$/i }).click();
     await page.getByText(/Đánh giá kèm ảnh review_media chờ duyệt/).first().waitFor({ state: 'detached' });
     assert.equal(reviewMediaDecisionBody.action, 'APPROVE');
     assert.equal(reviewModerationBody.action, 'APPROVE');
+    assert.ok(String(reviewModerationBody.reason ?? '').trim().length > 0, 'Wire reason must remain non-blank for backend contract');
 
     await page.locator('#moderation-mode-select').click();
     await page.getByRole('listbox').locator('[role="option"][data-value="approved-history"]').click();
@@ -535,6 +561,13 @@ try {
     await page.getByText(/Nội dung vi phạm bị báo cáo/).first().waitFor({ state: 'detached' });
     assert.equal(reportModerationBody.action, 'HIDE');
 
+    // Verify All Modules renders exactly ONE approval hub and ONE moderation panel
+    await page.locator('[data-admin-tab="all"]').click();
+    await page.locator('.admin-approval-hub').waitFor();
+    await page.locator('.moderation-console-layout').waitFor();
+    assert.equal(await page.locator('.admin-approval-hub').count(), 1, 'All Modules must render AdminApprovalDashboard exactly once');
+    assert.equal(await page.locator('.moderation-console-layout').count(), 1, 'All Modules must render CommunityModerationPanel exactly once');
+
     // Verify /thong-bao displays notification with Moderator Reason!
     await page.goto(`${baseUrl}/thong-bao`);
     await page.getByText('Ảnh chụp Giấy phép ĐKDN bị mờ góc phải').waitFor();
@@ -547,7 +580,7 @@ try {
     // Verify 320px & 390px responsive widths (matching P02 browser-nonai.mjs) have zero horizontal overflow!
     for (const width of [320, 390]) {
       await page.setViewportSize({ width, height: 900 });
-      for (const route of ['/kiem-duyet', '/quan-tri', '/thong-bao', '/dong-gop']) {
+      for (const route of ['/quan-tri', '/quan-tri?tab=moderation', '/thong-bao', '/dong-gop']) {
         await page.goto(`${baseUrl}${route}`);
         await page.waitForTimeout(200);
         const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);

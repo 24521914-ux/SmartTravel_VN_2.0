@@ -197,10 +197,28 @@
 .moderation-row-actions {
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
+  align-items: stretch;
   justify-content: center;
   gap: 10px;
   min-width: 0;
+  width: 100%;
+}
+
+.moderation-inline-reason {
+  width: 100%;
+  min-height: 38px;
+  padding: 7px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-elevated, var(--color-surface));
+  color: var(--color-text-primary);
+  font-size: 0.83rem;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.moderation-inline-reason.is-invalid {
+  border-color: var(--color-destructive);
+  box-shadow: 0 0 0 2px rgba(244, 63, 94, 0.18);
 }
 
 /* ==========================================================================
@@ -561,7 +579,7 @@
   cursor: pointer;
 }
 
-/* Review Media Moderation Strip inside /kiem-duyet */
+/* Review Media Moderation Strip inside /quan-tri (Community Moderation tab) */
 .review-media-mod-list {
   display: flex;
   flex-wrap: wrap;
@@ -670,7 +688,7 @@
   }
 
   .moderation-row-actions {
-    align-items: flex-start;
+    align-items: stretch;
   }
 
   .mod-action-group,

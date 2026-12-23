@@ -76,7 +76,7 @@ try {
   await idle();
   for (const width of [375, 768, 1440]) {
     await page.setViewportSize({ width, height: 1000 });
-    for (const section of ['Khám phá', 'Bản đồ', 'Bộ sưu tập', 'Chuyến đi', 'Thông báo', 'Tài khoản', 'Doanh nghiệp', 'Kiểm duyệt', 'Quản trị']) {
+    for (const section of ['Khám phá', 'Bản đồ', 'Bộ sưu tập', 'Chuyến đi', 'Thông báo', 'Tài khoản', 'Doanh nghiệp', 'Quản trị']) {
       await navigate(section);
       await capture(width + '-' + section);
     }

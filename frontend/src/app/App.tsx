@@ -22,21 +22,18 @@ const TripPlanner = lazy(() => preloadTripPlanner().then(m => ({ default: m.Trip
 const NotificationPanel = lazy(() => import('../features/notifications/NotificationPanel').then(m => ({ default: m.NotificationPanel })));
 const AccountPanel = lazy(() => import('../features/account/AccountPanel').then(m => ({ default: m.AccountPanel })));
 const BusinessPortal = lazy(() => import('../features/businesses/BusinessPortal').then(m => ({ default: m.BusinessPortal })));
-const ModerationConsole = lazy(() => import('../features/moderation/ModerationConsole').then(m => ({ default: m.ModerationConsole })));
-const AdminIngestionConsole = lazy(() => import('../features/ingestion/AdminIngestionConsole').then(m => ({ default: m.AdminIngestionConsole })));
-const AdminCatalogManager = lazy(() => import('../features/catalog/AdminCatalogManager').then(m => ({ default: m.AdminCatalogManager })));
 const ContributionsPanel = lazy(() => import('../features/contributions/ContributionsPanel').then(m => ({ default: m.ContributionsPanel })));
-const AdminUsersPanel = lazy(() => import('../features/account/AdminUsersPanel').then(m => ({ default: m.AdminUsersPanel })));
-const AdminMediaPanel = lazy(() => import('../features/catalog/AdminMediaPanel').then(m => ({ default: m.AdminMediaPanel })));
-const AdminRankingDashboard = lazy(() => import('../features/recommendations/AdminRankingDashboard').then(m => ({ default: m.AdminRankingDashboard })));
-const AdminApprovalDashboard = lazy(() => import('../features/moderation/AdminApprovalDashboard').then(m => ({ default: m.AdminApprovalDashboard })));
 const AdminWorkspace = lazy(() => import('../features/moderation/AdminWorkspace').then(m => ({ default: m.AdminWorkspace })));
 
 export function AppContent() {
   const { isAuthenticated, isLoading: authLoading, user } = useAuth();
   const { locale, text } = useAppPreferences();
   const { showToast } = useToast();
-  const [activeSection, setActiveSection] = useState(() => resolveRoute(window.location).section);
+  const [routeState, setRouteState] = useState(() => resolveRoute(window.location));
+  const activeSection = routeState.section;
+  const resolvedSearch = routeState.canonicalUrl
+    ? new URL(routeState.canonicalUrl, window.location.origin).search
+    : '';
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [suggestedPlace, setSuggestedPlace] = useState<Resource | null>(null);
   const [tripSuggestionsToken, setTripSuggestionsToken] = useState(0);
@@ -45,11 +42,11 @@ export function AppContent() {
   // Read direct links, browser history and legacy hash bookmarks through one resolver.
   useEffect(() => {
     function syncFromUrl() {
-      const { section, canonicalUrl } = resolveRoute(window.location);
-      if (canonicalUrl && canonicalUrl !== window.location.pathname + window.location.search + window.location.hash) {
-        window.history.replaceState(null, '', canonicalUrl);
+      const next = resolveRoute(window.location);
+      if (next.canonicalUrl && next.canonicalUrl !== window.location.pathname + window.location.search + window.location.hash) {
+        window.history.replaceState(null, '', next.canonicalUrl);
       }
-      setActiveSection(section);
+      setRouteState(next);
       setIsMenuOpen(false);
     }
     syncFromUrl();
@@ -69,7 +66,7 @@ export function AppContent() {
     }
     setIsMenuOpen(false);
     startTransition(() => {
-      setActiveSection(section);
+      setRouteState({ section, canonicalUrl: path });
       window.scrollTo({ top: 0, behavior: 'instant' });
     });
   }
@@ -82,7 +79,7 @@ export function AppContent() {
     setIsMenuOpen(false);
     setTripSuggestionsToken(n => n + 1);
     startTransition(() => {
-      setActiveSection('Chuyến đi');
+      setRouteState({ section: 'Chuyến đi', canonicalUrl: target });
     });
   }
 
@@ -152,7 +149,7 @@ export function AppContent() {
         </section>}
         {activeSection && activeSection !== 'Khám phá' && activeSection !== 'Gợi ý' && activeSection !== 'Bản đồ' && activeSection !== 'Bộ sưu tập' && !isTripStudio && activeSection !== 'Tài khoản' && <div style={{ marginBottom: '24px' }}>
           <h1 style={{ fontSize: '2.1rem', fontWeight: 800, color: 'var(--color-text-primary)' }}>
-            {text(activeSection, ({ 'Gợi ý': 'Recommendations', 'Bản đồ': 'Map', 'Bộ sưu tập': 'Collections', 'Chuyến đi': 'Trips', 'Tài khoản': 'Account', 'Thông báo': 'Notifications', 'Đóng góp': 'Contribute', 'Doanh nghiệp': 'Business', 'Kiểm duyệt': 'Moderation', 'Quản trị': 'Administration' } as Record<string, string>)[activeSection] ?? activeSection)}
+            {text(activeSection, ({ 'Gợi ý': 'Recommendations', 'Bản đồ': 'Map', 'Bộ sưu tập': 'Collections', 'Chuyến đi': 'Trips', 'Tài khoản': 'Account', 'Thông báo': 'Notifications', 'Đóng góp': 'Contribute', 'Doanh nghiệp': 'Business', 'Quản trị': 'Administration' } as Record<string, string>)[activeSection] ?? activeSection)}
           </h1>
         </div>}
 
@@ -248,13 +245,22 @@ export function AppContent() {
           <BusinessPortal travel={travelClient} />
         )}
 
-        {activeSection === 'Kiểm duyệt' && (
-          <ModerationConsole travel={travelClient} />
-        )}
-
-        {activeSection === 'Quản trị' && (
-          <AdminWorkspace travel={travelClient} apiClient={apiClient} />
-        )}
+        {activeSection === 'Quản trị' && (() => {
+          const params = new URLSearchParams(resolvedSearch);
+          const rawTab = params.get('tab');
+          const initialTab = rawTab && ['approval', 'moderation', 'users', 'catalog', 'ingestion', 'media', 'ranking', 'all'].includes(rawTab) && (rawTab !== 'ranking' || aiEnabled)
+            ? (rawTab as 'approval' | 'moderation' | 'users' | 'catalog' | 'ingestion' | 'media' | 'ranking' | 'all')
+            : 'approval';
+          const initialApprovalSubTab = params.get('sub') === 'contribute' ? 'contribute' : 'kyc';
+          return (
+            <AdminWorkspace
+              travel={travelClient}
+              apiClient={apiClient}
+              initialTab={initialTab}
+              initialApprovalSubTab={initialApprovalSubTab}
+            />
+          );
+        })()}
         {activeSection === 'Đóng góp' && <ContributionsPanel travel={travelClient} />}
         </Suspense>
       </main>

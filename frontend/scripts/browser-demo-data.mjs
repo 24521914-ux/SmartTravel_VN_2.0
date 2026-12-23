@@ -134,7 +134,7 @@ try {
   assert.ok(editorBusinesses.items.some(row => row.name === 'Du lịch Miền Trung Xanh'));
   pass('business editor membership persists with access to the same business');
   page = await login('manager');
-  await page.goto(`${base}/kiem-duyet`);
+  await page.goto(`${base}/quan-tri?tab=moderation`);
   const moderationSelect = page.getByRole('combobox', { name: /^Nội dung kiểm duyệt:/ });
   await moderationSelect.waitFor();
   const pendingReviews = await readAll(page, 'community', '/admin/reviews');
