@@ -7,8 +7,6 @@ import '@fontsource/be-vietnam-pro/800.css';
 import './shared/styles/theme.css';
 import './shared/styles/tokens.css';
 import './shared/styles/app.css';
-import './shared/styles/editorial.css';
-import './shared/styles/cinematic.css';
 import './shared/styles/components.css';
 import './shared/styles/preferences.css';
 import App from './app/App';

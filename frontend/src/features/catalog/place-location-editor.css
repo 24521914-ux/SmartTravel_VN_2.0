@@ -1,0 +1,53 @@
+/* Extracted from map-panel.css in Dot 4 for PlaceLocationEditor (migrated in Dot 6). */
+.location-editor {
+  padding: 18px;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+  display: grid;
+  gap: 12px;
+}
+
+.location-editor-search {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.location-editor-search input {
+  flex: 1;
+  min-width: 200px;
+}
+
+.location-candidates {
+  display: grid;
+  gap: 8px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.location-candidates button {
+  text-align: left;
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface-elevated);
+  color: var(--color-text-primary);
+  cursor: pointer;
+}
+
+.location-candidates button:hover {
+  border-color: var(--color-link);
+  background: var(--selection-bg);
+}
+
+.location-editor p {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--color-text-secondary);
+}
+
+.location-editor .interactive-map {
+  height: 320px;
+}

@@ -443,6 +443,135 @@
     }
   }
 
+  /* Scroll-reveal for editorial blocks on /kham-pha (Section 3.3.2 d) */
+  .ev-motion-ready [data-ev-reveal]:not(.is-revealed) {
+    opacity: 0;
+    transform: translateY(22px);
+  }
+  .ev-motion-ready [data-ev-reveal] {
+    transition: opacity var(--transition-reveal), transform var(--transition-reveal);
+    transition-delay: min(var(--ev-delay, 0ms), 180ms);
+  }
+  .ev-motion-ready [data-ev-reveal].is-revealed {
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  /* Hero headline rise — never starts at opacity: 0 so LCP is unblocked */
+  @keyframes st-hero-rise {
+    from { transform: translateY(10px); }
+    to { transform: translateY(0); }
+  }
+  .ev-line-rise {
+    display: inline-block;
+    animation: st-hero-rise 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  /* InteractiveMap & MarkerCluster v1.0 token styles */
+  .interactive-map-shell {
+    position: relative;
+    isolation: isolate;
+    border-radius: var(--radius-card);
+    overflow: hidden;
+    border: 1px solid var(--color-border);
+  }
+  .interactive-map {
+    min-height: 360px;
+    height: 100%;
+    width: 100%;
+    background: var(--color-surface-subtle);
+    color: var(--color-text-primary);
+  }
+  .interactive-map .leaflet-popup-content {
+    overflow-wrap: anywhere;
+    color: var(--color-text-primary);
+  }
+  .interactive-map .leaflet-popup-content p {
+    color: var(--color-text-secondary);
+    margin: 6px 0 0;
+  }
+  .travel-map-marker {
+    background: none;
+    border: 0;
+  }
+  .travel-map-marker span {
+    display: block;
+    width: 22px;
+    height: 22px;
+    margin: 4px;
+    border-radius: 50%;
+    background: var(--color-link);
+    border: 3px solid var(--color-surface);
+    box-shadow: var(--shadow-card);
+  }
+  .travel-map-marker span.is-selected {
+    background: var(--action-primary-bg);
+    border-color: var(--action-primary-fg);
+    transform: scale(1.2);
+  }
+  .travel-map-marker-pill .map-pill-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: auto;
+    height: auto;
+    margin: 0;
+    padding: 4px 10px;
+    border-radius: var(--radius-pill);
+    background: var(--brand-navy);
+    color: var(--footer-fg);
+    border: 2px solid var(--color-surface);
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 16px;
+    white-space: nowrap;
+    box-shadow: var(--shadow-card);
+  }
+  .travel-map-marker-pill .map-pill-badge.is-selected {
+    background: var(--action-primary-bg);
+    color: var(--action-primary-fg);
+    border-color: var(--action-primary-fg);
+    transform: scale(1.08);
+  }
+  .st-marker-cluster-wrapper {
+    background: none;
+    border: 0;
+  }
+  .st-marker-cluster {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 38px;
+    height: 38px;
+    border-radius: var(--radius-pill);
+    background: var(--brand-navy);
+    color: var(--footer-fg);
+    border: 2px solid var(--color-surface);
+    font-size: 13px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    box-shadow: var(--shadow-dropdown);
+  }
+  .map-tile-error {
+    position: absolute;
+    z-index: 1000;
+    bottom: 28px;
+    left: 12px;
+    right: 12px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 12px 14px;
+    background: var(--color-surface);
+    color: var(--color-text-primary);
+    border: 1px solid var(--color-border);
+    border-radius: 12px;
+    box-shadow: var(--shadow-dropdown);
+    font-size: 14px;
+  }
+
   /* Reduced motion for non-press-glass UI animations (keeps press-glass opacity 150ms) */
   @media (prefers-reduced-motion: reduce) {
     .animate-in,
@@ -451,10 +580,18 @@
     .st-toast-exit,
     .st-skeleton,
     .st-tab-trigger[data-state="active"]::after,
-    [data-slot="collapsible-content"] {
+    [data-slot="collapsible-content"],
+    [data-slot="accordion-content"],
+    .ev-line-rise {
       animation: none;
     }
     .st-nav-item-underline::after {
+      transition: none;
+    }
+    .ev-motion-ready [data-ev-reveal],
+    .ev-motion-ready [data-ev-reveal]:not(.is-revealed) {
+      opacity: 1;
+      transform: none;
       transition: none;
     }
     .st-place-card:hover .st-place-card-img,

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { InteractiveMap, validCoordinates } from '../places/InteractiveMap';
 import { addressAt, searchAddress, type GeocodedPlace } from '../places/geocoding';
+import './place-location-editor.css';
 
 export function PlaceLocationEditor({ name, address, latitude, longitude, area, onChange }: {
   name: string; address: string; latitude: unknown; longitude: unknown; area: string;

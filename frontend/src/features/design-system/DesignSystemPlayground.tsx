@@ -51,7 +51,14 @@ import {
 } from '../../shared/ui/Sheet';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../shared/ui/Tabs';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../../shared/ui/Tooltip';
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '../../shared/ui/Accordion';
+import { Checkbox } from '../../shared/ui/Checkbox';
+import { Pagination } from '../../shared/ui/Pagination';
+import { Popover, PopoverContent, PopoverTrigger } from '../../shared/ui/Popover';
+import { RadioGroup, RadioGroupItem } from '../../shared/ui/RadioGroup';
+import { Slider } from '../../shared/ui/Slider';
 import { ConfirmDialog, EmptyState, ErrorState, PageHeader, StatusBadge } from '../../shared/patterns';
+import { FilterSheet } from '../../shared/patterns/FilterSheet';
 
 export function DesignSystemPlayground() {
   const { theme, locale, toggleTheme, toggleLocale, text } = useAppPreferences();
@@ -59,6 +66,11 @@ export function DesignSystemPlayground() {
   const [date, setDate] = useState('2027-01-08');
   const [selectVal, setSelectVal] = useState('da-nang');
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [checkedSample, setCheckedSample] = useState(true);
+  const [radioVal, setRadioVal] = useState('PER_PERSON');
+  const [priceRange, setPriceRange] = useState<number[]>([100000, 800000]);
+  const [pageNum, setPageNum] = useState(2);
+  const [filterOpen, setFilterOpen] = useState(false);
 
   return (
     <TooltipProvider>
@@ -274,6 +286,81 @@ export function DesignSystemPlayground() {
                   </p>
                 </TabsContent>
               </Tabs>
+            </CardContent>
+          </Card>
+
+          <Card kind="panel">
+            <CardHeader>
+              <CardTitle>{text('Thành phần Đợt 4 (Khám phá & Gợi ý)', 'Dot 4 Controls (Discovery & Recommendations)')}</CardTitle>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-5">
+              <div className="flex flex-wrap items-center gap-6">
+                <label className="flex cursor-pointer items-center gap-2 text-[14px]">
+                  <Checkbox checked={checkedSample} onCheckedChange={v => setCheckedSample(v === true)} />
+                  <span>{text('Chỉ hiện điểm miễn phí', 'Free places only')}</span>
+                </label>
+
+                <RadioGroup value={radioVal} onValueChange={setRadioVal} className="flex flex-wrap items-center gap-4">
+                  <label className="flex cursor-pointer items-center gap-2 text-[14px]">
+                    <RadioGroupItem value="PER_PERSON" />
+                    <span>{text('Theo người', 'Per person')}</span>
+                  </label>
+                  <label className="flex cursor-pointer items-center gap-2 text-[14px]">
+                    <RadioGroupItem value="PER_VISIT" />
+                    <span>{text('Theo lượt', 'Per visit')}</span>
+                  </label>
+                </RadioGroup>
+
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <Button variant="outline" size="sm">{text('Mở Popover', 'Open Popover')}</Button>
+                  </PopoverTrigger>
+                  <PopoverContent>
+                    <p className="m-0 text-[14px] text-[var(--color-text-secondary)]">
+                      {text('Nội dung Popover chuẩn v1.0 (150ms vào/ra).', 'Standard v1.0 Popover content (150ms enter/exit).')}
+                    </p>
+                  </PopoverContent>
+                </Popover>
+
+                <Button variant="outline" size="sm" icon="filter" onClick={() => setFilterOpen(true)}>
+                  {text('Mở FilterSheet', 'Open FilterSheet')}
+                </Button>
+                <FilterSheet
+                  open={filterOpen}
+                  onOpenChange={setFilterOpen}
+                  title={text('Bộ lọc mẫu', 'Sample filters')}
+                  appliedCount={2}
+                  resultCount={18}
+                  onReset={() => setPriceRange([0, 2000000])}
+                >
+                  <p className="m-0 text-[14px] text-[var(--color-text-secondary)]">
+                    {text('Ngăn lọc chi tiết chuẩn dùng cho trang Gợi ý.', 'Reusable filter sheet for recommendations.')}
+                  </p>
+                </FilterSheet>
+              </div>
+
+              <div className="max-w-md">
+                <p className="mb-1 text-[13px] text-[var(--color-text-secondary)] tabular-nums">
+                  {priceRange[0].toLocaleString('vi-VN')} ₫ – {priceRange[1].toLocaleString('vi-VN')} ₫
+                </p>
+                <Slider
+                  min={0}
+                  max={2000000}
+                  step={50000}
+                  value={priceRange}
+                  onValueChange={setPriceRange}
+                  thumbLabels={[text('Giá tối thiểu', 'Min price'), text('Giá tối đa', 'Max price')]}
+                />
+              </div>
+
+              <Accordion type="single" collapsible className="rounded-[12px] border border-[var(--color-border)] px-2">
+                <AccordionItem value="item-1">
+                  <AccordionTrigger>{text('Câu hỏi mẫu 1', 'Sample question 1')}</AccordionTrigger>
+                  <AccordionContent>{text('Mở/đóng mượt 240ms / 180ms.', 'Smooth 240ms / 180ms accordion.')}</AccordionContent>
+                </AccordionItem>
+              </Accordion>
+
+              <Pagination currentPage={pageNum} totalPages={9} onPageChange={setPageNum} />
             </CardContent>
           </Card>
 

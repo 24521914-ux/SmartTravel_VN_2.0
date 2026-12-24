@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { Resource } from '../api';
 import { placeImageCandidates } from '../../features/places/media';
 import { useAppPreferences } from '../../app/providers/AppPreferences';
@@ -13,6 +13,9 @@ export interface PlaceCardProps {
   busy?: boolean;
   favoriteDisabled?: boolean;
   variant?: 'default' | 'compact' | 'voyage';
+  selected?: boolean;
+  footerSlot?: ReactNode;
+  imagePriority?: 'high' | 'auto';
   className?: string;
 }
 
@@ -39,6 +42,9 @@ export function PlaceCard({
   busy = false,
   favoriteDisabled = false,
   variant = 'default',
+  selected = false,
+  footerSlot,
+  imagePriority = 'auto',
   className,
 }: PlaceCardProps) {
   const { locale, text, formatCurrency } = useAppPreferences();
@@ -153,6 +159,7 @@ export function PlaceCard({
         className={cn(
           'place-card st-place-card group flex cursor-pointer items-stretch gap-3 overflow-hidden',
           'rounded-[20px] border border-[var(--color-border)] bg-[var(--color-surface)] p-2 shadow-[var(--shadow-card)]',
+          selected && 'border-[var(--color-link)] bg-[var(--selection-bg)]/40 ring-2 ring-[var(--color-link)]',
           className,
         )}
       >
@@ -163,7 +170,8 @@ export function PlaceCard({
               alt={name}
               width="240"
               height="240"
-              loading="lazy"
+              loading={imagePriority === 'high' ? 'eager' : 'lazy'}
+              fetchPriority={imagePriority}
               referrerPolicy="no-referrer"
               className="st-place-card-img h-full w-full object-cover"
               onError={() => setImageIndex(i => i + 1)}
@@ -198,6 +206,7 @@ export function PlaceCard({
               </span>
             ) : null}
           </div>
+          {footerSlot && <div className="mt-1 flex items-center justify-between gap-2">{footerSlot}</div>}
         </div>
       </article>
     );
@@ -211,6 +220,7 @@ export function PlaceCard({
         'place-card st-place-card group flex min-w-0 flex-col overflow-hidden',
         'rounded-[20px] border border-[var(--color-border)] bg-[var(--color-surface)] p-2 shadow-[var(--shadow-card)]',
         onSelect && !busy && 'cursor-pointer',
+        selected && 'border-[var(--color-link)] bg-[var(--selection-bg)]/40 ring-2 ring-[var(--color-link)]',
         className,
       )}
     >
@@ -221,7 +231,8 @@ export function PlaceCard({
             alt={name}
             width="640"
             height="480"
-            loading="lazy"
+            loading={imagePriority === 'high' ? 'eager' : 'lazy'}
+            fetchPriority={imagePriority}
             referrerPolicy="no-referrer"
             className="st-place-card-img h-full w-full object-cover"
             onError={() => setImageIndex(i => i + 1)}
@@ -284,6 +295,7 @@ export function PlaceCard({
             <Icon name="arrow" size={15} />
           </Button>
         </div>
+        {footerSlot && <div className="pt-1">{footerSlot}</div>}
       </div>
     </article>
   );

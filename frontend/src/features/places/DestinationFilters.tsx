@@ -1,8 +1,16 @@
 import { useEffect, type FormEvent } from 'react';
 import type { Resource } from '../../shared/api';
-import { Icon, RoundedSelect } from '../../shared/ui';
+import { Badge, Button, Icon, Input, Label } from '../../shared/ui';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '../../shared/ui/Select';
 import { useAppPreferences } from '../../app/providers/AppPreferences';
-import './destination-filters.css';
+
+const ALL_SENTINEL = '__ALL__';
 
 interface Props {
   query: string;
@@ -17,7 +25,18 @@ interface Props {
   busy: boolean;
 }
 
-export function DestinationFilters({ query, onQueryChange, filters, onFiltersChange, destinations, geographicUnits, appliedCount, onSubmit, onReset, busy }: Props) {
+export function DestinationFilters({
+  query,
+  onQueryChange,
+  filters,
+  onFiltersChange,
+  destinations,
+  geographicUnits,
+  appliedCount,
+  onSubmit,
+  onReset,
+  busy,
+}: Props) {
   const { locale, text } = useAppPreferences();
   const update = (key: string, value: string) => onFiltersChange({ ...filters, [key]: value });
   const unitsById = new Map(geographicUnits.map(unit => [String(unit.geographic_unit_id ?? unit.id), unit]));
@@ -25,9 +44,8 @@ export function DestinationFilters({ query, onQueryChange, filters, onFiltersCha
   const byName = (a: Resource, b: Resource) => displayName(a).localeCompare(displayName(b), locale);
   const provinces = geographicUnits.filter(unit => unit.level === 'PROVINCE').sort(byName);
   const provinceId = filters.geographicUnitId ?? '';
+
   const belongsToProvince = (id: string) => {
-    // An area must be strictly smaller than its province. Unknown/cyclic scopes
-    // fail closed rather than being guessed from a destination's display name.
     if (id === provinceId) return false;
     const seen = new Set<string>();
     let unit = unitsById.get(id);
@@ -39,80 +57,269 @@ export function DestinationFilters({ query, onQueryChange, filters, onFiltersCha
     }
     return false;
   };
-  const areas = provinceId ? destinations.filter(destination => {
-    const scopes = destination.geographic_unit_ids;
-    return !['INACTIVE', 'ARCHIVED'].includes(String(destination.status)) && Array.isArray(scopes) && scopes.length > 0 && scopes.every(id => belongsToProvince(String(id)));
-  }).sort(byName) : [];
+
+  const areas = provinceId
+    ? destinations
+        .filter(destination => {
+          const scopes = destination.geographic_unit_ids;
+          return (
+            !['INACTIVE', 'ARCHIVED'].includes(String(destination.status)) &&
+            Array.isArray(scopes) &&
+            scopes.length > 0 &&
+            scopes.every(id => belongsToProvince(String(id)))
+          );
+        })
+        .sort(byName)
+    : [];
+
   const validProvince = provinces.some(unit => String(unit.geographic_unit_id ?? unit.id) === provinceId);
   const validArea = areas.some(area => String(area.destination_id ?? area.id) === filters.destinationId);
+
   useEffect(() => {
     if (provinceId && !validProvince) onFiltersChange({ ...filters, geographicUnitId: '', destinationId: '' });
     else if (filters.destinationId && !validArea) onFiltersChange({ ...filters, destinationId: '' });
   }, [filters, onFiltersChange, provinceId, validProvince, validArea]);
-  const chooseProvince = (value: string) => {
+
+  const chooseProvince = (rawValue: string) => {
+    const value = rawValue === ALL_SENTINEL ? '' : rawValue;
     if (value !== provinceId) onFiltersChange({ ...filters, geographicUnitId: value, destinationId: '' });
   };
+
   const advancedCount = ['minPrice', 'maxPrice', 'minRating', 'lat', 'lon', 'radiusM'].filter(key => filters[key]).length;
+  const canReset = Boolean(query || Object.values(filters).some(Boolean) || appliedCount);
+
   return (
-    <form className="destination-finder" role="search" aria-label={text('Tìm điểm đến', 'Find destinations')} onSubmit={onSubmit} onInvalidCapture={event => {
-      // Reveal the invalid field synchronously before native validation focuses it.
-      const details = (event.target as HTMLElement).closest('details');
-      if (details) details.open = true;
-    }}>
-      <div className="finder-heading">
-        <span className="finder-eyebrow"><Icon name="compass" size={18} /> {text('HÀNH TRÌNH BẮT ĐẦU TỪ ĐÂY', 'YOUR JOURNEY STARTS HERE')}</span>
-        <span className="finder-caption">{text('Một nơi mới. Một trải nghiệm mới.', 'A new place. A new experience.')}</span>
-      </div>
-      <div className="finder-main">
-        <div className="finder-field">
-          <Icon name="pin" size={22} />
-          <span><span className="finder-label">{text('1 · Tỉnh thành', '1 · Province')}</span>
-            <RoundedSelect label={text('Tỉnh thành', 'Province')} value={provinceId} onChange={chooseProvince} options={[
-              { value: '', label: text('Tất cả tỉnh thành', 'All provinces') },
-              ...provinces.map(row => ({ value: String(row.geographic_unit_id ?? row.id), label: String(locale === 'en' ? row.name_en ?? row.name : row.name_vi ?? row.name) })),
-            ]} compact />
-          </span>
+    <form
+      className="destination-finder flex flex-col gap-3"
+      role="search"
+      aria-label={text('Tìm điểm đến', 'Find destinations')}
+      onSubmit={onSubmit}
+      onInvalidCapture={event => {
+        const details = (event.target as HTMLElement).closest('details');
+        if (details) details.open = true;
+      }}
+    >
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.25fr)_auto] lg:items-end">
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <Label htmlFor="finder-province" className="flex items-center gap-1.5 text-[13px] font-semibold text-[var(--color-heading)]">
+            <Icon name="pin" size={14} className="text-[var(--color-link)]" />
+            <span>{text('Tỉnh/thành', 'Province')}</span>
+          </Label>
+          <Select value={provinceId || ALL_SENTINEL} onValueChange={chooseProvince}>
+            <SelectTrigger id="finder-province" aria-label={text('Tỉnh thành', 'Province')} className="h-11 w-full">
+              <SelectValue placeholder={text('Tất cả tỉnh thành', 'All provinces')} />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL_SENTINEL}>{text('Tất cả tỉnh thành', 'All provinces')}</SelectItem>
+              {provinces.map(row => {
+                const id = String(row.geographic_unit_id ?? row.id);
+                return (
+                  <SelectItem key={id} value={id}>
+                    {String(locale === 'en' ? row.name_en ?? row.name : row.name_vi ?? row.name)}
+                  </SelectItem>
+                );
+              })}
+            </SelectContent>
+          </Select>
         </div>
-        <div className="finder-field" data-disabled={!provinceId || !areas.length || undefined}>
-          <Icon name="map" size={22} />
-          <span><span className="finder-label">{text('2 · Khu vực du lịch', '2 · Travel area')}</span>
-            <RoundedSelect label={text('Khu vực du lịch', 'Travel area')} value={filters.destinationId ?? ''} onChange={value => update('destinationId', value)} disabled={!provinceId || !areas.length} options={[
-              { value: '', label: !provinceId ? text('Chọn tỉnh thành trước', 'Choose a province first') : !areas.length ? text('Chưa có khu vực', 'No areas available') : text('Tất cả khu vực', 'All travel areas') },
-              ...areas.map(row => ({ value: String(row.destination_id ?? row.id), label: String(locale === 'en' ? row.name_en ?? row.name : row.name_vi ?? row.name) })),
-            ]} compact />
-          </span>
+
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <Label htmlFor="finder-area" className="flex items-center gap-1.5 text-[13px] font-semibold text-[var(--color-heading)]">
+            <Icon name="map" size={14} className="text-[var(--color-link)]" />
+            <span>{text('Khu vực du lịch', 'Travel area')}</span>
+          </Label>
+          <Select
+            value={filters.destinationId || ALL_SENTINEL}
+            onValueChange={raw => update('destinationId', raw === ALL_SENTINEL ? '' : raw)}
+            disabled={!provinceId || !areas.length}
+          >
+            <SelectTrigger id="finder-area" aria-label={text('Khu vực du lịch', 'Travel area')} className="h-11 w-full">
+              <SelectValue
+                placeholder={
+                  !provinceId
+                    ? text('Chọn tỉnh thành trước', 'Choose a province first')
+                    : !areas.length
+                      ? text('Chưa có khu vực', 'No areas available')
+                      : text('Tất cả khu vực', 'All travel areas')
+                }
+              />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL_SENTINEL}>
+                {!provinceId
+                  ? text('Chọn tỉnh thành trước', 'Choose a province first')
+                  : !areas.length
+                    ? text('Chưa có khu vực', 'No areas available')
+                    : text('Tất cả khu vực', 'All travel areas')}
+              </SelectItem>
+              {areas.map(row => {
+                const id = String(row.destination_id ?? row.id);
+                return (
+                  <SelectItem key={id} value={id}>
+                    {String(locale === 'en' ? row.name_en ?? row.name : row.name_vi ?? row.name)}
+                  </SelectItem>
+                );
+              })}
+            </SelectContent>
+          </Select>
         </div>
-        <label className="finder-field finder-keyword" htmlFor="destination-search">
-          <Icon name="search" size={22} />
-          <span><span className="finder-label">{text('3 · Tên địa điểm (tùy chọn)', '3 · Place name (optional)')}</span>
-            <input id="destination-search" type="search" placeholder={text('Thử tìm Hội An, Ninh Bình...', 'Try Hoi An, Ninh Binh...')} value={query} onChange={event => onQueryChange(event.target.value)} />
-          </span>
-        </label>
-        <button type="submit" className="finder-submit" disabled={busy}><Icon name="search" size={19} />{text('Tìm điểm đến', 'Search places')}</button>
+
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <Label htmlFor="destination-search" className="flex items-center gap-1.5 text-[13px] font-semibold text-[var(--color-heading)]">
+            <Icon name="search" size={14} className="text-[var(--color-link)]" />
+            <span>{text('Tên địa điểm', 'Place name')}</span>
+          </Label>
+          <Input
+            id="destination-search"
+            type="search"
+            placeholder={text('Thử tìm Hội An, Ninh Bình...', 'Try Hoi An, Ninh Binh...')}
+            value={query}
+            onChange={event => onQueryChange(event.target.value)}
+            className="h-11 w-full"
+          />
+        </div>
+
+        <Button
+          type="submit"
+          variant="primary"
+          size="md"
+          icon="search"
+          disabled={busy}
+          className="h-11 w-full whitespace-nowrap lg:w-auto"
+        >
+          {text('Tìm điểm đến', 'Search places')}
+        </Button>
       </div>
-      <div className="finder-bottom">
-        <details className="finder-advanced">
-          <summary><Icon name="filter" size={18} />{text('Bộ lọc nâng cao', 'More filters')}{advancedCount > 0 && <span className="finder-count">{advancedCount}</span>}<Icon name="chevronDown" size={14} /></summary>
-          <div className="finder-advanced-content">
-            <div className="finder-group-heading"><Icon name="price" size={20} /><div><h3>{text('Ngân sách & đánh giá', 'Budget & rating')}</h3><p>{text('Chọn khoảng giá phù hợp với chuyến đi của bạn.', 'Choose a price range that fits your trip.')}</p></div></div>
-            <div className="finder-budget-grid">
-              <label>{text('Giá tối thiểu', 'Minimum price')}<span className="finder-number"><input type="number" min="0" placeholder={text('Không giới hạn', 'No minimum')} value={filters.minPrice ?? ''} onChange={event => update('minPrice', event.target.value)} /><span aria-hidden="true">₫</span></span></label>
-              <label>{text('Giá tối đa', 'Maximum price')}<span className="finder-number"><input type="number" min={filters.minPrice || '0'} placeholder={text('Không giới hạn', 'No maximum')} value={filters.maxPrice ?? ''} onChange={event => update('maxPrice', event.target.value)} /><span aria-hidden="true">₫</span></span></label>
-              <div className="finder-rating-field"><span>{text('Đánh giá tối thiểu', 'Minimum rating')}</span><RoundedSelect label={text('Đánh giá tối thiểu', 'Minimum rating')} value={filters.minRating ?? ''} onChange={value => update('minRating', value)} options={[
-                { value: '', label: text('Tất cả đánh giá', 'Any rating') },
-                ...[0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5].map(rating => ({ value: String(rating), label: `${rating.toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-US')} ${text('sao trở lên', 'stars and up')}` })),
-              ]} /></div>
+
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+        <details className="finder-advanced group w-full sm:w-auto">
+          <summary className="inline-flex min-h-9 cursor-pointer list-none items-center gap-2 rounded-[10px] px-2 py-1 text-[14px] font-semibold text-[var(--color-link)] transition-colors hover:bg-[var(--selection-bg)] [&::-webkit-details-marker]:hidden">
+            <Icon name="filter" size={16} />
+            <span>{text('Bộ lọc nâng cao', 'More filters')}</span>
+            {advancedCount > 0 && (
+              <Badge variant="primary" className="tabular-nums">
+                {advancedCount}
+              </Badge>
+            )}
+            <Icon name="chevronDown" size={14} className="transition-transform duration-150 group-open:rotate-180" />
+          </summary>
+
+          <div className="mt-3 flex flex-col gap-4 rounded-[14px] border border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="finder-min-price">{text('Giá tối thiểu (₫)', 'Minimum price (₫)')}</Label>
+                <Input
+                  id="finder-min-price"
+                  type="number"
+                  min="0"
+                  placeholder={text('Không giới hạn', 'No minimum')}
+                  value={filters.minPrice ?? ''}
+                  onChange={event => update('minPrice', event.target.value)}
+                />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="finder-max-price">{text('Giá tối đa (₫)', 'Maximum price (₫)')}</Label>
+                <Input
+                  id="finder-max-price"
+                  type="number"
+                  min={filters.minPrice || '0'}
+                  placeholder={text('Không giới hạn', 'No maximum')}
+                  value={filters.maxPrice ?? ''}
+                  onChange={event => update('maxPrice', event.target.value)}
+                />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="finder-min-rating">{text('Đánh giá tối thiểu', 'Minimum rating')}</Label>
+                <Select
+                  value={filters.minRating || ALL_SENTINEL}
+                  onValueChange={raw => update('minRating', raw === ALL_SENTINEL ? '' : raw)}
+                >
+                  <SelectTrigger id="finder-min-rating" aria-label={text('Đánh giá tối thiểu', 'Minimum rating')} className="h-11 w-full">
+                    <SelectValue placeholder={text('Tất cả đánh giá', 'Any rating')} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={ALL_SENTINEL}>{text('Tất cả đánh giá', 'Any rating')}</SelectItem>
+                    {[0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5].map(rating => (
+                      <SelectItem key={rating} value={String(rating)}>
+                        {rating.toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-US')} {text('sao trở lên', 'stars and up')}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
             </div>
-            <div className="finder-nearby-heading"><Icon name="route" size={20} /><div><h3>{text('Tìm quanh một vị trí', 'Search near a location')}</h3><p>{text('Tùy chọn. Nhập tọa độ và bán kính để khám phá khu vực lân cận.', 'Optional. Enter coordinates and a radius to explore nearby places.')}</p></div></div>
-            <div className="finder-budget-grid">
-              <label>{text('Vĩ độ', 'Latitude')}<input type="number" min="-90" max="90" step="any" placeholder="10.7769" value={filters.lat ?? ''} required={Boolean(filters.lon || filters.radiusM)} onChange={event => update('lat', event.target.value)} /></label>
-              <label>{text('Kinh độ', 'Longitude')}<input type="number" min="-180" max="180" step="any" placeholder="106.7009" value={filters.lon ?? ''} required={Boolean(filters.lat || filters.radiusM)} onChange={event => update('lon', event.target.value)} /></label>
-              <label>{text('Bán kính (m)', 'Radius (m)')}<input type="number" min="1" placeholder="5000" value={filters.radiusM ?? ''} required={Boolean(filters.lat || filters.lon)} onChange={event => update('radiusM', event.target.value)} /></label>
+
+            <div className="grid grid-cols-1 gap-3 border-t border-[var(--color-border)] pt-3 sm:grid-cols-3">
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="finder-lat">{text('Vĩ độ', 'Latitude')}</Label>
+                <Input
+                  id="finder-lat"
+                  type="number"
+                  min="-90"
+                  max="90"
+                  step="any"
+                  placeholder="10.7769"
+                  value={filters.lat ?? ''}
+                  required={Boolean(filters.lon || filters.radiusM)}
+                  onChange={event => update('lat', event.target.value)}
+                />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="finder-lon">{text('Kinh độ', 'Longitude')}</Label>
+                <Input
+                  id="finder-lon"
+                  type="number"
+                  min="-180"
+                  max="180"
+                  step="any"
+                  placeholder="106.7009"
+                  value={filters.lon ?? ''}
+                  required={Boolean(filters.lat || filters.radiusM)}
+                  onChange={event => update('lon', event.target.value)}
+                />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="finder-radius">{text('Bán kính (m)', 'Radius (m)')}</Label>
+                <Input
+                  id="finder-radius"
+                  type="number"
+                  min="1"
+                  placeholder="5000"
+                  value={filters.radiusM ?? ''}
+                  required={Boolean(filters.lat || filters.lon)}
+                  onChange={event => update('radiusM', event.target.value)}
+                />
+              </div>
             </div>
-            <div className="finder-advanced-actions"><span>{text('Các lựa chọn được áp dụng khi bạn tìm kiếm.', 'Filters are applied when you search.')}</span><button type="submit" className="finder-apply" disabled={busy}>{text('Áp dụng bộ lọc', 'Apply filters')}<Icon name="arrow" size={18} /></button></div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <span className="text-[13px] text-[var(--color-text-secondary)]">
+                {text('Các lựa chọn được áp dụng khi bạn tìm kiếm.', 'Filters are applied when you search.')}
+              </span>
+              <Button type="submit" variant="secondary" size="sm" icon="arrow" disabled={busy}>
+                {text('Áp dụng bộ lọc', 'Apply filters')}
+              </Button>
+            </div>
           </div>
         </details>
-        <div className="finder-status" aria-live="polite"><span>{appliedCount ? text(`${appliedCount} điều kiện đang áp dụng`, `${appliedCount} filters active`) : text('Khám phá theo cách của bạn', 'Explore your way')}</span><button type="button" onClick={onReset} disabled={busy || !(query || Object.values(filters).some(Boolean) || appliedCount)}>{text('Đặt lại', 'Reset')}<Icon name="refresh" size={15} /></button></div>
+
+        <div className="ml-auto flex items-center gap-3 text-[13px] text-[var(--color-text-secondary)]" aria-live="polite">
+          <span>
+            {appliedCount
+              ? text(`${appliedCount} điều kiện đang áp dụng`, `${appliedCount} filters active`)
+              : text('Khám phá theo cách của bạn', 'Explore your way')}
+          </span>
+          <Button
+            type="button"
+            variant="subtle"
+            size="sm"
+            icon="refresh"
+            onClick={onReset}
+            disabled={busy || !canReset}
+          >
+            {text('Đặt lại', 'Reset')}
+          </Button>
+        </div>
       </div>
     </form>
   );

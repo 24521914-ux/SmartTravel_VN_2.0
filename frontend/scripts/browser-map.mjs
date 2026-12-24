@@ -45,8 +45,14 @@ try {
   for (const width of [375, 768, 1440]) {
     await page.setViewportSize({ width, height: 1000 });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+    if (width < 1024) {
+      await page.getByRole('button', { name: 'Bản đồ', exact: true }).click();
+    }
     await page.locator('.map-preview').scrollIntoViewIfNeeded();
     await page.screenshot({ path: fileURLToPath(new URL(`map-${width}.png`, output)), fullPage: true });
+    if (width < 1024) {
+      await page.getByRole('button', { name: 'Danh sách', exact: true }).click();
+    }
   }
   pass('map layout fits mobile tablet and desktop');
   await page.setViewportSize({ width: 1440, height: 1000 });

@@ -26,7 +26,7 @@ export function legacyCssLayerPlugin(): Plugin {
       if (!cleanId.endsWith('.css')) return null;
       if (cleanId.includes('/@fontsource/')) return null;
       if (cleanId.endsWith('/src/shared/styles/theme.css')) return null;
-      if (cleanId.includes('/leaflet/dist/leaflet.css')) {
+      if (cleanId.includes('/leaflet/dist/leaflet.css') || cleanId.includes('/leaflet.markercluster/dist/')) {
         return { code: wrapWithLayer(code, 'vendor'), map: null };
       }
       if (/\/frontend\/src\/.*\.css$/i.test(cleanId)) {

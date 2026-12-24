@@ -206,6 +206,7 @@ try {
   await page.getByRole('button', { name: 'Tìm điểm đến', exact: true }).click(); await idle();
   mark('loading_error_empty', 'Empty query result, visible busy state, 503 error, successful recovery');
   await responsiveCheck('user', 'Bản đồ');
+  await page.setViewportSize({ width: 1280, height: 900 });
   await page.getByRole('button', { name: 'Xem vị trí', exact: true }).first().click(); await idle();
   assert.match(await page.getByRole('link', { name: /Mở OpenStreetMap/ }).getAttribute('href'), /^https:\/\/www.openstreetmap.org\//);
   const map = page.getByRole('region', { name: 'Bản đồ địa điểm tương tác', exact: true });

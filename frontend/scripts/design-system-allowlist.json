@@ -9,18 +9,11 @@
     "src/features/contributions/contributions.css",
     "src/features/moderation/admin-approval.css",
     "src/features/notifications/NotificationPanel.tsx",
-    "src/features/places/PlaceDetailPage.tsx",
-    "src/features/places/destination-filters.css",
-    "src/features/places/explore-voyage.css",
-    "src/features/places/map-panel.css",
     "src/features/recommendations/AdminRankingDashboard.tsx",
     "src/features/recommendations/admin-ranking.css",
-    "src/features/recommendations/recommendations.css",
     "src/shared/media/normalizeImageForUpload.ts",
     "src/shared/styles/app.css",
-    "src/shared/styles/cinematic.css",
     "src/shared/styles/components.css",
-    "src/shared/styles/editorial.css",
     "src/shared/styles/preferences.css",
     "src/shared/styles/tokens.css"
   ],
@@ -38,35 +31,19 @@
     "src/features/moderation/AdminWorkspace.tsx",
     "src/features/moderation/CommunityModerationPanel.tsx",
     "src/features/notifications/NotificationPanel.tsx",
-    "src/features/places/CinematicSections.tsx",
-    "src/features/places/DestinationFilters.tsx",
-    "src/features/places/ExploreSection.tsx",
-    "src/features/places/InteractiveMap.tsx",
-    "src/features/places/MapPanel.tsx",
-    "src/features/places/PlaceDetailPage.tsx",
-    "src/features/recommendations/AddToTripModal.tsx",
-    "src/features/recommendations/AdminRankingDashboard.tsx",
-    "src/features/recommendations/RecommendationCard.tsx",
-    "src/features/recommendations/RecommendationFilters.tsx",
-    "src/features/recommendations/RecommendationSection.tsx"
+    "src/features/recommendations/AdminRankingDashboard.tsx"
   ],
   "playfair": [
     "src/features/collections/collections.css",
-    "src/shared/styles/cinematic.css",
     "src/shared/styles/tokens.css"
   ],
   "important": [
     "src/features/account/account-auth.css",
     "src/features/account/account-settings.css",
     "src/features/collections/collections.css",
-    "src/features/places/explore-voyage.css",
-    "src/features/places/map-panel.css",
-    "src/features/recommendations/recommendations.css",
     "src/features/trips/integration-layout.css",
     "src/shared/styles/app.css",
-    "src/shared/styles/cinematic.css",
     "src/shared/styles/components.css",
-    "src/shared/styles/editorial.css",
     "src/shared/styles/preferences.css"
   ]
 }

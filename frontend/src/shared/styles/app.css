@@ -760,3 +760,14 @@ input:focus, select:focus, textarea:focus {
   }
 }
 
+/* Shared layout helpers migrated from editorial.css/cinematic.css in Dot 4 */
+[hidden] {
+  display: none !important;
+}
+
+.main-content.main-content-landing {
+  max-width: none;
+  padding: 0;
+}
+
+
