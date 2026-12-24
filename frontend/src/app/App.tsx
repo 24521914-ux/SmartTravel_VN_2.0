@@ -3,6 +3,7 @@ import { AppPreferencesProvider, AuthProvider, ToastProvider, useAppPreferences,
 import { AppHeader, AppFooter, BackOfficeShell } from './layouts/LayoutShell';
 import { ExploreSection } from '../features/places/ExploreSection';
 import { AuthGate } from '../shared/patterns/AuthGate';
+import { PageLoading } from '../shared/patterns/PageLoading';
 import { Button } from '../shared/ui/Button';
 import { travelClient, apiClient, tokenStore } from '../api/session';
 import type { Resource } from '../shared/api';
@@ -107,18 +108,6 @@ export function AppContent() {
     }
   }
 
-  function handleNavigateToTripSuggestions() {
-    const target = `${SECTION_PATHS['Chuyến đi']}#goi-y-lich-trinh`;
-    if (window.location.pathname + window.location.search + window.location.hash !== target) {
-      window.history.pushState(null, '', target);
-    }
-    setIsMenuOpen(false);
-    setTripSuggestionsToken(n => n + 1);
-    startTransition(() => {
-      setRouteState({ section: 'Chuyến đi', canonicalUrl: target, tripId: null, dayId: null });
-    });
-  }
-
   function handleGuestStartFromTemplate(template: TripSuggestionTemplate) {
     try {
       sessionStorage.setItem(PENDING_TRIP_TEMPLATE_KEY, template.id);
@@ -187,7 +176,7 @@ export function AppContent() {
 
       <main className="main-content flex-1 w-full" id="main-content" tabIndex={-1}>
         {activeSection === null && (
-          <div className="mx-auto max-w-[1240px] px-4 py-12 sm:px-6 lg:px-8">
+          <div className="st-container py-12">
             <section className="flex flex-col items-start gap-4 rounded-[20px] border border-[var(--color-border)] bg-[var(--color-surface)] p-8 shadow-[var(--shadow-card)]">
               <h1 className="m-0 text-[28px] leading-[36px] font-bold text-[var(--color-heading)]">
                 {text('Không tìm thấy trang', 'Page not found')}
@@ -205,7 +194,7 @@ export function AppContent() {
           <h1 className="sr-only">{text('Tài khoản', 'Account')}</h1>
         )}
         {activeSection && activeSection !== 'Khám phá' && activeSection !== 'Gợi ý' && activeSection !== 'Bản đồ' && !(activeSection === 'Bộ sưu tập' && isAuthenticated) && activeSection !== 'Thông báo' && !(activeSection === 'Đóng góp' && isAuthenticated) && !isTripStudio && activeSection !== 'Tài khoản' && !isBackOffice && (
-          <div className="mx-auto max-w-[1240px] px-4 pt-8 sm:px-6 lg:px-8">
+          <div className="st-container pt-8">
             <h1 className="m-0 text-[32px] leading-[40px] font-bold tracking-[-0.02em] text-[var(--color-heading)]">
               {text(activeSection, ({ 'Gợi ý': 'Recommendations', 'Bản đồ': 'Map', 'Bộ sưu tập': 'Collections', 'Chuyến đi': 'Trips', 'Tài khoản': 'Account', 'Thông báo': 'Notifications', 'Đóng góp': 'Contribute', 'Doanh nghiệp': 'Business', 'Quản trị': 'Administration' } as Record<string, string>)[activeSection] ?? activeSection)}
             </h1>
@@ -213,13 +202,12 @@ export function AppContent() {
         )}
 
         {/* Section View Routing */}
-        <Suspense fallback={<p role="status">{text('Đang mở trang...', 'Opening page...')}</p>}>
+        <Suspense fallback={<PageLoading label={text('Đang mở trang...', 'Opening page...')} />}>
         {activeSection === 'Khám phá' && (
           <ExploreSection
             travel={travelClient}
             onNavigate={handleNavigate}
             onNavigateToTrip={place => { setSuggestedPlace(place ?? null); handleNavigate('Chuyến đi'); }}
-            onNavigateToTripSuggestions={handleNavigateToTripSuggestions}
           />
         )}
 
@@ -235,7 +223,7 @@ export function AppContent() {
         )}
 
         {activeSection === 'Bộ sưu tập' && (
-          authLoading ? <p role="status">{text('Đang kiểm tra đăng nhập...', 'Checking your account...')}</p> : !isAuthenticated ? (
+          authLoading ? <PageLoading label={text('Đang kiểm tra đăng nhập...', 'Checking your account...')} /> : !isAuthenticated ? (
             <AuthGate
               headingId="collections-auth-title"
               visualHeadingId="collections-auth-visual-title"
@@ -261,7 +249,7 @@ export function AppContent() {
         )}
 
         {activeSection === 'Chuyến đi' && (
-          authLoading ? <p role="status">{text('Đang kiểm tra đăng nhập...', 'Checking your account...')}</p> : !isAuthenticated ? (
+          authLoading ? <PageLoading label={text('Đang kiểm tra đăng nhập...', 'Checking your account...')} /> : !isAuthenticated ? (
             <div className="flex flex-col gap-6">
               <TripSuggestionsSection
                 isAuthenticated={false}
@@ -337,7 +325,7 @@ export function AppContent() {
           );
         })()}
         {activeSection === 'Đóng góp' && (
-          authLoading ? <p role="status">{text('Đang kiểm tra đăng nhập...', 'Checking your account...')}</p> : !isAuthenticated ? (
+          authLoading ? <PageLoading label={text('Đang kiểm tra đăng nhập...', 'Checking your account...')} /> : !isAuthenticated ? (
             <AuthGate
               headingId="contribute-auth-title"
               visualHeadingId="contribute-auth-visual-title"

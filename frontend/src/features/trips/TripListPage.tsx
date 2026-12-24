@@ -123,10 +123,7 @@ export function TripListPage({
         data-trip-id={id}
         className="flex flex-col gap-3 p-5 transition-shadow duration-200 hover:shadow-[var(--shadow-dropdown)]"
       >
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <h3 className="m-0 text-[18px] leading-[26px] font-bold text-[var(--color-heading)]">
-            {String(trip.name ?? text('Chuyến đi chưa đặt tên', 'Untitled trip'))}
-          </h3>
+        <div className="flex flex-col items-start gap-3">
           <div className="flex flex-wrap items-center gap-1.5">
             <StatusBadge
               status={BADGE_STATUS_MAP[cls.badgeKey] ?? 'INFO'}
@@ -136,21 +133,20 @@ export function TripListPage({
               <StatusBadge status="FAILED" label={text('Đã quá ngày', 'Past due')} />
             )}
           </div>
+          <h3 className="m-0 text-[20px] leading-[28px] font-semibold text-[var(--color-heading)]">
+            {String(trip.name ?? text('Chuyến đi chưa đặt tên', 'Untitled trip'))}
+          </h3>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 text-[13px] text-[var(--color-text-secondary)]">
-          <span className="inline-flex items-center gap-1">
-            <Icon name="calendar" size={14} />
+        <div className="flex flex-col gap-2 text-[14px] leading-[20px] text-[var(--color-text-secondary)]">
+          <span className="inline-flex items-center gap-2">
+            <Icon name="calendar" size={16} />
             {formatDateRangeCompact(trip.start_date, trip.end_date, locale)}
+            {daysCount !== null && ` · ${text(`${daysCount} ngày`, `${daysCount} days`)}`}
           </span>
-          {daysCount !== null && (
-            <span>
-              {text(`${daysCount} ngày`, `${daysCount} days`)}
-            </span>
-          )}
           {budget !== null && Number.isFinite(budget) && budget > 0 && (
-            <span className="tabular-nums font-medium text-[var(--color-text-primary)]">
-              {formatCurrency(budget, String(trip.currency ?? 'VND'))}
+            <span className="tabular-nums">
+              {text('Ngân sách', 'Budget')} {formatCurrency(budget, String(trip.currency ?? 'VND'))}
             </span>
           )}
         </div>
@@ -174,7 +170,7 @@ export function TripListPage({
   );
 
   return (
-    <div data-ui-v2 className="mx-auto flex w-full max-w-[1240px] flex-col gap-6 px-4 py-8 sm:px-6 lg:px-8">
+    <div data-ui-v2 className="st-container flex flex-col gap-6 py-8 lg:py-10">
       <PageHeader
         title={text('Chuyến đi', 'Trips')}
         description={text(

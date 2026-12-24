@@ -60,11 +60,13 @@ import {
   formatDayEyebrowDate,
   formatDurationShort,
   formatShortDayPillDate,
+  countInclusiveDays,
   todayInVietnam,
   type TripWarningCode,
 } from './tripDateUtils';
 import { useTripWorkspace } from './hooks/useTripWorkspace';
-import { TripMap, placeName, rowId } from './TripMap';
+import { TripMap, placeName, rowId, snapshot } from './TripMap';
+import { placeImageCandidates } from '../places/media';
 import { TripOverviewPanel } from './TripOverviewPanel';
 import { TripDestinations } from './TripDestinations';
 import { IntercityTransfers } from './IntercityTransfers';
@@ -126,6 +128,11 @@ function SortableStopRow({
   const name = placeName(item);
   const locked = Boolean(item.locked);
   const durationLabel = formatDurationShort(item.duration_minutes, locale);
+  const place = snapshot(item);
+  const address = typeof place.address === 'string' ? place.address : '';
+  const images = placeImageCandidates(place);
+  const [imageIndex, setImageIndex] = useState(0);
+  const image = images[imageIndex];
 
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id,
@@ -148,12 +155,12 @@ function SortableStopRow({
       data-item-id={id}
       onClick={onSelect}
       className={cn(
-        'flex items-center gap-2 rounded-[14px] border px-2.5 py-2.5 transition-colors duration-500 motion-reduce:transition-none',
+        'flex items-center gap-2 rounded-[16px] border px-2.5 py-2.5 sm:gap-3 sm:px-3 transition-colors duration-500 motion-reduce:transition-none',
         isDragging && 'opacity-40',
         highlighted
           ? 'border-[var(--color-link)] bg-[var(--selection-bg)]'
           : selected
-            ? 'border-[var(--color-link)] bg-[var(--color-surface)] shadow-[var(--shadow-card)]'
+            ? 'border-[var(--color-link)] bg-[var(--selection-bg)] shadow-[inset_0_0_0_1px_var(--color-link)]'
             : 'border-[var(--color-border)] bg-[var(--color-surface)]',
       )}
     >
@@ -174,14 +181,29 @@ function SortableStopRow({
       </Button>
 
       <span
-        className={cn(
-          'flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[13px] font-bold tabular-nums',
-          selected
-            ? 'bg-[var(--action-primary-bg)] text-[var(--action-primary-fg)]'
-            : 'bg-[var(--brand-navy)] text-[var(--footer-fg)]',
-        )}
+        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--brand-navy)] text-[13px] font-bold tabular-nums text-[var(--footer-fg)] dark:bg-[var(--color-link)] dark:text-[var(--brand-navy)]"
       >
         {index + 1}
+      </span>
+
+      <span
+        aria-hidden="true"
+        className="hidden h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-[12px] bg-[var(--color-surface-subtle)] text-[var(--color-text-secondary)] sm:flex"
+      >
+        {image ? (
+          <img
+            src={image}
+            alt=""
+            width="56"
+            height="56"
+            loading="lazy"
+            referrerPolicy="no-referrer"
+            className="h-full w-full object-cover"
+            onError={() => setImageIndex(i => i + 1)}
+          />
+        ) : (
+          <Icon name="compass" size={22} weight="light" />
+        )}
       </span>
 
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -199,9 +221,12 @@ function SortableStopRow({
             </span>
           )}
         </div>
-        <div className="flex flex-wrap items-center gap-2 text-[12px] text-[var(--color-text-secondary)]">
+        {address && (
+          <span className="truncate text-[13px] leading-[18px] text-[var(--color-text-secondary)]">{address}</span>
+        )}
+        <div className="flex flex-wrap items-center gap-2 text-[12px] text-[var(--color-text-secondary)] empty:hidden">
           {durationLabel && (
-            <span className="inline-flex items-center gap-1">
+            <span className="inline-flex items-center gap-1 xl:hidden">
               <Icon name="clock" size={12} />
               {durationLabel}
             </span>
@@ -211,6 +236,13 @@ function SortableStopRow({
           )}
         </div>
       </div>
+
+      {durationLabel && (
+        <span className="hidden shrink-0 items-center gap-1.5 text-[14px] leading-[20px] font-medium text-[var(--color-text-primary)] xl:inline-flex">
+          <Icon name="clock" size={15} className="text-[var(--color-text-secondary)]" />
+          {durationLabel}
+        </span>
+      )}
 
       <div className="flex shrink-0 items-center gap-0.5">
         <Button
@@ -242,9 +274,9 @@ function SortableStopRow({
           <Icon name="arrowDown" size={15} />
         </Button>
         <Button
-          variant="outline"
+          variant="subtle"
           size="sm"
-          className="min-h-9 px-2.5"
+          className="min-h-9 w-9 p-0"
           aria-label={text(`Chi tiết ${name}`, `Edit ${name}`)}
           onClick={e => {
             e.stopPropagation();
@@ -384,7 +416,7 @@ export function TripWorkspacePage({
 
   if (ws.loading && !ws.trip) {
     return (
-      <div data-ui-v2 className="mx-auto flex w-full max-w-[1360px] flex-col gap-4 px-4 py-6">
+      <div data-ui-v2 className="flex w-full flex-col gap-4 px-4 py-6 lg:px-6">
         <Skeleton className="h-12 w-full rounded-[14px]" />
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-[220px_1fr_420px]">
           <Skeleton className="h-64 rounded-[16px]" />
@@ -444,18 +476,19 @@ export function TripWorkspacePage({
           ? text('Cài đặt chuyến đi', 'Trip settings')
           : '';
 
+  const tripDays = countInclusiveDays(String(trip.start_date ?? ''), String(trip.end_date ?? ''));
   const tripBudget = trip.budget == null ? null : Number(trip.budget);
 
   return (
-    <div data-ui-v2 className="flex min-h-[calc(100dvh-64px)] w-full flex-col bg-[var(--color-background)] lg:min-h-[calc(100dvh-80px)]">
+    <div data-ui-v2 className="flex min-h-[calc(100dvh-64px)] w-full flex-col bg-[var(--color-background)] lg:h-[calc(100dvh-80px)] lg:min-h-[560px] lg:overflow-hidden">
       {/* Live region for keyboard/DnD reorder announcements */}
       <div aria-live="polite" aria-atomic="true" className="sr-only">
         {ws.liveAnnouncement}
       </div>
 
       {/* Level 1 — Single-row compact Trip Header */}
-      <div className="border-b border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 sm:px-5 lg:px-6">
-        <div className="mx-auto flex w-full max-w-[1440px] items-center justify-between gap-2">
+      <div className="bg-[var(--color-surface)] px-3 py-2 sm:px-5 lg:px-6">
+        <div className="flex w-full items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
             <Button
               variant="subtle"
@@ -467,22 +500,19 @@ export function TripWorkspacePage({
               <Icon name="arrowLeft" size={16} />
               <span className="hidden sm:inline">{text('Chuyến đi', 'Trips')}</span>
             </Button>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
+            <div className="flex min-w-0 items-center gap-3">
                 <h1 className="m-0 truncate text-[16px] leading-[22px] font-bold text-[var(--color-heading)] sm:text-[20px] sm:leading-[28px]">
                   {String(trip.name ?? '')}
                 </h1>
+                <span className="hidden shrink-0 text-[14px] leading-[20px] tabular-nums text-[var(--color-text-secondary)] md:inline">
+                  {formatDateRangeCompact(trip.start_date, trip.end_date, locale)}
+                  {tripDays !== null && ` · ${text(`${tripDays} ngày`, `${tripDays} days`)}`}
+                </span>
                 <StatusBadge
                   status={BADGE_STATUS_MAP[cls.badgeKey] ?? 'INFO'}
                   label={locale === 'en' ? cls.labelEn : cls.labelVi}
                   className="hidden sm:inline-flex"
                 />
-              </div>
-              <p className="m-0 hidden truncate text-[12px] text-[var(--color-text-secondary)] sm:block">
-                {formatDateRangeCompact(trip.start_date, trip.end_date, locale)}
-                {' · '}
-                {locale === 'en' ? cls.labelEn : cls.labelVi}
-              </p>
             </div>
           </div>
 
@@ -490,14 +520,15 @@ export function TripWorkspacePage({
             <span
               data-testid="trip-save-status"
               className={cn(
-                'inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[12px] font-semibold',
+                'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[14px] leading-[20px] font-semibold',
                 ws.sync === 'conflict' || ws.sync === 'failed'
                   ? 'bg-[var(--status-error-bg)] text-[var(--status-error-fg)]'
                   : ws.sync === 'editing' || ws.sync === 'saving'
                     ? 'bg-[var(--status-warning-bg)] text-[var(--status-warning-fg)]'
-                    : 'bg-[var(--status-success-bg)] text-[var(--status-success-fg)]',
+                    : 'text-[var(--status-success-fg)]',
               )}
             >
+              {(ws.sync === 'idle' || ws.sync === 'saved') && <Icon name="check" size={15} />}
               {syncLabel}
             </span>
 
@@ -515,9 +546,8 @@ export function TripWorkspacePage({
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button
-                  variant="outline"
+                  variant="subtle"
                   size="icon"
-                  className="min-h-9 min-w-9 sm:min-h-10 sm:min-w-10"
                   aria-label={text('Tùy chọn chuyến đi', 'Trip options')}
                   data-testid="trip-options-menu"
                 >
@@ -545,7 +575,7 @@ export function TripWorkspacePage({
 
       {/* Inline sync / notice banners */}
       {(ws.error || ws.notice) && (
-        <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-1.5 px-3 pt-2 sm:px-5 lg:px-6">
+        <div className="flex w-full flex-col gap-1.5 bg-[var(--color-surface)] px-3 pt-2 sm:px-5 lg:px-6">
           {ws.error && (
             <p role="alert" className="m-0 rounded-[12px] bg-[var(--status-error-bg)] px-3 py-2 text-[13px] font-medium text-[var(--status-error-fg)]">
               {ws.error}
@@ -563,10 +593,10 @@ export function TripWorkspacePage({
       <Tabs
         value={workspaceTab}
         onValueChange={v => setWorkspaceTab(v as 'itinerary' | 'overview')}
-        className="flex flex-1 flex-col"
+        className="flex min-h-0 flex-1 flex-col"
       >
         <div className="border-b border-[var(--color-border)] bg-[var(--color-surface)] px-3 sm:px-5 lg:px-6">
-          <div className="mx-auto flex w-full max-w-[1440px] items-center justify-between gap-2">
+          <div className="flex w-full items-center justify-between gap-2">
             <TabsList className="border-b-0" aria-label={text('Chế độ xem chuyến đi', 'Trip views')}>
               <TabsTrigger value="itinerary" className="min-h-10 px-3 py-2" data-testid="trip-tab-itinerary">
                 {text('Lịch trình', 'Itinerary')}
@@ -601,47 +631,50 @@ export function TripWorkspacePage({
         </div>
 
         {/* Tab 1: Itinerary (3-col Desktop / 1-col Mobile) */}
-        <TabsContent value="itinerary" className="mt-0 flex-1 pt-0">
+        <TabsContent value="itinerary" className="mt-0 min-h-0 flex-1 pt-0">
           <div
             className={cn(
-              'mx-auto grid w-full max-w-[1440px] flex-1 grid-cols-1 gap-3 px-3 pb-24 pt-2 sm:px-5 lg:gap-4 lg:px-6 lg:pb-8 lg:pt-4',
+              'grid w-full grid-cols-1 gap-3 px-3 pb-24 pt-2 sm:px-5 lg:h-full lg:grid-rows-[minmax(0,1fr)] lg:gap-0 lg:p-0',
               mapExpanded
-                ? 'lg:grid-cols-[220px_minmax(0,0.8fr)_minmax(0,1.4fr)]'
-                : 'lg:grid-cols-[220px_minmax(0,1fr)_420px]',
+                ? 'lg:grid-cols-[200px_minmax(0,0.8fr)_minmax(0,1.4fr)]'
+                : 'lg:grid-cols-[200px_minmax(0,1fr)_minmax(340px,33%)]',
             )}
           >
             {/* Level 3 — Day sidebar (Desktop) / compact pill strip (Mobile) */}
-            <aside aria-label={text('Danh sách ngày', 'Trip days')} className="min-w-0">
+            <aside aria-label={text('Danh sách ngày', 'Trip days')} className="min-w-0 lg:overflow-y-auto lg:border-r lg:border-[var(--color-border)] lg:bg-[var(--color-surface)] lg:p-3">
               <div className="flex items-center gap-1.5 overflow-x-auto pb-1 lg:flex-col lg:items-stretch lg:gap-1 lg:overflow-visible lg:pb-0">
                 {ws.days.map((d, idx) => {
                   const id = rowId(d);
                   const active = id === ws.dayId;
+                  const cached = ws.daySummaries[id];
+                  const stopCount = active ? ws.items.length : cached?.status === 'loaded' ? cached.items.length : null;
+                  const dateLabel = formatShortDayPillDate(d.date, locale);
                   return (
                     <Button
                       key={id}
-                      variant={active ? 'secondary' : 'outline'}
+                      variant={active ? 'secondary' : 'subtle'}
                       size="sm"
                       onClick={() => void ws.chooseDay(d)}
                       aria-current={active ? 'true' : undefined}
                       className={cn(
-                        'min-h-8 shrink-0 justify-start rounded-[12px] px-2.5 py-1.5 text-left text-[13px] font-semibold lg:min-h-10 lg:w-full lg:px-3 lg:py-2',
-                        active
-                          ? 'border-[var(--color-link)] bg-[var(--selection-bg)] text-[var(--selection-fg)]'
-                          : 'text-[var(--color-text-secondary)]',
+                        'shrink-0 flex-col items-start gap-0 px-3 py-1.5 text-left lg:min-h-14 lg:w-full lg:justify-center',
+                        active && 'border-transparent',
                       )}
                     >
-                      <span className="lg:block">
-                        {text(`N${idx + 1}`, `D${idx + 1}`)}{' '}
-                        <span className="hidden lg:inline">· </span>
-                        {formatShortDayPillDate(d.date, locale)}
+                      <span>{text(`Ngày ${idx + 1}`, `Day ${idx + 1}`)}</span>
+                      <span className={cn('text-[12px] leading-[18px] font-normal tabular-nums', !active && 'text-[var(--color-text-secondary)]')}>
+                        {dateLabel}
+                        {stopCount !== null && (
+                          <span className="hidden lg:inline"> · {text(`${stopCount} điểm`, `${stopCount} stops`)}</span>
+                        )}
                       </span>
                     </Button>
                   );
                 })}
                 <Button
-                  variant="outline"
+                  variant="subtle"
                   size="sm"
-                  className="min-h-8 shrink-0 lg:mt-1 lg:min-h-9 lg:w-full lg:justify-start"
+                  className="shrink-0 text-[var(--color-link)] lg:mt-1 lg:w-full lg:justify-start"
                   disabled={ws.disabled || ws.daysStatus !== 'ready'}
                   onClick={() => {
                     setNewDayDate(ws.missingDates[0] ?? String(trip.start_date ?? ''));
@@ -658,19 +691,17 @@ export function TripWorkspacePage({
             <section
               aria-label={text('Lịch trình trong ngày', 'Daily itinerary')}
               className={cn(
-                'flex min-w-0 flex-col gap-2.5',
+                'flex min-w-0 flex-col gap-3 lg:overflow-y-auto lg:px-6 lg:py-5',
                 mobileView === 'map' && 'hidden lg:flex',
               )}
             >
               {ws.activeDay ? (
                 <>
                   <div className="flex items-center justify-between gap-2">
-                    <h2 className="m-0 text-[15px] leading-[22px] font-bold text-[var(--color-heading)] sm:text-[17px]">
+                    <h2 className="m-0 text-[18px] leading-[26px] font-semibold text-[var(--color-heading)] sm:text-[20px] sm:leading-[28px]">
                       {formatDayEyebrowDate(ws.activeDay.date, locale)}
                       {' · '}
-                      <span className="font-medium text-[var(--color-text-secondary)]">
-                        {text(`${ws.items.length} điểm`, `${ws.items.length} stops`)}
-                      </span>
+                      {text(`${ws.items.length} điểm`, `${ws.items.length} stops`)}
                     </h2>
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
@@ -774,7 +805,7 @@ export function TripWorkspacePage({
                                       disabled={ws.disabled}
                                     >
                                       <SelectTrigger
-                                        className="h-8 w-auto min-w-[110px] px-2 text-[12px]"
+                                        className="min-h-9 w-auto border-transparent bg-transparent px-2 py-1 text-[13px] leading-[18px]"
                                         aria-label={text('Phương tiện di chuyển', 'Travel mode')}
                                       >
                                         <SelectValue />
@@ -859,7 +890,7 @@ export function TripWorkspacePage({
             <aside
               aria-label={text('Bản đồ lịch trình', 'Itinerary map')}
               className={cn(
-                'min-w-0 lg:sticky lg:top-[88px] lg:h-[calc(100dvh-160px)]',
+                'h-[calc(100dvh-240px)] min-h-[380px] min-w-0 lg:h-full lg:min-h-0',
                 mobileView === 'itinerary' && 'hidden lg:block',
               )}
             >
@@ -879,8 +910,8 @@ export function TripWorkspacePage({
         </TabsContent>
 
         {/* Tab 2: Overview (whole-trip budget, X-Trip-Warnings, days overview, destinations, transfers) */}
-        <TabsContent value="overview" className="mt-0 pt-0">
-          <div className="mx-auto flex w-full max-w-[1240px] flex-col gap-5 px-3 py-5 sm:px-5 lg:px-6">
+        <TabsContent value="overview" className="mt-0 min-h-0 flex-1 pt-0 lg:overflow-y-auto">
+          <div className="st-container flex flex-col gap-5 py-6">
             <Card className="flex flex-wrap items-center justify-between gap-4 p-5">
               <div>
                 <p className="m-0 text-[12px] font-semibold uppercase tracking-[0.04em] text-[var(--color-text-secondary)]">
@@ -892,10 +923,6 @@ export function TripWorkspacePage({
                     : text('Chưa đặt ngân sách', 'No budget set')}
                 </p>
               </div>
-              <Button variant="outline" size="sm" onClick={() => setActiveSheet({ kind: 'settings' })}>
-                <Icon name="filter" size={15} />
-                <span>{text('Cài đặt chuyến đi', 'Trip settings')}</span>
-              </Button>
             </Card>
 
             {ws.tripWarnings.length > 0 && (

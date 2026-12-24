@@ -5,6 +5,20 @@
 @import "leaflet.markercluster/dist/MarkerCluster.Default.css" layer(vendor);
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
+/* Page container: 1240px of content (Figma Size/Container) plus 16/24/32px gutters */
+@utility st-container {
+  width: 100%;
+  max-width: 1304px;
+  margin-inline: auto;
+  padding-inline: 16px;
+  @media (width >= 40rem) {
+    padding-inline: 24px;
+  }
+  @media (width >= 64rem) {
+    padding-inline: 32px;
+  }
+}
+
 /*
  * SmartTravel VN · Design System v1.0 tokens (Single Source of Truth)
  * Raw values live on :root / [data-theme] OUTSIDE every @layer so Tailwind
@@ -277,7 +291,35 @@
   .leaflet-left .leaflet-control { margin-left: 10px; }
   .leaflet-right .leaflet-control { margin-right: 10px; }
   .leaflet-container .leaflet-control-attribution { padding: 0 5px; }
+  .leaflet-popup { margin-bottom: 20px; }
   .leaflet-popup-content { margin: 13px 20px; }
+  .leaflet-popup-tip-container { margin-top: -1px; margin-left: -20px; }
+  .leaflet-popup-tip { margin: -10px auto 0; }
+
+  /* Map chrome follows the theme; dark mode dims the light-only raster tiles */
+  .leaflet-container { background: var(--color-surface-subtle); }
+  .leaflet-container .leaflet-popup-content-wrapper,
+  .leaflet-container .leaflet-popup-tip {
+    background: var(--color-surface-elevated);
+    color: var(--color-text-primary);
+  }
+  .leaflet-container a.leaflet-popup-close-button { color: var(--color-text-secondary); }
+  .leaflet-container .leaflet-bar a {
+    background: var(--color-surface-elevated);
+    border-bottom-color: var(--color-border);
+    color: var(--color-heading);
+  }
+  .leaflet-container .leaflet-bar a.leaflet-disabled { color: var(--disabled-fg); }
+  .st-trip-route { stroke: var(--brand-navy); }
+  [data-theme="dark"] .st-trip-route { stroke: var(--color-link); }
+  [data-theme="dark"] .leaflet-tile-pane {
+    filter: invert(1) hue-rotate(180deg) brightness(0.9) contrast(0.85);
+  }
+  [data-theme="dark"] .leaflet-container .leaflet-control-attribution {
+    background: var(--color-surface);
+    color: var(--color-text-secondary);
+  }
+  [data-theme="dark"] .leaflet-container .leaflet-control-attribution a { color: var(--color-link); }
 }
 
 @layer components {
@@ -428,7 +470,8 @@
     position: absolute;
     left: 12px;
     right: 12px;
-    bottom: 0;
+    /* 44px button centred in the 80px header: sits on the header's bottom border (Figma AppHeader) */
+    bottom: -18px;
     height: 2px;
     border-radius: 1px;
     background-color: var(--color-link);
@@ -454,6 +497,16 @@
     .st-place-card:hover .st-place-card-img {
       transform: scale(1.03);
     }
+  }
+
+  /* Hero gallery on /kham-pha: the active panel grows, the others stay as slim previews */
+  .st-hero-panel {
+    flex: 1 1 0;
+    min-width: 0;
+    transition: flex-grow 300ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .st-hero-panel[data-active="true"] {
+    flex-grow: 6;
   }
 
   /* Scroll-reveal for editorial blocks on /kham-pha (Section 3.3.2 d) */
@@ -601,7 +654,8 @@
       animation: none;
       animation-duration: 0ms;
     }
-    .st-nav-item-underline::after {
+    .st-nav-item-underline::after,
+    .st-hero-panel {
       transition: none;
     }
     .ev-motion-ready [data-ev-reveal],

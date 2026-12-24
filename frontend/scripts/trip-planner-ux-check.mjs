@@ -413,6 +413,20 @@ try {
 
     await items.first().getByRole('button', { name: /^Chi tiết / }).click();
     assert.equal(await page.getByRole('dialog').count(), 1);
+    await page.waitForTimeout(350);
+    const coveredPoints = await page.evaluate(() => {
+      const dialog = document.querySelector('[role="dialog"]');
+      const r = dialog.getBoundingClientRect();
+      let covered = 0;
+      for (let y = r.top + 10; y < Math.min(r.bottom, innerHeight) - 10; y += 40) {
+        for (let x = r.left + 10; x < r.right - 10; x += 40) {
+          if (document.elementFromPoint(x, y)?.closest('.leaflet-container')) covered++;
+        }
+      }
+      return covered;
+    });
+    assert.equal(coveredPoints, 0, 'Trip map must never cover the right Sheet');
+    pass('sheet-not-covered-by-map');
     const noteField = page.getByLabel('Ghi chú điểm dừng');
     state.failNextNotePatch = true;
     await noteField.fill('Draft survives 503');

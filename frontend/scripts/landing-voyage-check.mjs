@@ -298,29 +298,30 @@ try {
     new URL(page.url()).pathname === '/kham-pha' && expandedGridCards > initialGridCards,
     `${initialGridCards} -> ${expandedGridCards}`);
 
-  // Single merged guide section with 3 steps + 3 quick nav CTAs
+  // Single merged guide section with 3 steps; navigation lives in header/hero only
   const guideAudit = await page.evaluate(() => {
     const sections = [...document.querySelectorAll('.ev-guide-section')];
     return {
       count: sections.length,
       steps: sections[0]?.querySelectorAll('ol li').length ?? 0,
+      buttons: sections[0]?.querySelectorAll('button').length ?? 0,
       hasPlanTitle: Boolean(document.getElementById('plan-title')),
     };
   });
   check('single-merged-guide-section',
-    guideAudit.count === 1 && guideAudit.steps === 3 && guideAudit.hasPlanTitle,
+    guideAudit.count === 1 && guideAudit.steps === 3 && guideAudit.buttons === 0 && guideAudit.hasPlanTitle,
     JSON.stringify(guideAudit));
 
-  // Verify quick CTA to Collections & Recommendations
-  await page.locator('.ev-guide-section').getByRole('button', { name: 'Bộ sưu tập', exact: true }).click();
+  // Header and hero lead to Collections & Recommendations
+  await page.locator('#app-navigation').getByRole('button', { name: 'Bộ sưu tập', exact: true }).click();
   await page.waitForTimeout(250);
-  check('guide-cta-navigates-to-collections', new URL(page.url()).pathname === '/bo-suu-tap');
+  check('header-navigates-to-collections', new URL(page.url()).pathname === '/bo-suu-tap');
   await page.locator('.brand-badge').click();
   await page.locator('#diem-den[aria-busy="false"]').waitFor();
 
-  await page.locator('.ev-guide-section').getByRole('button', { name: 'Gợi ý thông minh', exact: true }).click();
+  await page.getByRole('button', { name: 'Xem gợi ý', exact: true }).click();
   await page.waitForTimeout(250);
-  check('guide-cta-navigates-to-recommendations', new URL(page.url()).pathname === '/goi-y');
+  check('hero-cta-navigates-to-recommendations', new URL(page.url()).pathname === '/goi-y');
   await page.locator('.brand-badge').click();
   await page.locator('#diem-den[aria-busy="false"]').waitFor();
 
@@ -359,12 +360,11 @@ try {
   await page.locator('.preference-locale').click();
   await page.waitForTimeout(200);
 
-  // Guide link -> /chuyen-di#goi-y-lich-trinh (Guest flow)
-  await page.locator('.ev-guide-section').getByRole('button', { name: 'Gợi ý lịch trình', exact: true }).click();
+  // Hero CTA -> /chuyen-di (Guest flow)
+  await page.getByRole('button', { name: 'Tạo lịch trình', exact: true }).click();
   await page.waitForTimeout(400);
-  check('guide-link-navigates-to-trip-suggestions',
+  check('hero-cta-navigates-to-trip-suggestions',
     new URL(page.url()).pathname === '/chuyen-di' &&
-    new URL(page.url()).hash === '#goi-y-lich-trinh' &&
     (await page.locator('#goi-y-lich-trinh').isVisible()));
 
   const guestOrder = await page.evaluate(() => {
@@ -379,7 +379,7 @@ try {
   await page.locator('#ts-preview-heading').waitFor({ state: 'visible', timeout: 5000 });
   check('guest-trip-suggestion-preview-opens', await page.locator('#ts-preview-heading').isVisible());
 
-  await page.locator('#ts-preview-heading').locator('xpath=ancestor::div[@role="region"]').getByRole('button', { name: /Bắt đầu lên kế hoạch/i }).click();
+  await page.locator('#ts-preview-heading').locator('xpath=ancestor::div[@role="region"]').getByRole('button', { name: /Dùng mẫu này/i }).click();
   await page.waitForTimeout(350);
   const guestIntent = await page.evaluate(() => sessionStorage.getItem('smarttravel.pendingTripTemplate'));
   check('guest-start-plan-saves-intent-and-redirects',
@@ -438,7 +438,15 @@ try {
       check('bp-375-mobile-menu-closes-on-escape', !(await p.locator('#mobile-navigation-sheet').isVisible()));
     }
 
-    await p.locator('.preference-theme').click();
+    if (bp.width < 640) {
+      // Mobile header keeps "Đăng nhập" visible; theme lives in the menu Sheet
+      check(`bp-${bp.name}-login-visible-in-header`, await p.locator('.nav-auth-btn').isVisible());
+      await p.locator('.mobile-menu-btn').click();
+      await p.locator('#mobile-navigation-sheet').getByRole('button', { name: 'Sáng', exact: true }).click();
+      await p.keyboard.press('Escape');
+    } else {
+      await p.locator('.preference-theme').click();
+    }
     await p.waitForTimeout(150);
     check(`bp-${bp.name}-dark-no-overflow`,
       (await p.evaluate(() =>

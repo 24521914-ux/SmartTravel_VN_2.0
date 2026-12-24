@@ -586,7 +586,8 @@ try {
     assert.equal(reportModerationBody.action, 'HIDE');
 
     // Verify All Modules renders exactly ONE approval hub and ONE moderation panel
-    await page.locator('[data-admin-tab="all"]').click();
+    assert.equal(await page.locator('[data-admin-tab="all"]').count(), 0, 'Sidebar must not duplicate modules in an All tab');
+    await page.goto(`${baseUrl}/quan-tri?tab=all`);
     await page.locator('.admin-approval-hub').waitFor();
     await page.locator('.moderation-console-layout').waitFor();
     assert.equal(await page.locator('.admin-approval-hub').count(), 1, 'All Modules must render AdminApprovalDashboard exactly once');

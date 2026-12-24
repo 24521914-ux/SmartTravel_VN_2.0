@@ -84,7 +84,7 @@ try {
   await page.getByLabel('Email', { exact: true }).fill('fixture-admin@example.invalid');
   await page.getByLabel('Mật khẩu', { exact: true }).fill(credentials.IDENTITY_FIXTURE_PASSWORD);
   await page.locator('form').getByRole('button', { name: 'Đăng nhập', exact: true }).click();
-  await page.getByRole('button', { name: 'Đăng xuất', exact: true }).waitFor();
+  await page.getByTestId('header-avatar-menu').waitFor();
   const units = await api('GET', '/geographic-units?limit=100');
   const geo = units.items.find(row => row.name === 'Đà Nẵng') ?? units.items[0];
   assert.ok(geo);

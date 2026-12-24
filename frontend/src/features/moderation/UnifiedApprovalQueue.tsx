@@ -143,7 +143,7 @@ export function UnifiedApprovalQueue({
     }
   }, [activeTab, kycFilter, contribFilter, authorTypeFilter, licenseFilter]);
 
-  async function handleOpenProtectedDocument(url: string, download = false, filenamePrefix = 'giay-phep') {
+  async function handleOpenProtectedDocument(url: string) {
     const trimmed = url.trim();
     if (!trimmed) return;
     if (/^https?:\/\//i.test(trimmed) && !trimmed.includes('/api/')) {
@@ -158,18 +158,8 @@ export function UnifiedApprovalQueue({
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const blob = await resp.blob();
       const blobUrl = URL.createObjectURL(blob);
-      if (download) {
-        const a = document.createElement('a');
-        a.href = blobUrl;
-        a.download = `${filenamePrefix}.${blob.type.includes('pdf') ? 'pdf' : blob.type.includes('png') ? 'png' : 'jpg'}`;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        window.setTimeout(() => URL.revokeObjectURL(blobUrl), 30000);
-      } else {
-        window.open(blobUrl, '_blank', 'noopener,noreferrer');
-        window.setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
-      }
+      window.open(blobUrl, '_blank', 'noopener,noreferrer');
+      window.setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
     } catch (err) {
       showToast(
         err instanceof Error
@@ -401,17 +391,9 @@ export function UnifiedApprovalQueue({
                 variant="outline"
                 size="sm"
                 icon="eye"
-                onClick={() => void handleOpenProtectedDocument(url, false, 'giay-phep-dkdn')}
+                onClick={() => void handleOpenProtectedDocument(url)}
               >
                 {text('Xem Giấy phép ĐKDN', 'View License')}
-              </Button>
-              <Button
-                type="button"
-                variant="subtle"
-                size="sm"
-                onClick={() => void handleOpenProtectedDocument(url, true, 'giay-phep-dkdn')}
-              >
-                {text('Tải xuống', 'Download')}
               </Button>
             </div>
           );
@@ -524,7 +506,7 @@ export function UnifiedApprovalQueue({
               variant="outline"
               size="sm"
               icon="eye"
-              onClick={() => void handleOpenProtectedDocument(url, false, 'giay-phep-co-so')}
+              onClick={() => void handleOpenProtectedDocument(url)}
             >
               {text('Xem Giấy phép cơ sở', 'View License')}
             </Button>

@@ -200,16 +200,6 @@ export function AdminUsersPanel({ travel }: { travel: TravelClient }) {
               )}
             </p>
           </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            icon="refresh"
-            disabled={busy}
-            onClick={() => void run(() => load(undefined, searchQuery, roleFilter, statusFilter))}
-          >
-            {text('Tải lại người dùng', 'Reload users')}
-          </Button>
         </CardHeader>
 
         <CardContent className="flex flex-col gap-4">

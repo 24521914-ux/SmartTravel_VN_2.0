@@ -183,7 +183,7 @@ try {
     await page.getByLabel('Email', { exact: true }).first().fill(adminEmail);
     await page.getByLabel('Mật khẩu', { exact: true }).fill(adminPassword);
     await page.locator('form').getByRole('button', { name: 'Đăng nhập', exact: true }).click();
-    await page.getByRole('button', { name: 'Đăng xuất', exact: true }).waitFor({ timeout: 15000 });
+    await page.getByTestId('header-avatar-menu').waitFor({ timeout: 15000 });
 
     await page.goto(`${baseUrl}/quan-tri?tab=ranking`, { waitUntil: 'networkidle' });
     await page.locator('#ark-heading').waitFor({ state: 'visible' });

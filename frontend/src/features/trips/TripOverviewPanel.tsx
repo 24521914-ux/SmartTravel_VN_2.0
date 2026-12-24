@@ -130,7 +130,7 @@ export function TripOverviewPanel({
             </Button>
           </CollapsibleTrigger>
 
-          {hasMissing && (
+          {hasMissing && (missingDates.length > 1 || days.length === 0 || isBatchRunning) && (
             <Button
               variant="secondary"
               size="sm"

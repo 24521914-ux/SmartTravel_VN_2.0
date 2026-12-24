@@ -61,7 +61,7 @@ function NavTabButton({
     <button
       type="button"
       className={cn(
-        'press-glass st-nav-item-underline inline-flex h-11 items-center gap-1.5 rounded-[12px] border-0 bg-transparent px-3',
+        'press-glass st-nav-item-underline inline-flex h-11 items-center rounded-[12px] border-0 bg-transparent px-3',
         'text-[14px] leading-[20px] font-semibold whitespace-nowrap cursor-pointer transition-colors duration-150',
         active
           ? 'text-[var(--color-link)]'
@@ -73,7 +73,6 @@ function NavTabButton({
       onClick={onClick}
       {...press}
     >
-      <Icon name={item.icon} size={17} weight={active ? 'fill' : 'regular'} />
       <span>{label}</span>
     </button>
   );
@@ -127,12 +126,12 @@ export function AppHeader({
         'h-16 lg:h-20',
       )}
     >
-      <div className="mx-auto flex h-full w-full max-w-[1360px] items-center justify-between gap-1.5 px-2 sm:gap-3 sm:px-4 lg:px-8">
+      <div className="st-container flex h-full items-center justify-between gap-1.5 sm:gap-3">
         {/* Brand */}
         <button
           type="button"
           className={cn(
-            'brand-badge press-glass inline-flex min-w-0 shrink items-center gap-2 rounded-[12px] border-0 bg-transparent px-1 py-1 sm:gap-2.5 sm:px-1.5',
+            'brand-badge press-glass inline-flex min-w-0 shrink items-center gap-2 -ml-1 rounded-[12px] border-0 bg-transparent p-1 sm:gap-2.5',
             'cursor-pointer text-left transition-colors duration-150 hover:bg-[var(--color-surface-subtle)]',
             'focus-visible:outline-2 focus-visible:outline-[var(--color-focus)] focus-visible:outline-offset-[2px]',
           )}
@@ -142,18 +141,13 @@ export function AppHeader({
           {...brandPress}
         >
           <span
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-[var(--brand-navy)] text-[var(--footer-fg)]"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--brand-navy)] text-[var(--footer-fg)] dark:bg-[var(--selection-bg)]"
             aria-hidden="true"
           >
-            <Icon name="compass" size={18} weight="bold" />
+            <Icon name="compass" size={20} />
           </span>
-          <span className="flex min-w-0 flex-col leading-none">
-            <span className="truncate text-[14px] font-bold tracking-[-0.01em] text-[var(--color-heading)] sm:text-[15px]">
-              SmartTravel
-            </span>
-            <span className="mt-0.5 hidden text-[11px] font-semibold text-[var(--color-link)] min-[360px]:block">
-              {text('Việt Nam', 'Vietnam')}
-            </span>
+          <span className="truncate text-[14px] leading-[20px] font-semibold text-[var(--color-heading)] min-[390px]:text-[16px] min-[390px]:leading-[24px] sm:text-[20px] sm:leading-[28px]">
+            SmartTravel VN
           </span>
         </button>
 
@@ -198,19 +192,19 @@ export function AppHeader({
                   <button
                     type="button"
                     data-testid="header-avatar-menu"
-                    aria-label={text('Mở menu tài khoản', 'Open account menu')}
+                    aria-label={text(`Mở menu tài khoản của ${displayName}`, `Open account menu for ${displayName}`)}
+                    title={displayName}
                     className={cn(
-                      'press-glass inline-flex h-11 items-center gap-2 rounded-full border border-[var(--color-border)]',
-                      'bg-[var(--color-surface)] pl-1 pr-1 sm:pr-3 text-[14px] font-semibold text-[var(--color-text-primary)]',
+                      'press-glass inline-flex h-11 items-center gap-2 rounded-full border-0 bg-transparent px-1 sm:pr-2',
+                      'text-[14px] font-semibold text-[var(--color-text-primary)]',
                       'cursor-pointer transition-colors duration-150 hover:bg-[var(--color-surface-subtle)]',
                       'focus-visible:outline-2 focus-visible:outline-[var(--color-focus)] focus-visible:outline-offset-[2px]',
                     )}
                     style={{ '--press-glass-radius': '9999px' } as CSSProperties}
                   >
-                    <Avatar className="h-8 w-8">
+                    <Avatar className="h-9 w-9">
                       <AvatarFallback>{initial}</AvatarFallback>
                     </Avatar>
-                    <span className="hidden max-w-[130px] truncate sm:inline">{displayName}</span>
                     <Icon name="caretDown" size={14} className="hidden sm:inline text-[var(--color-text-secondary)]" />
                   </button>
                 </DropdownMenuTrigger>
@@ -279,8 +273,18 @@ export function AppHeader({
             <>
               <Button
                 variant="subtle"
+                size="sm"
+                className="preference-locale hidden min-w-11 px-2.5 sm:inline-flex"
+                onClick={toggleLocale}
+                aria-label={locale === 'vi' ? 'Switch language to English' : 'Chuyển ngôn ngữ sang Tiếng Việt'}
+                title={locale === 'vi' ? 'Tiếng Việt · Switch to English' : 'English · Chuyển sang Tiếng Việt'}
+              >
+                {locale === 'vi' ? 'VI' : 'EN'}
+              </Button>
+              <Button
+                variant="subtle"
                 size="icon"
-                className="preference-theme"
+                className="preference-theme hidden sm:inline-flex"
                 onClick={toggleTheme}
                 aria-label={
                   theme === 'dark'
@@ -292,24 +296,13 @@ export function AppHeader({
                 <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={18} />
               </Button>
               <Button
-                variant="subtle"
-                size="sm"
-                className="preference-locale min-w-11 px-2.5"
-                onClick={toggleLocale}
-                aria-label={locale === 'vi' ? 'Switch language to English' : 'Chuyển ngôn ngữ sang Tiếng Việt'}
-                title={locale === 'vi' ? 'Tiếng Việt · Switch to English' : 'English · Chuyển sang Tiếng Việt'}
-              >
-                {locale === 'vi' ? 'VI' : 'EN'}
-              </Button>
-              <Button
                 variant="outline"
                 size="md"
-                className="nav-auth-btn hidden sm:inline-flex"
+                className="nav-auth-btn px-3 sm:px-4"
                 aria-label={text('Đăng nhập tài khoản', 'Sign in to your account')}
                 title={text('Đăng nhập', 'Sign in')}
                 onClick={handleAuthClick}
               >
-                <Icon name="user" size={16} />
                 <span>{text('Đăng nhập', 'Sign in')}</span>
               </Button>
             </>

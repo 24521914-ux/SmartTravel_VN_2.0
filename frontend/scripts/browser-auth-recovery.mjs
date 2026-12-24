@@ -110,9 +110,9 @@ try {
   checks.push('valid code returns to login');
   await page.getByLabel('Mật khẩu', { exact: true }).fill(password);
   await submit('Đăng nhập', 'login', 200);
-  await page.getByRole('button', { name: 'Đăng xuất', exact: true }).waitFor();
+  await page.getByTestId('header-avatar-menu').waitFor();
   checks.push('verified account signs in');
-  await page.getByRole('button', { name: 'Đăng xuất', exact: true }).click();
+  { await page.getByTestId('header-avatar-menu').click(); await page.getByRole('menuitem', { name: 'Đăng xuất', exact: true }).click(); }
   await page.getByLabel('Email', { exact: true }).waitFor();
   checks.push('logout returns to login');
   assert.deepEqual(errors, []);

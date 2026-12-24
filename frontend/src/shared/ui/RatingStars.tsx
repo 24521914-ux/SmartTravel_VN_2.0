@@ -38,7 +38,7 @@ export function RatingStars({
             )}
             aria-label={text(`${starValue} sao`, `${starValue} stars`)}
           >
-            <Icon name="star" size={size} />
+            <Icon name="star" size={size} weight={isFilled ? 'fill' : 'regular'} />
           </button>
         ) : (
           <span
@@ -48,7 +48,7 @@ export function RatingStars({
               isFilled ? 'text-[var(--action-primary-bg)]' : 'text-[var(--color-border-control)]',
             )}
           >
-            <Icon name="star" size={size} />
+            <Icon name="star" size={size} weight={isFilled ? 'fill' : 'regular'} />
           </span>
         );
       })}

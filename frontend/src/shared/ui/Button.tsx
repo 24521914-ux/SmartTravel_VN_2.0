@@ -32,7 +32,7 @@ export const buttonVariants = cva(
         ].join(' '),
         subtle: [
           'bg-transparent text-[var(--color-text-primary)] border border-transparent',
-          'hover:bg-[var(--color-surface-subtle)]',
+          'hover:bg-[var(--color-surface-subtle)] disabled:bg-transparent',
         ].join(' '),
         danger: [
           'bg-[var(--action-danger-bg)] text-[var(--action-danger-fg)] border border-transparent',

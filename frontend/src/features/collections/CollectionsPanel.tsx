@@ -389,7 +389,7 @@ export function CollectionsPanel({ travel, busy = false }: CollectionsPanelProps
   }, [collections, visibilityFilter]);
 
   return (
-    <div className="collections-layout mx-auto flex w-full max-w-[1280px] flex-col gap-6 px-4 pt-8 pb-16 md:px-6 md:pt-10 lg:px-8">
+    <div className="collections-layout st-container flex flex-col gap-6 pt-8 pb-16 md:pt-10">
       <PageHeader
         title={text('Bộ sưu tập', 'Collections')}
         description={text(

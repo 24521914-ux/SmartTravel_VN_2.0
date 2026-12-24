@@ -346,7 +346,7 @@ export function RecommendationFilters({
       aria-label={text('Ba câu hỏi gợi ý địa điểm', 'Recommendation criteria')}
       className="rounded-[20px] border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-[var(--shadow-card)] sm:p-5"
     >
-      <form onSubmit={handleSubmit} className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1.25fr)_minmax(0,0.9fr)_auto] lg:items-end">
+      <form onSubmit={handleSubmit} className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)_minmax(0,0.75fr)_auto] lg:items-end">
         {/* Q1: Đi đâu */}
         <div className="rec-hero-input-wrap relative flex min-w-0 flex-col gap-1.5" ref={locationBoxRef}>
           <Label htmlFor="rec-where-input" className="flex items-center gap-1.5 text-[13px] font-semibold text-[var(--color-heading)]">

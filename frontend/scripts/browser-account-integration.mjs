@@ -38,7 +38,7 @@ async function tokenFromMail(subject) {
 async function login(pass) {
   await page.locator('.auth-mode-pill-tabs').getByRole('button', { name: 'Đăng nhập', exact: true }).click();
   await page.getByLabel('Email', { exact: true }).fill(email); await page.getByLabel('Mật khẩu', { exact: true }).fill(pass);
-  await submit('Đăng nhập', '/auth/login'); await page.getByRole('button', { name: 'Đăng xuất', exact: true }).waitFor();
+  await submit('Đăng nhập', '/auth/login'); await page.getByTestId('header-avatar-menu').waitFor();
   await page.getByRole('tab', { name: 'Hồ sơ cá nhân', exact: true }).click();
   await page.waitForFunction(() => { const button = [...document.querySelectorAll('button')].find(b => b.textContent === 'Lưu hồ sơ'); return button && !button.disabled; });
   await page.waitForTimeout(200);
@@ -79,8 +79,8 @@ try {
   await page.getByRole('button', { name: 'Thu hồi phiên', exact: true }).first().waitFor(); checks.push('sessions real');
   await page.getByLabel('Mật khẩu hiện tại').fill(password); await page.getByLabel('Mật khẩu mới', { exact: true }).fill(nextPassword);
   await submit('Lưu mật khẩu', '/me/password'); checks.push('password change');
-  if (await page.getByRole('button', { name: 'Đăng xuất', exact: true }).count()) await page.getByRole('button', { name: 'Đăng xuất', exact: true }).click();
-  await page.getByRole('button', { name: 'Quên mật khẩu', exact: true }).click(); await page.getByLabel('Email', { exact: true }).fill(email);
+  if (await page.getByTestId('header-avatar-menu').count()) { await page.getByTestId('header-avatar-menu').click(); await page.getByRole('menuitem', { name: 'Đăng xuất', exact: true }).click(); }
+  await page.getByRole('button', { name: 'Quên mật khẩu?', exact: true }).click(); await page.getByLabel('Email', { exact: true }).fill(email);
   await submit('Quên mật khẩu', '/auth/forgot-password');
   const reset = await tokenFromMail('reset|password|mật khẩu');
   await page.getByRole('heading', { name: 'Đặt lại mật khẩu', exact: true }).waitFor();

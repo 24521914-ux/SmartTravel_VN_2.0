@@ -196,25 +196,16 @@ export function TripSuggestionsSection({
       data-ui-v2
       aria-labelledby="trip-suggestions-title"
       tabIndex={-1}
-      className="mx-auto flex w-full max-w-[1240px] flex-col gap-5 px-4 py-6 sm:px-6 lg:px-8"
+      className={cn('flex w-full flex-col gap-5', isAuthenticated ? 'pt-4' : 'st-container pt-4 pb-2')}
     >
-      <div className="flex flex-col gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--status-info-bg)] px-2.5 py-1 text-[12px] font-semibold text-[var(--status-info-fg)]">
-            <Icon name="compass" size={13} />
-            <span>{text('Mẫu tham khảo', 'Sample templates')}</span>
-          </span>
-          <span className="text-[12px] text-[var(--color-text-secondary)]">
-            {text('Không phải chuyến đi đã lưu của bạn', 'Separate from your saved trips')}
-          </span>
-        </div>
+      <div className="flex flex-col gap-1">
         <h2
           id="trip-suggestions-title"
-          className="m-0 text-[24px] leading-[32px] font-bold text-[var(--color-heading)]"
+          className="m-0 text-[22px] leading-[30px] font-bold tracking-[-0.02em] sm:text-[28px] sm:leading-[36px] text-[var(--color-heading)]"
         >
-          {text('Mẫu tham khảo lịch trình', 'Sample itinerary templates')}
+          {text('Mẫu tham khảo', 'Sample itineraries')}
         </h2>
-        <p className="m-0 max-w-[70ch] text-[15px] leading-[22px] text-[var(--color-text-secondary)]">
+        <p className="m-0 text-[16px] leading-[24px] text-[var(--color-text-secondary)]">
           {isEmptyTrips
             ? text(
                 'Chưa biết bắt đầu từ đâu? Xem trước khung hành trình tham khảo theo từng ngày, rồi mở hộp thoại tạo chuyến đi với thông tin điền sẵn.',
@@ -227,11 +218,10 @@ export function TripSuggestionsSection({
         </p>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2" role="list">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 lg:gap-6" role="list">
         {TRIP_SUGGESTION_TEMPLATES.map(template => {
           const title = locale === 'en' ? template.titleEn : template.titleVi;
           const region = locale === 'en' ? template.regionEn : template.regionVi;
-          const summary = locale === 'en' ? template.summaryEn : template.summaryVi;
           const isPreviewing = previewId === template.id;
 
           return (
@@ -243,68 +233,45 @@ export function TripSuggestionsSection({
                 isPreviewing ? 'border-[var(--color-link)]' : 'border-[var(--color-border)]',
               )}
             >
-              <div className="relative aspect-[16/9] w-full overflow-hidden rounded-[12px] bg-[var(--color-surface-subtle)]">
+              <div className="relative aspect-[4/3] w-full overflow-hidden rounded-[12px] bg-[var(--color-surface-subtle)]">
                 <img
                   src={template.image}
                   alt={locale === 'en' ? template.altEn : template.altVi}
                   width="640"
-                  height="360"
+                  height="480"
                   loading="lazy"
                   className="h-full w-full object-cover"
                 />
               </div>
 
-              <div className="flex flex-1 flex-col gap-2 px-3 pb-3 pt-3">
-                <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] font-semibold">
-                  <span className="inline-flex items-center gap-1 text-[var(--color-link)]">
-                    <Icon name="pin" size={13} />
-                    <span>{region}</span>
-                  </span>
-                  <span className="rounded-full bg-[var(--color-surface-subtle)] px-2.5 py-0.5 text-[var(--color-text-secondary)]">
-                    {text('Mẫu tham khảo', 'Sample')} · {template.daysCount} {text('ngày', 'days')}
-                  </span>
-                </div>
-
-                <h3 className="m-0 text-[18px] leading-[26px] font-bold text-[var(--color-heading)]">
+              <div className="flex flex-1 flex-col gap-1.5 px-2.5 pb-2 pt-3">
+                <span className="text-[12px] leading-[18px] font-semibold text-[var(--color-link)]">
+                  {template.daysCount} {text('ngày', 'days')} · {region}
+                </span>
+                <h3 className="m-0 text-[18px] leading-[26px] font-semibold text-[var(--color-heading)]">
                   {title}
                 </h3>
-                <p className="m-0 text-[14px] leading-[20px] text-[var(--color-text-secondary)]">
-                  {summary}
-                </p>
 
-                <ol className="m-0 flex list-none flex-col gap-1 p-0 pt-1 text-[13px] text-[var(--color-text-primary)]">
-                  {template.days.map(day => (
-                    <li key={day.day}>
-                      <strong>{text(`Ngày ${day.day}:`, `Day ${day.day}:`)}</strong>{' '}
-                      <span>{locale === 'en' ? day.focusEn : day.focusVi}</span>
-                    </li>
-                  ))}
-                </ol>
-
-                <div className="mt-auto flex flex-wrap gap-2 pt-3">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    aria-expanded={isPreviewing}
-                    onClick={() => setActivePreview(isPreviewing ? null : template.id)}
-                  >
-                    <Icon name="calendar" size={15} />
-                    <span>
-                      {isPreviewing
-                        ? text('Ẩn lịch trình', 'Hide outline')
-                        : text('Xem lịch trình', 'View itinerary')}
-                    </span>
-                  </Button>
+                <div className="mt-auto flex flex-col gap-1 pt-3">
                   <Button
                     variant="secondary"
-                    size="sm"
+                    className="w-full"
                     onClick={() => {
                       setActivePreview(null);
                       onStartPlan(template);
                     }}
                   >
-                    <span>{text('Bắt đầu lên kế hoạch', 'Start planning')}</span>
-                    <Icon name="arrow" size={15} />
+                    {text('Dùng mẫu này', 'Use this template')}
+                  </Button>
+                  <Button
+                    variant="subtle"
+                    className="w-full"
+                    aria-expanded={isPreviewing}
+                    onClick={() => setActivePreview(isPreviewing ? null : template.id)}
+                  >
+                    {isPreviewing
+                      ? text('Ẩn lịch trình', 'Hide outline')
+                      : text('Xem lịch trình', 'View itinerary')}
                   </Button>
                 </div>
               </div>
@@ -332,6 +299,9 @@ export function TripSuggestionsSection({
                   >
                     {locale === 'en' ? renderedTemplate.titleEn : renderedTemplate.titleVi}
                   </h3>
+                  <p className="m-0 mt-1 max-w-[70ch] text-[14px] leading-[20px] text-[var(--color-text-primary)]">
+                    {locale === 'en' ? renderedTemplate.summaryEn : renderedTemplate.summaryVi}
+                  </p>
                   <p className="m-0 text-[13px] text-[var(--color-text-secondary)]">
                     {locale === 'en' ? renderedTemplate.regionEn : renderedTemplate.regionVi} ·{' '}
                     {renderedTemplate.daysCount} {text('ngày', 'days')}
@@ -386,9 +356,6 @@ export function TripSuggestionsSection({
                       )}
                 </p>
                 <div className="flex gap-2">
-                  <Button variant="outline" size="sm" onClick={() => setActivePreview(null)}>
-                    {text('Đóng', 'Close')}
-                  </Button>
                   <Button
                     variant="secondary"
                     size="sm"
@@ -397,8 +364,7 @@ export function TripSuggestionsSection({
                       onStartPlan(renderedTemplate);
                     }}
                   >
-                    <span>{text('Bắt đầu lên kế hoạch', 'Start planning')}</span>
-                    <Icon name="arrow" size={15} />
+                    {text('Dùng mẫu này', 'Use this template')}
                   </Button>
                 </div>
               </div>

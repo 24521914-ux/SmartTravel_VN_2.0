@@ -775,7 +775,7 @@ export function RecommendationSection({ travel, onNavigate, busy: externalBusy =
   }
 
   return (
-    <div data-ui-v2 className="mx-auto flex max-w-[1240px] flex-col gap-6 px-4 py-6 sm:px-6 lg:py-8">
+    <div data-ui-v2 className="st-container flex flex-col gap-6 py-8 lg:py-10">
       <header className="flex flex-col gap-1.5">
         <h1
           id="rec-hero-heading"

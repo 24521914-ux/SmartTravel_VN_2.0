@@ -665,17 +665,19 @@ export function BusinessPortal({ travel, busy = false }: BusinessPortalProps) {
                     </div>
                   </div>
                 </div>
-                <div className="mt-auto flex justify-end border-t border-[var(--color-border)] pt-3">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    icon="edit"
-                    onClick={() => void openBusinessManagement(b)}
-                  >
-                    {text('Quản lý doanh nghiệp', 'Manage business')}
-                  </Button>
-                </div>
+                {!(selected && resourceId(selected) === resourceId(b)) && (
+                  <div className="mt-auto flex justify-end border-t border-[var(--color-border)] pt-3">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      icon="edit"
+                      onClick={() => void openBusinessManagement(b)}
+                    >
+                      {text('Quản lý doanh nghiệp', 'Manage business')}
+                    </Button>
+                  </div>
+                )}
               </article>
             );
           })}

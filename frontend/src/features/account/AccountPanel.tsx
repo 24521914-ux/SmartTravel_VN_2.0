@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import {
   AUTH_POLICY_TTL_MS,
   isPolicyFresh,
@@ -52,7 +52,6 @@ import { GoogleSignInDialog } from './GoogleSignInDialog';
 import {
   getFacebookAppId,
   getGoogleClientId,
-  getLocalhostEquivalentUrl,
   renderGoogleSignInButton,
   requestFacebookAccessToken,
 } from './socialAuth';
@@ -117,14 +116,12 @@ export function AccountPanel() {
   const [deleteConfirmedCheck, setDeleteConfirmedCheck] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
 
-  const [bannerDismissed, setBannerDismissed] = useState(false);
   const [googleDialogOpen, setGoogleDialogOpen] = useState(false);
   const [inlineGoogleReady, setInlineGoogleReady] = useState(false);
   const [authPolicy, setAuthPolicy] = useState<CachedAuthPolicy | null>(null);
   const [pendingPolicyOutcome, setPendingPolicyOutcome] = useState<EmailVerificationPolicyState | null>(null);
 
   const inlineGoogleRef = useRef<HTMLDivElement>(null);
-  const displayNameInputRef = useRef<HTMLInputElement>(null);
 
   const owner = user?.user_id ?? user?.id ?? null;
   const currentOwner = useRef(owner);
@@ -134,7 +131,6 @@ export function AccountPanel() {
   const resolvedFacebook = resolveSocialProviderId('facebook', authPolicy, getFacebookAppId());
   const googleClientId = resolvedGoogle.id;
   const facebookAppId = resolvedFacebook.id;
-  const localhostUrl = getLocalhostEquivalentUrl();
   const socialCredentialHandler = useRef<(token: string) => void>(() => {});
 
   const fetchAuthPolicy = useCallback(
@@ -480,6 +476,13 @@ export function AccountPanel() {
     ),
   };
 
+  const relatedGuestStep: Partial<Record<GuestMode, { mode: GuestMode; label: string }>> = {
+    'verify-email': { mode: 'resend-verification', label: guestTitles['resend-verification'] },
+    'resend-verification': { mode: 'verify-email', label: text('Đã có mã? Nhập mã xác minh', 'Have a code? Enter it') },
+    'forgot-password': { mode: 'reset-password', label: text('Đã có mã? Đặt lại mật khẩu', 'Have a code? Reset password') },
+    'reset-password': { mode: 'forgot-password', label: text('Gửi lại mã đặt lại mật khẩu', 'Request a new reset code') },
+  };
+
   const switchMode = (nextMode: GuestMode) => {
     setMode(nextMode);
     setError('');
@@ -490,11 +493,12 @@ export function AccountPanel() {
   return (
     <div className="account-panel-container w-full">
       {!isAuthenticated ? (
-        <div className="grid min-h-screen w-full grid-cols-1 lg:grid-cols-[minmax(360px,42%)_1fr]">
+        <div className="grid w-full lg:min-h-[calc(100vh-80px)] grid-cols-1 lg:grid-cols-2">
           {/* Left Sticky Editorial Photo Column (Desktop) */}
+          <div className="hidden bg-[var(--brand-navy)] lg:block">
           <section
             aria-label={text('Giới thiệu SmartTravel', 'About SmartTravel')}
-            className="auth-hero-side relative hidden overflow-hidden bg-[var(--brand-navy)] text-[var(--image-fg)] lg:sticky lg:top-[80px] lg:flex lg:h-[calc(100vh-80px)] lg:flex-col lg:justify-between lg:p-10"
+            className="auth-hero-side relative hidden overflow-hidden bg-[var(--brand-navy)] text-[var(--image-fg)] lg:sticky lg:top-[80px] lg:flex lg:h-[calc(100vh-80px)] lg:flex-col lg:px-[70px] lg:py-12"
           >
             <img
               src="/images/editorial/ha-long.webp"
@@ -507,15 +511,15 @@ export function AccountPanel() {
               className="pointer-events-none absolute inset-0 bg-[var(--image-scrim)]"
             />
 
-            <div className="relative z-10 flex flex-col gap-4">
+            <div className="relative z-10 my-auto flex flex-col gap-4">
               <Badge variant="neutral" className="w-fit bg-[var(--image-fg)]/90 text-[var(--brand-navy)]">
                 <Icon name="compass" size={14} />
                 <span>{text('Khám phá Việt Nam', 'Discover Vietnam')}</span>
               </Badge>
-              <div className="auth-hero-title text-[32px] leading-[40px] font-bold tracking-[-0.02em] text-[var(--image-fg)]">
+              <div className="auth-hero-title max-w-[12em] text-[36px] leading-[46px] font-bold tracking-[-0.02em] text-[var(--image-fg)]">
                 {text('Bắt đầu hành trình cùng SmartTravel!', 'Start your journey with SmartTravel!')}
               </div>
-              <p className="m-0 max-w-[42ch] text-[15px] leading-[24px] text-[var(--image-fg)]/90">
+              <p className="m-0 max-w-[42ch] text-[16px] leading-[24px] text-[var(--image-fg)]/90">
                 {text(
                   'Khám phá hàng ngàn điểm đến độc đáo, tạo lịch trình cá nhân hóa thông minh và kết nối cùng cộng đồng du lịch xê dịch.',
                   'Explore thousands of unique places, build a smart personalized itinerary, and connect with a community of travelers.',
@@ -523,30 +527,31 @@ export function AccountPanel() {
               </p>
             </div>
 
-            <div className="relative z-10 flex items-center gap-3 rounded-[16px] border border-[var(--image-fg)]/20 bg-[var(--brand-navy)]/85 px-4 py-3">
-              <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--image-fg)]/15 text-[var(--image-fg)]">
+            <div className="relative z-10 flex w-fit items-center gap-3 rounded-full bg-[var(--color-surface)] py-2 pr-5 pl-2.5">
+              <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--color-surface-subtle)] text-[var(--color-link)]">
                 <Icon name="user" size={18} />
               </span>
               <div className="min-w-0">
-                <p className="m-0 text-[14px] leading-[20px] font-semibold text-[var(--image-fg)]">
+                <p className="m-0 text-[12px] leading-[18px] font-semibold text-[var(--color-heading)]">
                   {text('Minh Tuấn từ Hà Nội', 'Minh Tuan from Hanoi')}
                 </p>
-                <p className="m-0 text-[12px] leading-[18px] text-[var(--image-fg)]/85">
+                <p className="m-0 text-[12px] leading-[18px] text-[var(--color-text-secondary)]">
                   {text('Vừa lên lịch trình Đà Nẵng 3N2Đ ✓', 'Just planned a 3-day Da Nang trip ✓')}
                 </p>
               </div>
             </div>
           </section>
+          </div>
 
           {/* Right Form Column */}
           <section
             aria-label={guestTitles[mode]}
-            className="flex flex-col justify-between bg-[var(--color-background)] px-4 pt-8 pb-10 sm:px-8 lg:px-14 lg:pt-12"
+            className="flex flex-col bg-[var(--color-surface)] px-4 pt-8 pb-12 sm:px-8 lg:px-[100px] lg:pt-[38px] lg:pb-16"
           >
-            <div className="mx-auto flex w-full max-w-[520px] flex-col gap-5">
+            <div className="mx-auto flex w-full max-w-[520px] flex-col gap-6 lg:mx-0">
               {/* Mode Pill Tabs */}
               <div
-                className="auth-mode-pill-tabs inline-flex w-fit rounded-full border border-[var(--color-border)] bg-[var(--color-surface)] p-1"
+                className="auth-mode-pill-tabs inline-flex w-fit rounded-full bg-[var(--color-surface-subtle)] p-1"
                 role="group"
                 aria-label={text('Chọn chế độ', 'Choose mode')}
               >
@@ -557,9 +562,9 @@ export function AccountPanel() {
                   aria-pressed={mode === 'login'}
                   disabled={busy || isLoading}
                   className={cn(
-                    'rounded-full px-5',
+                    'rounded-full px-[18px] text-[var(--color-text-secondary)]',
                     mode === 'login' &&
-                      'bg-[var(--selection-bg)] text-[var(--selection-fg)] hover:bg-[var(--selection-bg)]',
+                      'bg-[var(--color-surface)] text-[var(--color-heading)] shadow-[var(--shadow-card)] hover:bg-[var(--color-surface)]',
                   )}
                   onClick={() => switchMode('login')}
                 >
@@ -572,9 +577,9 @@ export function AccountPanel() {
                   aria-pressed={mode === 'register'}
                   disabled={busy || isLoading}
                   className={cn(
-                    'rounded-full px-5',
+                    'rounded-full px-[18px] text-[var(--color-text-secondary)]',
                     mode === 'register' &&
-                      'bg-[var(--selection-bg)] text-[var(--selection-fg)] hover:bg-[var(--selection-bg)]',
+                      'bg-[var(--color-surface)] text-[var(--color-heading)] shadow-[var(--shadow-card)] hover:bg-[var(--color-surface)]',
                   )}
                   onClick={() => switchMode('register')}
                 >
@@ -583,10 +588,10 @@ export function AccountPanel() {
               </div>
 
               <div className="flex flex-col gap-1.5">
-                <h2 className="m-0 text-[26px] leading-[34px] font-bold tracking-[-0.02em] text-[var(--color-heading)]">
+                <h2 className="m-0 text-[28px] leading-[36px] font-bold tracking-[-0.02em] text-[var(--color-heading)] sm:text-[36px] sm:leading-[46px]">
                   {guestTitles[mode]}
                 </h2>
-                <p className="m-0 text-[15px] leading-[22px] text-[var(--color-text-secondary)]">
+                <p className="m-0 max-w-[440px] text-[16px] leading-[24px] text-[var(--color-text-secondary)]">
                   {guestDescriptions[mode]}
                 </p>
               </div>
@@ -1255,7 +1260,7 @@ export function AccountPanel() {
                   </fieldset>
                 )}
 
-                <Button type="submit" variant="primary" size="lg" loading={busy} disabled={busy || isLoading} className="w-full">
+                <Button type="submit" variant="primary" size="lg" loading={busy} disabled={busy || isLoading} className="mt-2 w-full sm:w-fit sm:min-w-[150px]">
                   {busy
                     ? text('Đang xử lý…', 'Processing…')
                     : mode === 'login'
@@ -1269,14 +1274,12 @@ export function AccountPanel() {
               </form>
 
               {['login', 'register'].includes(mode) && (
-                <div className="flex flex-col gap-3 pt-1">
-                  <div className="flex items-center gap-3 text-[13px] text-[var(--color-text-secondary)]">
-                    <span className="h-px flex-1 bg-[var(--color-border)]" aria-hidden="true" />
-                    <span>{text('Hoặc tiếp tục với tài khoản khác', 'Or continue with another account')}</span>
-                    <span className="h-px flex-1 bg-[var(--color-border)]" aria-hidden="true" />
-                  </div>
+                <div className="flex flex-col gap-3">
+                  <span className="text-[12px] leading-[18px] text-[var(--color-text-secondary)]">
+                    {text('Hoặc tiếp tục với tài khoản khác', 'Or continue with another account')}
+                  </span>
 
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="flex flex-wrap items-center gap-3">
                     {googleClientId && (
                       <div
                         ref={inlineGoogleRef}
@@ -1293,7 +1296,8 @@ export function AccountPanel() {
                         variant="outline"
                         disabled={busy || isLoading}
                         onClick={handleOpenGoogleDialog}
-                        className="w-full"
+                        className="rounded-full"
+                        style={{ '--press-glass-radius': '9999px' } as CSSProperties}
                       >
                         <GoogleLogo size={16} />
                         <span>Google</span>
@@ -1304,32 +1308,12 @@ export function AccountPanel() {
                       variant="outline"
                       disabled={busy || isLoading}
                       onClick={() => void handleFacebookLogin()}
-                      className="w-full"
+                      className="rounded-full"
+                      style={{ '--press-glass-radius': '9999px' } as CSSProperties}
                     >
                       <FacebookLogo size={16} />
                       <span>Facebook</span>
                     </Button>
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
-                    <Button
-                      type="button"
-                      variant="subtle"
-                      size="sm"
-                      disabled={busy || isLoading}
-                      onClick={handleOpenGoogleDialog}
-                      className="h-auto min-h-0 px-0 py-1 text-[var(--color-link)]"
-                    >
-                      {text(
-                        'Mở hộp thoại đăng nhập bằng tài khoản Google khác',
-                        'Open Google sign-in dialog for another account',
-                      )}
-                    </Button>
-                    {localhostUrl && (
-                      <a href={localhostUrl} className="font-medium text-[var(--color-link)] underline underline-offset-2">
-                        {text('Dùng localhost:5173 cho Google OAuth', 'Switch to localhost:5173 for Google OAuth')}
-                      </a>
-                    )}
                   </div>
 
                   <GoogleSignInDialog
@@ -1345,141 +1329,33 @@ export function AccountPanel() {
                 </div>
               )}
 
-              <nav
-                aria-label={text('Xác thực tài khoản', 'Account access')}
-                className="flex flex-wrap gap-2 border-t border-[var(--color-border)] pt-4"
-              >
-                {(Object.keys(guestTitles) as GuestMode[])
-                  .filter(v => v !== mode)
-                  .map(v => (
-                    <Button
-                      key={v}
-                      type="button"
-                      variant="subtle"
-                      size="sm"
-                      disabled={busy || isLoading}
-                      onClick={() => switchMode(v)}
-                    >
-                      {guestTitles[v]}
-                    </Button>
-                  ))}
-              </nav>
-            </div>
-
-            <div className="mx-auto mt-10 flex w-full max-w-[520px] flex-wrap items-center justify-between gap-3 border-t border-[var(--color-border)] pt-4 text-[12px] text-[var(--color-text-secondary)]">
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  type="button"
-                  variant="subtle"
-                  size="sm"
-                  className="h-auto min-h-0 px-1 py-0.5 text-[12px]"
-                  onClick={() =>
-                    showToast(
-                      text(
-                        'Chính sách bảo mật: Toàn bộ thông tin được bảo vệ theo chuẩn GDPR.',
-                        'Privacy policy: Your information is protected under GDPR standards.',
-                      ),
-                      'info',
-                    )
-                  }
-                >
-                  {text('Chính sách bảo mật', 'Privacy policy')}
-                </Button>
-                <Button
-                  type="button"
-                  variant="subtle"
-                  size="sm"
-                  className="h-auto min-h-0 px-1 py-0.5 text-[12px]"
-                  onClick={() =>
-                    showToast(
-                      text(
-                        'Điều khoản dịch vụ: Sử dụng SmartTravel VN cho mục đích cá nhân.',
-                        'Terms of service: Use SmartTravel VN for personal purposes.',
-                      ),
-                      'info',
-                    )
-                  }
-                >
-                  {text('Điều khoản dịch vụ', 'Terms of service')}
-                </Button>
-              </div>
-              <span>© 2026 SmartTravel VN. All rights reserved.</span>
+              {/* Chỉ hiện bước liên quan; Đăng nhập, Đăng ký và Quên mật khẩu đã có lối vào riêng */}
+              {relatedGuestStep[mode] && (
+                <nav aria-label={text('Xác thực tài khoản', 'Account access')}>
+                  <Button
+                    type="button"
+                    variant="subtle"
+                    size="sm"
+                    disabled={busy || isLoading}
+                    className="px-0 text-[var(--color-link)]"
+                    onClick={() => switchMode(relatedGuestStep[mode]!.mode)}
+                  >
+                    {relatedGuestStep[mode]!.label}
+                  </Button>
+                </nav>
+              )}
             </div>
           </section>
         </div>
       ) : (
-        <div className="mx-auto flex w-full max-w-[1160px] flex-col gap-6 px-4 pt-8 pb-16 md:px-6 md:pt-10 lg:px-8">
+        <div className="st-container flex flex-col gap-6 pt-8 pb-16 md:pt-10">
           <PageHeader
             title={text('Tài khoản', 'Account Settings')}
             description={text(
               'Cập nhật hồ sơ cá nhân, bảo mật truy cập, sở thích du lịch và quyền riêng tư của bạn.',
               'Update your profile, security access, travel preferences, and privacy settings.',
             )}
-            action={
-              <Button
-                type="button"
-                variant="outline"
-                icon="signOut"
-                disabled={busy || isLoading}
-                onClick={() =>
-                  void run(async () => {
-                    await logout();
-                    showToast(text('Đã đăng xuất.', 'Signed out.'), 'info');
-                  })
-                }
-              >
-                {text('Đăng xuất', 'Sign out')}
-              </Button>
-            }
           />
-
-          {!bannerDismissed && (
-            <div
-              role="region"
-              aria-label={text('Hoàn thiện hồ sơ', 'Complete your profile')}
-              className="flex flex-col gap-4 rounded-[16px] border border-[var(--color-border)] bg-[var(--status-info-bg)] p-4 sm:flex-row sm:items-center sm:justify-between"
-            >
-              <div className="flex items-start gap-3">
-                <span
-                  aria-hidden="true"
-                  className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--color-surface)] text-[var(--status-info-fg)]"
-                >
-                  <Icon name="user" size={18} />
-                </span>
-                <div>
-                  <p className="m-0 text-[15px] leading-[22px] font-bold text-[var(--color-heading)]">
-                    {text('Hoàn thiện hồ sơ cá nhân.', 'Complete your profile.')}
-                  </p>
-                  <p className="m-0 text-[14px] leading-[20px] text-[var(--color-text-secondary)]">
-                    {text(
-                      'Cập nhật tên hiển thị, sở thích du lịch và kiểm tra các phiên đăng nhập đang hoạt động.',
-                      'Keep your display name, travel preferences, and active sessions up to date.',
-                    )}
-                  </p>
-                </div>
-              </div>
-              <div className="flex shrink-0 flex-wrap gap-2">
-                <Button type="button" variant="subtle" size="sm" onClick={() => setBannerDismissed(true)}>
-                  {text('Ẩn', 'Dismiss')}
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    if (activeTab === 'profile') {
-                      displayNameInputRef.current?.focus();
-                    } else {
-                      setActiveTab('profile');
-                      window.setTimeout(() => displayNameInputRef.current?.focus(), 40);
-                    }
-                  }}
-                >
-                  {text('Cập nhật', 'Update')}
-                </Button>
-              </div>
-            </div>
-          )}
 
           {error && (
             <div
@@ -1592,7 +1468,6 @@ export function AccountPanel() {
                     </div>
                     <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                       <Input
-                        ref={displayNameInputRef}
                         id="display-name"
                         name="display_name"
                         required

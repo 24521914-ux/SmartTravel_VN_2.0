@@ -103,7 +103,6 @@ export function AdminWorkspace({
     ...(aiEnabled
       ? [{ id: 'ranking', dataAdminTab: 'ranking', icon: 'sparkle', label: 'AI Ranking' }]
       : []),
-    { id: 'all', dataAdminTab: 'all', icon: 'layers', label: text('Tổng hợp', 'All Modules') },
   ];
 
   return (

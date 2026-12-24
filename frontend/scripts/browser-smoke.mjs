@@ -86,7 +86,7 @@ try {
   await waitIdle();
   await page.getByRole('heading', { name: `Browser journey ${suffix}`, exact: true }).waitFor();
   await page.getByRole('button', { name: 'Tạo ngày đầu tiên', exact: true }).click(); await waitIdle();
-  await page.getByRole('button', { name: /N1.*01\/12/ }).waitFor();
+  await page.getByRole('button', { name: /Ngày 1.*01\/12/ }).waitFor();
   await page.getByTestId('trip-add-place-cta').click();
   const addPlaceSheet = page.getByRole('dialog');
   await addPlaceSheet.getByRole('button', { name: 'Thêm', exact: true }).first().click(); await waitIdle();
@@ -109,7 +109,7 @@ try {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'Mobile viewport must not overflow');
   const output = resolve(root, '../backend/infra/.local/p02/frontend-browser'); mkdirSync(output, { recursive: true });
   await page.screenshot({ path: resolve(output, 'mobile-account.png'), fullPage: true });
-  await page.getByRole('button', { name: 'Đăng xuất', exact: true }).click();
+  { await page.getByTestId('header-avatar-menu').click(); await page.getByRole('menuitem', { name: 'Đăng xuất', exact: true }).click(); }
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.getByRole('banner').getByRole('button', { name: 'Đăng nhập tài khoản', exact: true }).waitFor();
   assert.deepEqual(browserErrors, []);

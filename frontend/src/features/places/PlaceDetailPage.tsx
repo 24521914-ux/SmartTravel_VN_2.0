@@ -523,7 +523,7 @@ export function PlaceDetailPage({ place, travel, onBack, onAddToTrip, busy = fal
   const failedAttachmentsCount = reviewAttachments.filter(item => item.status === 'failed').length;
 
   return (
-    <div data-ui-v2 className="place-detail-container mx-auto flex max-w-[1040px] flex-col gap-6 px-4 pb-24 pt-6 sm:px-6">
+    <div data-ui-v2 className="place-detail-container st-container flex flex-col gap-6 pb-24 pt-6">
       {/* Top back button */}
       <div className="flex items-center justify-between gap-3">
         <Button variant="outline" size="sm" icon="arrowLeft" onClick={onBack}>
@@ -534,7 +534,7 @@ export function PlaceDetailPage({ place, travel, onBack, onAddToTrip, busy = fal
       {/* 1. Hero Photo (stable aspect ratio, category-icon fallback) */}
       {imageUrl ? (
         <figure className="m-0 flex flex-col gap-2">
-          <div className="aspect-[16/9] max-h-[420px] w-full overflow-hidden rounded-[20px] border border-[var(--color-border)] bg-[var(--color-surface-subtle)]">
+          <div className="aspect-[16/9] max-h-[440px] w-full overflow-hidden rounded-[20px] border border-[var(--color-border)] bg-[var(--color-surface-subtle)]">
             <img
               src={imageUrl}
               alt={name}
@@ -791,9 +791,11 @@ export function PlaceDetailPage({ place, travel, onBack, onAddToTrip, busy = fal
                 )}
               </p>
             </div>
-            <Button variant="outline" size="sm" icon="edit" onClick={() => setShowReviewForm(prev => !prev)}>
-              {text('Viết đánh giá', 'Write review')}
-            </Button>
+            {!showReviewForm && (
+              <Button variant="outline" size="sm" icon="edit" onClick={() => setShowReviewForm(true)}>
+                {text('Viết đánh giá', 'Write review')}
+              </Button>
+            )}
           </div>
 
           {showReviewForm && (

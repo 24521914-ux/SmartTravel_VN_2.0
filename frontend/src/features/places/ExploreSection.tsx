@@ -32,7 +32,6 @@ import { fetchPublicPreview, readPublicPreview, writePublicPreview, type PublicP
 export interface ExploreSectionProps {
   travel: TravelClient;
   onNavigateToTrip?: (place?: Resource) => void;
-  onNavigateToTripSuggestions?: () => void;
   onNavigate?: (section: string) => void;
   busy?: boolean;
 }
@@ -46,6 +45,10 @@ interface FeaturedSpot {
   altEn: string;
   labelVi: string;
   labelEn: string;
+  regionVi: string;
+  regionEn: string;
+  summaryVi: string;
+  summaryEn: string;
 }
 
 const FEATURED_SPOTS: FeaturedSpot[] = [
@@ -56,8 +59,12 @@ const FEATURED_SPOTS: FeaturedSpot[] = [
     image: '/images/editorial/ninh-binh.webp',
     altVi: 'Núi đá vôi và đồng lúa ven sông tại Tam Cốc, Ninh Bình',
     altEn: 'Limestone karsts and emerald rice fields along Tam Coc, Ninh Binh',
-    labelVi: 'Tam Cốc · Ninh Bình',
-    labelEn: 'Tam Coc · Ninh Binh',
+    labelVi: 'Tam Cốc – Non nước',
+    labelEn: 'Tam Coc karst valley',
+    regionVi: 'Ninh Bình',
+    regionEn: 'Ninh Binh',
+    summaryVi: 'Dãy núi đá vôi trùng điệp và dòng Ngô Đồng êm ả giữa thung lũng xanh.',
+    summaryEn: 'Limestone peaks and the quiet Ngo Dong River through a green valley.',
   },
   {
     id: 'hoi-an',
@@ -68,6 +75,10 @@ const FEATURED_SPOTS: FeaturedSpot[] = [
     altEn: 'Lantern-lit boats along the Thu Bon River in Hoi An Old Town',
     labelVi: 'Phố cổ Hội An',
     labelEn: 'Hoi An Old Town',
+    regionVi: 'Đà Nẵng',
+    regionEn: 'Da Nang',
+    summaryVi: 'Thuyền và đèn lồng soi bóng trên sông Thu Bồn khi trời tối.',
+    summaryEn: 'Boats and lanterns reflected on the Thu Bon River after dark.',
   },
   {
     id: 'da-lat',
@@ -76,8 +87,40 @@ const FEATURED_SPOTS: FeaturedSpot[] = [
     image: '/images/editorial/da-lat.webp',
     altVi: 'Hồ Xuân Hương và đồi thông trong sương sớm tại Đà Lạt',
     altEn: 'Xuan Huong Lake and pine ridges in morning mist, Da Lat',
-    labelVi: 'Đà Lạt · Lâm Đồng',
-    labelEn: 'Da Lat · Lam Dong',
+    labelVi: 'Hồ Xuân Hương',
+    labelEn: 'Xuan Huong Lake',
+    regionVi: 'Đà Lạt · Lâm Đồng',
+    regionEn: 'Da Lat · Lam Dong',
+    summaryVi: 'Hồ nước giữa trung tâm thành phố, bao quanh là phố dốc và hàng thông.',
+    summaryEn: 'A lake in the city centre, ringed by hillside streets and pines.',
+  },
+  {
+    id: 'hue',
+    query: 'Huế',
+    matchKeywords: ['đại nội', 'hoàng thành', 'kinh thành huế'],
+    image: '/images/editorial/hue.webp',
+    altVi: 'Cổng kiến trúc cổ trong Đại Nội Huế',
+    altEn: 'Historic gate inside the Imperial City of Hue',
+    labelVi: 'Đại Nội Huế',
+    labelEn: 'Imperial City of Hue',
+    regionVi: 'Huế',
+    regionEn: 'Hue',
+    summaryVi: 'Cổng thành và sân điện của kinh đô triều Nguyễn.',
+    summaryEn: 'Gates and courtyards of the former Nguyen dynasty capital.',
+  },
+  {
+    id: 'my-khe',
+    query: 'Mỹ Khê',
+    matchKeywords: ['mỹ khê'],
+    image: '/images/editorial/da-nang.webp',
+    altVi: 'Bãi cát dài và sóng biển tại Mỹ Khê, Đà Nẵng',
+    altEn: 'Long sandy beach and surf at My Khe, Da Nang',
+    labelVi: 'Bãi biển Mỹ Khê',
+    labelEn: 'My Khe Beach',
+    regionVi: 'Đà Nẵng',
+    regionEn: 'Da Nang',
+    summaryVi: 'Bãi cát dài sát trung tâm thành phố, hợp để đón bình minh.',
+    summaryEn: 'A long city beach that suits an early sunrise.',
   },
 ];
 
@@ -106,7 +149,6 @@ interface MergedExploreCatalog {
 export function ExploreSection({
   travel,
   onNavigateToTrip,
-  onNavigateToTripSuggestions,
   onNavigate,
   busy = false,
 }: ExploreSectionProps) {
@@ -114,6 +156,7 @@ export function ExploreSection({
   const { isAuthenticated } = useAuth();
   const { locale, text } = useAppPreferences();
   const [places, setPlaces] = useState<Resource[]>([]);
+  const [activeSpot, setActiveSpot] = useState(0);
   const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -508,6 +551,10 @@ export function ExploreSection({
     );
   }
 
+  function stepFeatured(delta: number) {
+    setActiveSpot(prev => (prev + delta + FEATURED_SPOTS.length) % FEATURED_SPOTS.length);
+  }
+
   function openFeaturedSpot(spot: FeaturedSpot) {
     const matched = findMatchedPlace(spot);
     if (matched) void selectPlace(matched);
@@ -518,24 +565,24 @@ export function ExploreSection({
     <div data-ui-v2 className="explore-voyage flex min-h-full flex-col bg-[var(--color-background)]">
       <RevealOnScroll />
 
-      {/* 1. COMPACT HERO WITH SOFT TOKEN GRADIENT, PLAYFAIR ACCENT & EMBEDDED SEARCH */}
+      {/* 1. HERO: headline + expanding destination gallery (Figma U01) with the search box in the first view */}
       <section
         aria-labelledby="journey-title"
         className="border-b border-[var(--color-border)] bg-gradient-to-b from-[var(--selection-bg)] via-[var(--color-background)] to-[var(--color-background)]"
       >
-        <div className="mx-auto max-w-[1240px] px-4 py-8 sm:px-6 lg:py-10">
-          <div className="grid grid-cols-1 items-center gap-6 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,0.75fr)]">
-            <div className="flex flex-col gap-3">
-              <span className="text-[12px] font-semibold uppercase tracking-[0.14em] text-[var(--color-link)]">
+        <div className="st-container py-8 lg:py-10">
+          <div className="grid grid-cols-1 items-center gap-6 lg:grid-cols-2 lg:gap-10">
+            <div className="flex flex-col gap-4">
+              <span className="text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--color-link)]">
                 {text('Khám phá Việt Nam · SmartTravel', 'Discover Vietnam · SmartTravel')}
               </span>
               <h1
                 id="journey-title"
-                className="m-0 text-[28px] leading-[36px] font-bold tracking-[-0.02em] text-[var(--color-heading)] sm:text-[36px] sm:leading-[46px]"
+                className="m-0 text-[28px] leading-[36px] font-bold tracking-[-0.02em] text-[var(--color-heading)] sm:text-[44px] sm:leading-[54px] xl:text-[56px] xl:leading-[68px]"
               >
                 <span className="ev-line-rise">
-                  {text('Khám phá những miền đất ', 'Discover places ')}
-                  <em className="font-[family-name:var(--font-display)] font-normal italic text-[var(--color-link)]">
+                  {text('Khám phá những miền\u00a0đất ', 'Discover places ')}
+                  <em className="font-[family-name:var(--font-display)] font-semibold italic text-[var(--color-link)]">
                     {text('diệu kỳ', 'beyond ordinary')}
                   </em>
                 </span>
@@ -547,67 +594,116 @@ export function ExploreSection({
                 )}
               </p>
               <div className="flex flex-wrap items-center gap-2 pt-1">
-                <Button variant="outline" size="sm" icon="route" onClick={() => onNavigateToTrip?.()}>
+                <Button variant="outline" size="md" icon="route" onClick={() => onNavigateToTrip?.()}>
                   {text('Tạo lịch trình', 'Plan a trip')}
                 </Button>
-                <Button variant="subtle" size="sm" icon="sparkle" onClick={() => onNavigate?.('Gợi ý')}>
+                <Button variant="subtle" size="md" icon="sparkle" onClick={() => onNavigate?.('Gợi ý')}>
                   {text('Xem gợi ý', 'Recommendations')}
                 </Button>
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-2.5 sm:gap-3" aria-label={text('Điểm đến tiêu biểu', 'Featured destinations')}>
-              {FEATURED_SPOTS.map((spot, idx) => (
-                <div
-                  key={`card-${spot.id}`}
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => openFeaturedSpot(spot)}
-                  onKeyDown={e => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      openFeaturedSpot(spot);
-                    }
-                  }}
-                  aria-label={locale === 'en' ? spot.labelEn : spot.labelVi}
-                  className="st-place-card group flex cursor-pointer flex-col overflow-hidden rounded-[16px] border border-[var(--color-border)] bg-[var(--color-surface)] p-1.5 shadow-[var(--shadow-card)] focus-visible:outline-2 focus-visible:outline-[var(--color-focus)] focus-visible:outline-offset-[2px]"
-                >
-                  <div className="aspect-[4/3] w-full overflow-hidden rounded-[10px] bg-[var(--color-surface-subtle)]">
-                    <img
-                      src={spot.image}
-                      alt={locale === 'en' ? spot.altEn : spot.altVi}
-                      width="320"
-                      height="240"
-                      loading={idx === 0 ? 'eager' : 'lazy'}
-                      fetchPriority={idx === 0 ? 'high' : 'auto'}
-                      className="st-place-card-img h-full w-full object-cover"
-                    />
-                  </div>
-                  <span className="mt-1.5 truncate px-1 text-center text-[12px] font-semibold text-[var(--color-heading)]">
-                    {locale === 'en' ? spot.labelEn : spot.labelVi}
-                  </span>
-                </div>
-              ))}
+            {/* Search comes right after the headline so it stays in the first view on phones */}
+            <div className="rounded-[20px] border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-[var(--shadow-card)] sm:p-5 lg:col-span-2 lg:row-start-2">
+              <DestinationFilters
+                query={query}
+                onQueryChange={setQuery}
+                filters={filters}
+                onFiltersChange={setFilters}
+                destinations={cleanDestinations}
+                geographicUnits={cleanGeographicUnits}
+                appliedCount={
+                  Object.values(appliedFilters.current).filter(Boolean).length +
+                  Number(Boolean(appliedQuery)) +
+                  Number(Boolean(category))
+                }
+                onSubmit={search}
+                onReset={resetFilters}
+                busy={busy || loading}
+              />
             </div>
-          </div>
 
-          <div className="mt-6 rounded-[20px] border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-[var(--shadow-card)] sm:p-5">
-            <DestinationFilters
-              query={query}
-              onQueryChange={setQuery}
-              filters={filters}
-              onFiltersChange={setFilters}
-              destinations={cleanDestinations}
-              geographicUnits={cleanGeographicUnits}
-              appliedCount={
-                Object.values(appliedFilters.current).filter(Boolean).length +
-                Number(Boolean(appliedQuery)) +
-                Number(Boolean(category))
-              }
-              onSubmit={search}
-              onReset={resetFilters}
-              busy={busy || loading}
-            />
+            <div className="flex min-w-0 flex-col gap-3 lg:col-start-2 lg:row-start-1">
+              <div
+                role="group"
+                aria-label={text('Điểm đến tiêu biểu', 'Featured destinations')}
+                className="flex h-[240px] gap-2 sm:h-[300px] sm:gap-3 xl:h-[340px]"
+              >
+                {FEATURED_SPOTS.map((spot, idx) => {
+                  const active = idx === activeSpot;
+                  const label = locale === 'en' ? spot.labelEn : spot.labelVi;
+                  return (
+                    <div
+                      key={`card-${spot.id}`}
+                      role="button"
+                      tabIndex={0}
+                      data-active={active}
+                      onClick={() => openFeaturedSpot(spot)}
+                      onPointerEnter={e => {
+                        if (e.pointerType === 'mouse') setActiveSpot(idx);
+                      }}
+                      onFocus={() => setActiveSpot(idx)}
+                      onKeyDown={e => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          openFeaturedSpot(spot);
+                        }
+                      }}
+                      aria-label={text(`Xem chi tiết ${label}`, `View ${label}`)}
+                      className="st-hero-panel relative cursor-pointer overflow-hidden rounded-[16px] bg-[var(--color-surface-subtle)] shadow-[var(--shadow-card)] focus-visible:outline-2 focus-visible:outline-[var(--color-focus)] focus-visible:outline-offset-[3px]"
+                    >
+                      <img
+                        src={spot.image}
+                        alt={locale === 'en' ? spot.altEn : spot.altVi}
+                        width="640"
+                        height="480"
+                        loading={idx === 0 ? 'eager' : 'lazy'}
+                        fetchPriority={idx === 0 ? 'high' : 'auto'}
+                        className="absolute inset-0 h-full w-full object-cover"
+                      />
+                      {active && (
+                        <div className="animate-in fade-in-0 absolute inset-x-0 bottom-0 flex flex-col items-start gap-1.5 bg-gradient-to-t from-[var(--image-scrim)] via-[var(--image-scrim)] to-transparent p-4 pt-16 text-[var(--image-fg)] duration-200 sm:p-5 sm:pt-20">
+                          <span className="inline-flex items-center gap-1.5 text-[12px] leading-[18px] font-semibold">
+                            <Icon name="pin" size={13} />
+                            {locale === 'en' ? spot.regionEn : spot.regionVi}
+                          </span>
+                          <strong className="text-[18px] leading-[26px] font-semibold sm:text-[20px] sm:leading-[28px]">
+                            {label}
+                          </strong>
+                          <span className="hidden text-[14px] leading-[20px] sm:block">
+                            {locale === 'en' ? spot.summaryEn : spot.summaryVi}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-[14px] leading-[20px] tabular-nums text-[var(--color-text-secondary)]" aria-live="polite">
+                  <span className="font-semibold text-[var(--color-link)]">
+                    {activeSpot + 1} / {FEATURED_SPOTS.length}
+                  </span>{' '}
+                  {locale === 'en' ? FEATURED_SPOTS[activeSpot].labelEn : FEATURED_SPOTS[activeSpot].labelVi}
+                </span>
+                <div className="flex gap-2">
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    icon="arrowLeft"
+                    aria-label={text('Điểm đến trước', 'Previous destination')}
+                    onClick={() => stepFeatured(-1)}
+                  />
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    icon="arrow"
+                    aria-label={text('Điểm đến tiếp theo', 'Next destination')}
+                    onClick={() => stepFeatured(1)}
+                  />
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       </section>
@@ -618,7 +714,7 @@ export function ExploreSection({
         id="diem-den"
         aria-labelledby="destinations-title"
         aria-busy={loading}
-        className="mx-auto flex w-full max-w-[1240px] flex-col gap-5 px-4 py-8 sm:px-6 lg:py-10"
+        className="st-container flex flex-col gap-5 py-8 lg:py-10"
       >
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div className="flex flex-col gap-1">
@@ -826,7 +922,7 @@ export function ExploreSection({
         aria-labelledby="plan-title"
         className="ev-guide-section border-t border-[var(--color-border)] bg-[var(--color-surface)] py-12"
       >
-        <div className="mx-auto flex max-w-[1240px] flex-col gap-6 px-4 sm:px-6">
+        <div className="st-container flex flex-col gap-6">
           <div className="flex flex-wrap items-end justify-between gap-4" data-ev-reveal="float">
             <div className="flex flex-col gap-1">
               <span className="text-[12px] font-semibold uppercase tracking-[0.14em] text-[var(--color-link)]">
@@ -838,25 +934,6 @@ export function ExploreSection({
               >
                 {text('Chuyến đi theo cách của bạn', 'Your trip, your way')}
               </h2>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                icon="route"
-                onClick={() => {
-                  if (onNavigateToTripSuggestions) onNavigateToTripSuggestions();
-                  else onNavigateToTrip?.();
-                }}
-              >
-                {text('Gợi ý lịch trình', 'Sample itineraries')}
-              </Button>
-              <Button variant="outline" size="sm" icon="layers" onClick={() => onNavigate?.('Bộ sưu tập')}>
-                {text('Bộ sưu tập', 'Collections')}
-              </Button>
-              <Button variant="outline" size="sm" icon="sparkle" onClick={() => onNavigate?.('Gợi ý')}>
-                {text('Gợi ý thông minh', 'Recommendations')}
-              </Button>
             </div>
           </div>
 
@@ -927,7 +1004,7 @@ export function ExploreSection({
         aria-labelledby="confidence-title"
         className="border-t border-[var(--color-border)] bg-[var(--color-surface-subtle)] py-10"
       >
-        <div className="mx-auto flex max-w-[1240px] flex-col gap-5 px-4 sm:px-6">
+        <div className="st-container flex flex-col gap-5">
           <div className="flex flex-wrap items-end justify-between gap-4" data-ev-reveal="float">
             <div className="flex flex-col gap-1">
               <span className="text-[12px] font-semibold uppercase tracking-[0.14em] text-[var(--color-link)]">

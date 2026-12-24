@@ -39,7 +39,7 @@ export function AuthGate({
   children,
 }: AuthGateProps) {
   return (
-    <div data-ui-v2 className="mx-auto flex w-full max-w-[1240px] flex-col gap-6 px-4 py-8 sm:px-6 lg:px-8">
+    <div data-ui-v2 className="st-container flex flex-col gap-6 py-8">
       <section
         aria-labelledby={headingId}
         className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-stretch"

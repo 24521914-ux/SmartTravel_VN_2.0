@@ -23,7 +23,8 @@ export const SelectTrigger = forwardRef<
       className={cn(
         'press-glass flex min-h-11 w-full items-center justify-between gap-2 rounded-[12px]',
         'border border-[var(--color-border-control)] bg-[var(--color-surface)] px-3 py-2',
-        'text-[16px] leading-[24px] font-normal text-[var(--color-text-primary)] cursor-pointer',
+        'text-left text-[16px] leading-[24px] font-normal text-[var(--color-text-primary)] cursor-pointer',
+        '[&>span]:min-w-0 [&>span]:truncate',
         'transition-colors duration-150',
         'hover:bg-[var(--color-surface-subtle)]',
         'focus-visible:outline-2 focus-visible:outline-[var(--color-focus)] focus-visible:outline-offset-[2px]',

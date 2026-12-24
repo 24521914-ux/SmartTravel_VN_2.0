@@ -192,10 +192,10 @@ export function TripMap({
     group.clearLayers();
 
     const routeColor = readToken('--brand-navy', 'currentColor');
-    const selectedBg = readToken('--action-primary-bg', 'currentColor');
-    const selectedFg = readToken('--action-primary-fg', 'white');
-    const defaultBg = readToken('--brand-navy', 'black');
-    const defaultFg = readToken('--footer-fg', 'white');
+    const selectedBg = readToken('--brand-navy', 'black');
+    const selectedFg = readToken('--footer-fg', 'white');
+    const defaultBg = readToken('--footer-fg', 'white');
+    const defaultFg = readToken('--brand-navy', 'black');
 
     let drawnRoute = false;
     legs.forEach(leg => {
@@ -213,7 +213,7 @@ export function TripMap({
           .map(p => [p[1], p[0]] as L.LatLngTuple);
         if (line.length > 1) {
           drawnRoute = true;
-          L.polyline(line, { color: routeColor, weight: 3, dashArray: '8 8', opacity: 0.85 }).addTo(group);
+          L.polyline(line, { className: 'st-trip-route', color: routeColor, weight: 3, dashArray: '8 8', opacity: 0.85 }).addTo(group);
         }
       }
     });
@@ -221,7 +221,7 @@ export function TripMap({
     if (!drawnRoute && points.length > 1) {
       L.polyline(
         points.map(p => [p.lat, p.lon] as L.LatLngTuple),
-        { color: routeColor, weight: 3, dashArray: '8 8', opacity: 0.7 },
+        { className: 'st-trip-route', color: routeColor, weight: 3, dashArray: '8 8', opacity: 0.7 },
       ).addTo(group);
     }
 
@@ -230,7 +230,7 @@ export function TripMap({
       const isSelected = selected === id;
       const bg = isSelected ? selectedBg : defaultBg;
       const fg = isSelected ? selectedFg : defaultFg;
-      const ring = isSelected ? '3px solid var(--color-surface)' : '2px solid var(--color-surface)';
+      const ring = isSelected ? '3px solid var(--footer-fg)' : '2px solid var(--brand-navy)';
       const size = isSelected ? 36 : 30;
       const marker = L.marker([point.lat, point.lon], {
         title: `${point.index + 1}. ${placeName(point.item)}`,
@@ -291,7 +291,7 @@ export function TripMap({
   const hasDistance = legs.some(leg => leg.distance_m != null);
 
   return (
-    <div className="relative h-full min-h-[380px] w-full overflow-hidden rounded-[16px] border border-[var(--color-border)] bg-[var(--color-surface-subtle)]">
+    <div className="relative isolate h-full min-h-[380px] w-full overflow-hidden rounded-[16px] border border-[var(--color-border)] bg-[var(--color-surface-subtle)] lg:rounded-none lg:border-0 lg:border-l">
       <div
         ref={container}
         className="h-full min-h-[380px] w-full"
