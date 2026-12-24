@@ -79,25 +79,31 @@ try {
   await page.getByRole('tab', { name: /01\/12\/2026/ }).click();
   mark('compact trip settings and day create/edit/delete UI');
   for (let index = 0; index < 3; index++) {
-    if (!await button('+ Thêm vào ngày').count()) await button('Thêm địa điểm').click();
+    if (!await button('+ Thêm vào ngày').count()) await button('Thêm địa điểm').first().click();
     await confirmed('POST', itemsPath, () => button('+ Thêm vào ngày').and(page.locator(':enabled')).first().click(), 201);
   }
+  if (!await page.getByTestId('trip-timeline-item').count()) await button('Lịch trình').first().click();
   const items = page.getByTestId('trip-timeline-item');
   await expect(items).toHaveCount(3);
   await expect(page.getByTestId('travel-leg')).toHaveCount(2);
   assert.equal(await button('Ước tính tuyến').count(), 0);
   assert.equal(await button('Lưu chặng di chuyển').count(), 0);
   mark('add three real Catalog places; two automatic integrated legs without transfer forms');
-  const invalidDuration = items.nth(1).getByLabel(/^Thời lượng /);
-  const independentNote = items.first().getByLabel(/^Ghi chú /);
   const tripSelector = page.getByRole('navigation', { name: 'Chọn chuyến đi' }).getByRole('combobox');
+  await items.nth(1).click();
+  const invalidDuration = items.nth(1).getByLabel(/^Thời lượng /);
   await invalidDuration.fill('1.5'); await invalidDuration.blur();
+  await items.first().click();
+  const independentNote = items.first().getByLabel(/^Ghi chú /);
   await independentNote.fill('Independent editor save'); await independentNote.blur();
-  await expect(page.locator('.tp-sync')).toHaveText(/Thay đổi đang chờ lưu/);
+  await expect(page.getByTestId('trip-save-status')).toHaveText(/Chưa lưu|Thay đổi đang chờ lưu/);
   await expect(tripSelector).toBeDisabled();
-  await invalidDuration.fill('120'); await invalidDuration.blur();
-  await expect(page.locator('.tp-sync')).toHaveText(/Đã lưu/);
+  await items.nth(1).click();
+  await items.nth(1).getByLabel(/^Thời lượng /).fill('120');
+  await items.nth(1).getByLabel(/^Thời lượng /).blur();
+  await expect(page.getByTestId('trip-save-status')).toHaveText(/Đã lưu/);
   await expect(tripSelector).toBeEnabled();
+  await items.first().click();
   mark('invalid editor draft keeps navigation blocked while another editor saves');
   const originalOrder = await items.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-item-id')));
   await items.first().getByRole('button', { name: /^Đưa .+ xuống$/ }).focus();

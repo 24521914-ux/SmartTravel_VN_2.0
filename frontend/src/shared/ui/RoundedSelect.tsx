@@ -66,6 +66,7 @@ export function RoundedSelect({
   className = '',
 }: RoundedSelectProps) {
   const [open, setOpen] = useState(false);
+  const [popoverMounted, setPopoverMounted] = useState(false);
   const [placement, setPlacement] = useState<'bottom' | 'top'>('bottom');
   const [align, setAlign] = useState<'start' | 'end'>('start');
   const [internalSingle, setInternalSingle] = useState<string>(() =>
@@ -95,6 +96,23 @@ export function RoundedSelect({
   useEffect(() => {
     if (disabled) setOpen(false);
   }, [disabled]);
+
+  useEffect(() => {
+    if (open && !disabled) {
+      setPopoverMounted(true);
+      return undefined;
+    }
+    if (!popoverMounted) return undefined;
+    const reduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (reduced) {
+      setPopoverMounted(false);
+      return undefined;
+    }
+    const timer = window.setTimeout(() => setPopoverMounted(false), 150);
+    return () => window.clearTimeout(timer);
+  }, [open, disabled, popoverMounted]);
 
   useEffect(() => {
     if (!open) return;
@@ -319,7 +337,7 @@ export function RoundedSelect({
         multiValues.map(val => (
           <input key={val} type="hidden" name={name} value={val} />
         ))}
-      {open && !disabled && (
+      {popoverMounted && (
         <div
           className="rounded-select-popover"
           id={listboxId}
@@ -328,6 +346,7 @@ export function RoundedSelect({
           aria-label={label}
           data-placement={placement}
           data-align={align}
+          data-state={open && !disabled ? 'open' : 'closing'}
         >
           {options.map((option, index) => {
             const isSelected = multiple

@@ -372,10 +372,85 @@ html { scroll-padding-top: 112px; }
   color: var(--color-text-primary);
   box-shadow: 0 18px 42px rgba(11, 20, 17, 0.22);
   overscroll-behavior: contain;
+  transform-origin: top center;
+  animation: stPopoverOpenDown 170ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 .rounded-select-popover[data-placement="top"] {
   top: auto;
   bottom: calc(100% + 8px);
+  transform-origin: bottom center;
+  animation-name: stPopoverOpenUp;
+}
+.rounded-select-popover[data-state="closing"] {
+  pointer-events: none;
+  animation: stPopoverCloseDown 150ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+.rounded-select-popover[data-placement="top"][data-state="closing"] {
+  animation-name: stPopoverCloseUp;
+}
+@keyframes stPopoverOpenDown {
+  from { opacity: 0; transform: translateY(-8px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes stPopoverCloseDown {
+  from { opacity: 1; transform: translateY(0) scale(1); }
+  to { opacity: 0; transform: translateY(-6px) scale(0.97); }
+}
+@keyframes stPopoverOpenUp {
+  from { opacity: 0; transform: translateY(8px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes stPopoverCloseUp {
+  from { opacity: 1; transform: translateY(0) scale(1); }
+  to { opacity: 0; transform: translateY(6px) scale(0.97); }
+}
+
+/* Global smooth expand/collapse primitive (<SmoothCollapse>) */
+.st-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 210ms ease;
+}
+.st-collapse.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.st-collapse > .st-collapse-inner {
+  overflow: hidden;
+  min-height: 0;
+  transform: translateY(-6px);
+  transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.st-collapse.is-open > .st-collapse-inner {
+  transform: translateY(0);
+}
+
+/* Smooth native <details> accordion open/close across the entire app */
+:root {
+  interpolate-size: allow-keywords;
+}
+details::details-content {
+  block-size: 0;
+  opacity: 0;
+  overflow: hidden;
+  transition:
+    block-size 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 200ms ease,
+    content-visibility 260ms allow-discrete;
+}
+details[open]::details-content {
+  block-size: auto;
+  opacity: 1;
+}
+details[open] > *:not(summary) {
+  animation: stDetailsReveal 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes stDetailsReveal {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 .rounded-select-popover[data-align="end"] {
   left: auto;
@@ -436,5 +511,13 @@ html { scroll-padding-top: 112px; }
 @media (prefers-reduced-motion: reduce) {
   .rounded-select-trigger,
   .rounded-select-trigger > svg,
-  .rounded-select-option { transition: none; }
+  .rounded-select-option,
+  .rounded-select-popover,
+  .st-collapse,
+  .st-collapse > .st-collapse-inner,
+  details::details-content,
+  details[open] > *:not(summary) {
+    transition: none !important;
+    animation: none !important;
+  }
 }
