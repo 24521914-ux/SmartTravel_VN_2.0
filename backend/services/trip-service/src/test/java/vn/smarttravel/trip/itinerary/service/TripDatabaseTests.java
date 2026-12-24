@@ -69,7 +69,10 @@ class TripDatabaseTests {
     long version(UUID trip){return ((Number)service.get(trip,USER).get("version")).longValue();}
     String match(UUID trip){return "\""+version(trip)+"\"";}
     UUID create(){return id(service.create(USER,body()).get("trip_id"));}
-    UUID day(UUID trip){return id(service.day(trip,USER,null,match(trip),map("date","2026-10-02")).get("day_id"));}
+    @SuppressWarnings("unchecked") UUID day(UUID trip){
+        var rows=(List<Map<String,Object>>)service.days(trip,USER,null).get("items");
+        return rows.stream().filter(r->"2026-10-02".equals(r.get("date"))).map(r->id(r.get("day_id"))).findFirst().orElseThrow();
+    }
     Map<String,Object> item(UUID place){return map("place_id",place.toString(),"note","Fixture visit","duration_minutes",45,"locked",false,"recommendation_request_id",null);}
     UUID add(UUID trip,UUID day,UUID place){return id(service.addItem(trip,USER,day,match(trip),UUID.randomUUID().toString(),item(place)).get("item_id"));}
 
@@ -240,6 +243,13 @@ class TripDatabaseTests {
         http("GET","/api/v1/me/trips",null,200,null,null);http("GET",p,null,200,null,null);http("PATCH",p,map("name","Updated itinerary"),200,match(trip),null);http("PUT",p+"/state",map("state","PLANNED"),200,match(trip),null);
         UUID segment=id(http("POST",p+"/destinations",map("destination_id",DEST.toString(),"start_date","2026-10-01","end_date","2026-10-04"),201,match(trip),null).get("segment_id"));
         http("GET",p+"/destinations",null,200,null,null);http("GET",p+"/destinations/"+segment,null,200,null,null);http("PATCH",p+"/destinations/"+segment,map("end_date","2026-10-05"),200,match(trip),null);
+        var autoDays=(List<Map<String,Object>>)http("GET",p+"/days",null,200,null,null).get("items");
+        for(var dRow:autoDays){
+            String dt=String.valueOf(dRow.get("date"));
+            if("2026-10-02".equals(dt)||"2026-10-03".equals(dt)){
+                http("DELETE",p+"/days/"+dRow.get("day_id"),null,204,match(trip),null);
+            }
+        }
         UUID day=id(http("POST",p+"/days",map("date","2026-10-02"),201,match(trip),null).get("day_id"));String d=p+"/days/"+day;
         http("GET",p+"/days",null,200,null,null);http("GET",d,null,200,null,null);http("PATCH",d,map("date","2026-10-03"),200,match(trip),null);
         UUID item=id(http("POST",d+"/items",item(PLACE),201,match(trip),"item-1").get("item_id")),item2=id(http("POST",d+"/items",item(PLACE2),201,match(trip),"item-2").get("item_id"));
@@ -248,7 +258,186 @@ class TripDatabaseTests {
         http("POST",p+"/snapshots/refresh",map("item_ids",List.of(item.toString())),202,match(trip),null);http("DELETE",p+"/transfers/"+transfer,null,204,match(trip),null);http("DELETE",d+"/items/"+item,null,204,match(trip),null);http("DELETE",d+"/items/"+item2,null,204,match(trip),null);http("DELETE",d,null,204,match(trip),null);http("DELETE",p+"/destinations/"+segment,null,204,match(trip),null);http("DELETE",p,null,204,match(trip),null);
         assertThat(db.queryForObject("SELECT count(*) FROM trip.outbox_events",Long.class)).isGreaterThan(20);
     }
-    @Test void ownerPreconditionCrossTripAndDateBoundariesAreEnforced(){UUID trip=create(),day=day(trip),other=create(),otherDay=day(other);assertThatThrownBy(()->service.get(trip,OTHER)).isInstanceOf(ResponseStatusException.class).hasMessageContaining("404");assertThatThrownBy(()->service.addItem(trip,USER,otherDay,match(trip),"cross",item(PLACE))).hasMessageContaining("404");assertThatThrownBy(()->service.patch(trip,USER,null,map("name","x"))).hasMessageContaining("428");assertThatThrownBy(()->service.patch(trip,USER,"\"1\"",map("name","x"))).hasMessageContaining("409");assertThatThrownBy(()->service.patch(trip,USER,match(trip),map("end_date","2026-10-01"))).hasMessageContaining("DAYS_OUTSIDE_DATE_RANGE");}
+    @Test void ownerPreconditionCrossTripAndDateBoundariesAreEnforced(){
+        UUID trip=create(),day=day(trip),other=create(),otherDay=day(other);
+        assertThatThrownBy(()->service.get(trip,OTHER)).isInstanceOf(ResponseStatusException.class).hasMessageContaining("404");
+        assertThatThrownBy(()->service.addItem(trip,USER,otherDay,match(trip),"cross",item(PLACE))).hasMessageContaining("404");
+        assertThatThrownBy(()->service.patch(trip,USER,null,map("name","x"))).hasMessageContaining("428");
+        assertThatThrownBy(()->service.patch(trip,USER,"\"999\"",map("name","x"))).hasMessageContaining("409");
+        // Empty out-of-range days auto-delete when shortening
+        service.patch(trip,USER,match(trip),map("end_date","2026-10-03"));
+        assertThat(db.queryForList("SELECT local_date::text FROM trip.trip_days WHERE trip_id=? ORDER BY day_no",String.class,trip))
+                .containsExactly("2026-10-01","2026-10-02","2026-10-03");
+        // Non-empty out-of-range day rejects with DAYS_CONTAIN_ITEMS
+        add(trip,day,PLACE);
+        assertThatThrownBy(()->service.patch(trip,USER,match(trip),map("end_date","2026-10-01")))
+                .isInstanceOf(vn.smarttravel.trip.shared.web.DomainValidationException.class)
+                .hasMessageContaining("DAYS_CONTAIN_ITEMS");
+    }
+    @SuppressWarnings("unchecked")
+    @Test void createTripAutoCreatesOrderedDaysAndEnforcesMax60Days(){
+        UUID trip=create();
+        var dayRows=db.queryForList("SELECT day_no,local_date::text AS local_date FROM trip.trip_days WHERE trip_id=? ORDER BY day_no",trip);
+        assertThat(dayRows).hasSize(5);
+        for(int i=0;i<5;i++){
+            assertThat(((Number)dayRows.get(i).get("day_no")).intValue()).isEqualTo(i+1);
+            assertThat(dayRows.get(i).get("local_date")).isEqualTo("2026-10-0"+(i+1));
+        }
+        var ok60=body();ok60.put("start_date","2026-01-01");ok60.put("end_date","2026-03-01");
+        UUID trip60=id(service.create(USER,ok60).get("trip_id"));
+        assertThat(db.queryForObject("SELECT count(*) FROM trip.trip_days WHERE trip_id=?",Long.class,trip60)).isEqualTo(60L);
+        var over60=body();over60.put("start_date","2026-01-01");over60.put("end_date","2026-03-02");
+        assertThatThrownBy(()->service.create(USER,over60))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("TRIP_DURATION_EXCEEDED");
+        assertThat(db.queryForObject("SELECT count(*) FROM trip.trips",Long.class)).isEqualTo(2L);
+    }
+    @SuppressWarnings("unchecked")
+    @Test void patchTripExtendShiftAndShortenPoliciesWorkSafely() throws Exception {
+        UUID trip=create();
+        service.segment(trip,USER,null,match(trip),map("destination_id",DEST,"start_date","2026-10-01","end_date","2026-10-05"));
+        // Extend to 7 days
+        service.patch(trip,USER,match(trip),map("end_date","2026-10-07"));
+        assertThat(db.queryForList("SELECT local_date::text FROM trip.trip_days WHERE trip_id=? ORDER BY day_no",String.class,trip)).hasSize(7);
+        var day5=db.queryForObject("SELECT day_id FROM trip.trip_days WHERE trip_id=? AND local_date='2026-10-05'",UUID.class,trip);
+        UUID kept=add(trip,day5,PLACE);
+        // Shift +2 days (same length 7 days): shifts both trip_days and trip_destinations
+        service.patch(trip,USER,match(trip),map("start_date","2026-10-03","end_date","2026-10-09"));
+        assertThat(db.queryForList("SELECT local_date::text FROM trip.trip_days WHERE trip_id=? ORDER BY day_no",String.class,trip))
+                .first().isEqualTo("2026-10-03");
+        var shiftedSeg=db.queryForMap("SELECT start_date::text AS s,end_date::text AS e FROM trip.trip_destinations WHERE trip_id=?",trip);
+        assertThat(shiftedSeg).containsEntry("s","2026-10-03").containsEntry("e","2026-10-07");
+        assertThat(db.queryForObject("SELECT local_date::text FROM trip.trip_days WHERE day_id=?",String.class,day5)).isEqualTo("2026-10-07");
+        // Shorten without policy when out-of-range day has items -> 422 DAYS_CONTAIN_ITEMS with JSON fieldErrors
+        service.deleteSegment(trip,USER,id(((List<Map<String,Object>>)service.segments(trip,USER,null).get("items")).getFirst().get("segment_id")),match(trip));
+        var conflictResp=mvc.perform(MockMvcRequestBuilders.patch("/api/v1/trips/"+trip)
+                .with(jwt().jwt(j->j.subject(USER.toString()).claim("scope","trip:read trip:write")))
+                .header("If-Match",match(trip))
+                .contentType("application/json")
+                .content(JSON.writeValueAsBytes(map("end_date","2026-10-05"))))
+                .andReturn().getResponse();
+        assertThat(conflictResp.getStatus()).isEqualTo(422);
+        var conflictJson=JSON.readTree(conflictResp.getContentAsString());
+        assertThat(conflictJson.path("code").asText()).isEqualTo("DAYS_CONTAIN_ITEMS");
+        var fe=conflictJson.path("fieldErrors");
+        assertThat(fe).hasSize(1);
+        assertThat(fe.get(0).path("field").asText()).isEqualTo("out_of_range_day");
+        var payload=JSON.readTree(fe.get(0).path("message").asText());
+        assertThat(payload.path("day_id").asText()).isEqualTo(day5.toString());
+        assertThat(payload.path("local_date").asText()).isEqualTo("2026-10-07");
+        assertThat(payload.path("item_count").asInt()).isEqualTo(1);
+        assertThat(payload.path("day_no").asInt()).isEqualTo(5);
+        // Policy MOVE_TO_LAST_DAY moves item into 2026-10-05 and syncs legs
+        var day3=db.queryForObject("SELECT day_id FROM trip.trip_days WHERE trip_id=? AND local_date='2026-10-05'",UUID.class,trip);
+        add(trip,day3,PLACE2);
+        service.patch(trip,USER,match(trip),map("end_date","2026-10-05","out_of_range_policy","MOVE_TO_LAST_DAY"));
+        assertThat(db.queryForList("SELECT local_date::text FROM trip.trip_days WHERE trip_id=? ORDER BY day_no",String.class,trip))
+                .containsExactly("2026-10-03","2026-10-04","2026-10-05");
+        assertThat(db.queryForObject("SELECT day_id FROM trip.itinerary_items WHERE item_id=?",UUID.class,kept)).isEqualTo(day3);
+        assertThat(legs(trip,day3)).hasSize(1);
+        // Policy DELETE_ITEMS rejects when locked, succeeds when unlocked
+        service.patchItem(trip,USER,day3,kept,match(trip),map("locked",true));
+        assertThatThrownBy(()->service.patch(trip,USER,match(trip),map("end_date","2026-10-04","out_of_range_policy","DELETE_ITEMS")))
+                .hasMessageContaining("ITEM_LOCKED");
+        assertThat(db.queryForObject("SELECT count(*) FROM trip.itinerary_items WHERE trip_id=?",Long.class,trip)).isEqualTo(2L);
+        service.patchItem(trip,USER,day3,kept,match(trip),map("locked",false));
+        service.patch(trip,USER,match(trip),map("end_date","2026-10-04","out_of_range_policy","DELETE_ITEMS"));
+        assertThat(db.queryForObject("SELECT count(*) FROM trip.itinerary_items WHERE trip_id=?",Long.class,trip)).isZero();
+        assertThat(db.queryForList("SELECT local_date::text FROM trip.trip_days WHERE trip_id=? ORDER BY day_no",String.class,trip))
+                .containsExactly("2026-10-03","2026-10-04");
+    }
+    @SuppressWarnings("unchecked")
+    @Test void ensureDaysIsIdempotentAndSkipsTerminalTrips(){
+        UUID trip=create(),day=day(trip);
+        long vComplete=version(trip);
+        assertThat((List<?>)service.ensureDays(trip,USER,match(trip)).get("items")).hasSize(5);
+        assertThat(version(trip)).isEqualTo(vComplete);
+        service.deleteDay(trip,USER,day,match(trip));
+        assertThat((List<?>)service.days(trip,USER,null).get("items")).hasSize(4);
+        long vBeforeEnsure=version(trip);
+        var ensured=(List<Map<String,Object>>)service.ensureDays(trip,USER,match(trip)).get("items");
+        assertThat(ensured).hasSize(5);
+        assertThat(version(trip)).isEqualTo(vBeforeEnsure+1);
+        // COMPLETED trip must skip without mutation or version bump
+        var dayToDrop=id(ensured.get(1).get("day_id"));
+        service.deleteDay(trip,USER,dayToDrop,match(trip));
+        service.state(trip,USER,match(trip),"COMPLETED");
+        long vCompleted=version(trip);
+        assertThat((List<?>)service.ensureDays(trip,USER,match(trip)).get("items")).hasSize(4);
+        assertThat(version(trip)).isEqualTo(vCompleted);
+        // CANCELLED trip also skips
+        service.state(trip,USER,match(trip),"CANCELLED");
+        long vCancelled=version(trip);
+        assertThat((List<?>)service.ensureDays(trip,USER,match(trip)).get("items")).hasSize(4);
+        assertThat(version(trip)).isEqualTo(vCancelled);
+    }
+    @Test void clearDayItemsProtectsLockedItemsAndKeepsDayRow(){
+        UUID trip=create(),day=day(trip),day3=db.queryForObject("SELECT day_id FROM trip.trip_days WHERE trip_id=? AND local_date='2026-10-03'",UUID.class,trip);
+        UUID a=add(trip,day,PLACE),b=add(trip,day,PLACE2),c=add(trip,day3,PLACE);
+        service.transfer(trip,USER,null,match(trip),map("from_item_id",b,"to_item_id",c,"mode","DRIVE"),false);
+        assertThat(legs(trip,day)).hasSize(1);
+        service.patchItem(trip,USER,day,a,match(trip),map("locked",true));
+        long vBeforeFail=version(trip);
+        assertThatThrownBy(()->service.clearDayItems(trip,USER,day,match(trip))).hasMessageContaining("ITEM_LOCKED");
+        assertThat(version(trip)).isEqualTo(vBeforeFail);
+        assertThat(db.queryForObject("SELECT count(*) FROM trip.itinerary_items WHERE day_id=?",Long.class,day)).isEqualTo(2L);
+        service.patchItem(trip,USER,day,a,match(trip),map("locked",false));
+        var cleared=service.clearDayItems(trip,USER,day,match(trip));
+        assertThat(cleared).containsEntry("day_id",day).containsEntry("deleted_count",2);
+        assertThat(db.queryForObject("SELECT count(*) FROM trip.trip_days WHERE day_id=?",Long.class,day)).isEqualTo(1L);
+        assertThat(db.queryForObject("SELECT count(*) FROM trip.itinerary_items WHERE day_id=?",Long.class,day)).isZero();
+        assertThat(db.queryForObject("SELECT count(*) FROM trip.transfer_items WHERE trip_id=?",Long.class,trip)).isZero();
+        assertThat(legs(trip,day)).isEmpty();
+        assertThat(db.queryForObject("SELECT count(*) FROM trip.itinerary_items WHERE item_id=?",Long.class,c)).isEqualTo(1L);
+    }
+    @Test void moveItemPreservesMetadataTransfersAndLockedSlotsWithIdempotency(){
+        UUID trip=create(),day1=db.queryForObject("SELECT day_id FROM trip.trip_days WHERE trip_id=? AND local_date='2026-10-01'",UUID.class,trip);
+        UUID day2=day(trip);
+        UUID recId=UUID.randomUUID();
+        var itemBody=item(PLACE);itemBody.put("note","Keep me");itemBody.put("duration_minutes",95);itemBody.put("recommendation_request_id",recId.toString());
+        UUID moved=id(service.addItem(trip,USER,day1,match(trip),"mv-src",itemBody).get("item_id"));
+        UUID staySrc=add(trip,day1,PLACE2);
+        UUID lockedTarget=add(trip,day2,PLACE);
+        UUID unlockedTarget=add(trip,day2,PLACE2);
+        service.patchItem(trip,USER,day2,lockedTarget,match(trip),map("locked",true));
+        var xfer=service.transfer(trip,USER,null,match(trip),map("from_item_id",moved,"to_item_id",staySrc,"mode","WALK"),false);
+        assertThat(legs(trip,day1)).hasSize(1);
+        assertThat(legs(trip,day2)).hasSize(1);
+        // Locked item cannot be moved
+        assertThatThrownBy(()->service.moveItem(trip,USER,lockedTarget,match(trip),"mv-lock",map("target_day_id",day1.toString())))
+                .hasMessageContaining("ITEM_LOCKED");
+        // Cross-trip target day -> 404, foreign user -> 404, stale version -> 409
+        UUID otherTrip=create(),otherDay=day(otherTrip);
+        assertThatThrownBy(()->service.moveItem(trip,USER,moved,match(trip),"mv-x",map("target_day_id",otherDay.toString())))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("404");
+        assertThatThrownBy(()->service.moveItem(trip,OTHER,moved,match(trip),"mv-u",map("target_day_id",day2.toString())))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("404");
+        assertThatThrownBy(()->service.moveItem(trip,USER,moved,"\"999\"","mv-stale",map("target_day_id",day2.toString())))
+                .hasMessageContaining("VERSION_CONFLICT");
+        // Move unlocked item to day2 at position 0 (locked item occupies slot 0 -> moved placed after slot 0)
+        String beforeMoveVersion=match(trip);
+        var moveRes=service.moveItem(trip,USER,moved,beforeMoveVersion,"mv-ok",map("target_day_id",day2.toString(),"position",0));
+        long afterMoveVersion=version(trip);
+        assertThat(moveRes).containsEntry("item_id",moved).containsEntry("note","Keep me").containsEntry("duration_minutes",95);
+        // Idempotent replay returns same item without bumping version; different payload -> 409
+        var replay=service.moveItem(trip,USER,moved,beforeMoveVersion,"mv-ok",map("target_day_id",day2.toString(),"position",0));
+        assertThat(replay.get("item_id").toString()).isEqualTo(moved.toString());
+        assertThat(version(trip)).isEqualTo(afterMoveVersion);
+        assertThatThrownBy(()->service.moveItem(trip,USER,moved,beforeMoveVersion,"mv-ok",map("target_day_id",day2.toString(),"position",1)))
+                .hasMessageContaining("IDEMPOTENCY_CONFLICT");
+        // Preserved metadata & transfer
+        var persisted=db.queryForMap("SELECT day_id,note,duration_min,estimated_cost,source,recommendation_request_id,sort_order FROM trip.itinerary_items WHERE item_id=?",moved);
+        assertThat(persisted).containsEntry("day_id",day2).containsEntry("note","Keep me").containsEntry("duration_min",95)
+                .containsEntry("source","BASIC_RECO").containsEntry("recommendation_request_id",recId);
+        assertThat(((Number)persisted.get("estimated_cost")).intValue()).isEqualTo(10000);
+        assertThat(db.queryForObject("SELECT count(*) FROM trip.transfer_items WHERE transfer_id=?",Long.class,id(xfer.get("transfer_id")))).isEqualTo(1L);
+        // Locked item in target day stayed at sort_order=0; moved item placed at 1; unlocked shifted to 2
+        var targetOrder=db.queryForList("SELECT item_id FROM trip.itinerary_items WHERE day_id=? ORDER BY sort_order",UUID.class,day2);
+        assertThat(targetOrder).containsExactly(lockedTarget,moved,unlockedTarget);
+        // Source day now has 1 item (0 legs); target day has 3 items (2 legs)
+        assertThat(legs(trip,day1)).isEmpty();
+        assertThat(legs(trip,day2)).hasSize(2);
+    }
     @Test void addIdempotencyAndUnavailableCatalogPreserveCommittedSnapshot(){UUID trip=create(),day=day(trip);String before=match(trip);var first=service.addItem(trip,USER,day,before,"stable",item(PLACE));var replay=service.addItem(trip,USER,day,before,"stable",item(PLACE));assertThat(replay.get("item_id").toString()).isEqualTo(first.get("item_id").toString());assertThat(db.queryForObject("SELECT count(*) FROM trip.itinerary_items",Long.class)).isEqualTo(1);assertThatThrownBy(()->service.addItem(trip,USER,day,before,"stable",item(PLACE2))).hasMessageContaining("409");catalogDown=true;assertThat(service.items(trip,USER,day,null).get("items")).asList().hasSize(1);assertThatThrownBy(()->service.addItem(trip,USER,day,match(trip),"down",item(PLACE2))).hasMessageContaining("503");assertThat(db.queryForObject("SELECT count(*) FROM trip.itinerary_items",Long.class)).isEqualTo(1);}
     @Test void concurrentReorderHasOneWinnerAndRetainsAllItems()throws Exception{UUID trip=create(),day=day(trip),a=add(trip,day,PLACE),b=add(trip,day,PLACE2);String version=match(trip);var start=new CountDownLatch(1);var executor=Executors.newFixedThreadPool(2);try{List<Future<Integer>>futures=new ArrayList<>();for(var ids:List.of(List.of(b,a),List.of(a,b)))futures.add(executor.submit(()->{start.await();try{service.order(trip,USER,day,version,ids);return 200;}catch(ResponseStatusException e){return e.getStatusCode().value();}}));start.countDown();assertThat(List.of(futures.get(0).get(),futures.get(1).get())).containsExactlyInAnyOrder(200,409);assertThat(db.queryForObject("SELECT count(*) FROM trip.itinerary_items",Long.class)).isEqualTo(2);}finally{executor.shutdownNow();}}
     @Test void routingFailureHasStraightLineLabelAndNoInventedDuration(){UUID trip=create(),day=day(trip),a=add(trip,day,PLACE),b=add(trip,day,PLACE2);routingDown=true;var result=service.transfer(trip,USER,null,match(trip),map("from_item_id",a,"to_item_id",b,"mode","DRIVE"),true);assertThat(result.get("fallback")).isEqualTo(true);assertThat(result.get("duration_seconds")).isNull();assertThat(((Number)result.get("distance_m")).longValue()).isPositive();}

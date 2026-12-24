@@ -37,11 +37,14 @@ try {
   const created = await request('trip', '/me/trips', 'POST', { name: `timeline-gateway-${randomUUID()}`, start_date: '2026-12-01', end_date: '2026-12-04', budget: 2000000, currency: 'VND', timezone: 'Asia/Ho_Chi_Minh' }, 201);
   tripId = created.trip_id;
   await request('trip', trip(''), 'PATCH', { name: `${created.name}-edited`, budget: 1800000 });
-  const day = (await request('trip', trip('/days'), 'POST', { date: '2026-12-01' }, 201)).day_id;
-  const secondDay = (await request('trip', trip('/days'), 'POST', { date: '2026-12-02' }, 201)).day_id;
-  await request('trip', trip(`/days/${secondDay}`), 'PATCH', { date: '2026-12-03' });
+  const initialDays = (await request('trip', trip('/days'))).items;
+  assert.equal(initialDays.length, 4, 'POST /me/trips must auto-create 4 days');
+  const day = initialDays[0].day_id;
+  const secondDay = initialDays[1].day_id;
   await request('trip', trip(`/days/${secondDay}`), 'DELETE', undefined, 204);
-  check('trip create/edit and independent day CRUD');
+  const ensured = (await request('trip', trip('/days/ensure'), 'POST', {})).items;
+  assert.equal(ensured.length, 4, 'POST /days/ensure restores missing day');
+  check('trip create/edit, auto-created days, and POST /days/ensure');
   const itemsPath = trip(`/days/${day}/items`), items = [], addRequests = [];
   for (const place of places.slice(0, 4)) {
     const body = { place_id: place.place_id ?? place.id, duration_minutes: 120, note: 'Synthetic itinerary visit', locked: false, recommendation_request_id: null };
@@ -65,7 +68,7 @@ try {
     await request('trip', trip('/destinations'), 'POST', { destination_id: destinations[index].destination_id ?? destinations[index].id,
       start_date: `2026-12-0${index + 1}`, end_date: `2026-12-0${index + 1}` }, 201);
   }
-  const onwardDay = (await request('trip', trip('/days'), 'POST', { date: '2026-12-02' }, 201)).day_id;
+  const onwardDay = initialDays[1].day_id;
   const onwardItem = await request('trip', trip(`/days/${onwardDay}/items`), 'POST', addRequests[0].body, 201, { 'Idempotency-Key': randomUUID() });
   assert.equal((await legs(onwardDay)).length, 0, 'One-place day has no automatic travel leg');
   const legacy = await request('trip', trip('/transfers'), 'POST', { from_item_id: items[3].item_id, to_item_id: onwardItem.item_id, mode: 'DRIVE' }, 201);
@@ -89,20 +92,28 @@ try {
   await request('trip', `${itemsPath}/${items[0].item_id}`, 'PATCH', { locked: true });
   await request('trip', `${itemsPath}/${items[0].item_id}`, 'DELETE', undefined, 422);
   await request('trip', `${itemsPath}/order`, 'PUT', { item_ids: [items[1].item_id, items[0].item_id, items[3].item_id, items[2].item_id] }, 422);
+  await request('trip', trip(`/items/${items[0].item_id}/move`), 'POST', { target_day_id: onwardDay }, 422, { 'Idempotency-Key': randomUUID() });
+  await request('trip', trip(`/days/${day}/items`), 'DELETE', undefined, 422);
   await request('trip', `${itemsPath}/${items[0].item_id}`, 'PATCH', { locked: false });
   const stale = version;
   await request('trip', `${itemsPath}/${items[0].item_id}`, 'PATCH', { note: 'Fresh revision' });
   await request('trip', `${itemsPath}/${items[0].item_id}`, 'PATCH', { note: 'Must never overwrite' }, 409, { 'If-Match': `"${stale}"` });
   assert.equal((await request('trip', `${itemsPath}/${items[0].item_id}`)).note, 'Fresh revision');
-  check('self-managed, notes/duration, immutable snapshot, lock protection and real optimistic conflict');
+  const movedItem = await request('trip', trip(`/items/${items[3].item_id}/move`), 'POST', { target_day_id: onwardDay, position: 0 }, 200, { 'Idempotency-Key': randomUUID() });
+  assert.equal(movedItem.item_id, items[3].item_id);
+  await request('trip', trip(`/items/${items[3].item_id}/move`), 'POST', { target_day_id: day }, 200, { 'Idempotency-Key': randomUUID() });
+  check('self-managed, notes/duration, immutable snapshot, lock protection, move, clear guard and real optimistic conflict');
   await request('trip', trip(`/transfers/${legacy.transfer_id}`), 'DELETE', undefined, 204);
+  const cleared = await request('trip', trip(`/days/${onwardDay}/items`), 'DELETE', undefined, 200);
+  assert.equal(cleared.deleted_count, 1);
+  assert.equal((await request('trip', trip(`/days/${onwardDay}/items`))).items.length, 0);
   await request('trip', trip(`/days/${onwardDay}`), 'DELETE', undefined, 204);
   await request('trip', `${itemsPath}/${items[3].item_id}`, 'DELETE', undefined, 204);
   routes = await legs(day); assert.equal(routes.length, 2);
   assert.deepEqual(routes.map(r => [r.from_item_id, r.to_item_id]), [[items[0].item_id, items[1].item_id], [items[1].item_id, items[2].item_id]]);
   await request('trip', trip(`/days/${day}`), 'DELETE', undefined, 204);
-  assert.equal((await request('trip', trip('/days'))).items.length, 0);
-  check('item deletion reconnects neighbors; deleting day leaves no orphan day state');
+  assert.equal((await request('trip', trip('/days'))).items.length, 2);
+  check('item deletion reconnects neighbors; clear keeps day row; deleting two days leaves remaining auto-created days');
 } finally {
   if (tripId) { await request('trip', trip('')); await request('trip', trip(''), 'DELETE', undefined, 204); }
 }
