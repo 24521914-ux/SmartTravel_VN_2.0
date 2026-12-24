@@ -1,0 +1,17 @@
+@layer theme, vendor, legacy, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+@import "tw-animate-css";
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+/*
+ * Temporary Leaflet margin compensation while legacy `* { margin: 0; padding: 0 }`
+ * exists inside `@layer legacy`. Kept minimal for Dot 1 verification.
+ */
+@layer base {
+  .leaflet-top .leaflet-control { margin-top: 10px; }
+  .leaflet-bottom .leaflet-control { margin-bottom: 10px; }
+  .leaflet-left .leaflet-control { margin-left: 10px; }
+  .leaflet-right .leaflet-control { margin-right: 10px; }
+  .leaflet-container .leaflet-control-attribution { padding: 0 5px; }
+}
