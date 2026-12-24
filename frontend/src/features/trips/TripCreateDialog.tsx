@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { ApiError, type Resource } from '../../shared/api';
+import type { Resource } from '../../shared/api';
 import { useAppPreferences } from '../../app/providers/AppPreferences';
 import { Button, FormField, Icon, Input } from '../../shared/ui';
 import {
@@ -17,7 +17,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '../../shared/ui/Select';
-import { countInclusiveDays, todayInVietnam, addDaysIso } from './tripDateUtils';
+import { MAX_TRIP_DAYS, countInclusiveDays, todayInVietnam, addDaysIso } from './tripDateUtils';
+import { formatTripError } from './hooks/useTripWorkspace';
 import type { TemplateDraft, TripCreatePayload } from './hooks/useTripList';
 
 export interface TripCreateDialogProps {
@@ -37,7 +38,7 @@ export function TripCreateDialog({
   initialDraft,
   onSubmit,
 }: TripCreateDialogProps) {
-  const { text } = useAppPreferences();
+  const { locale, text } = useAppPreferences();
   const [name, setName] = useState('');
   const [startDate, setStartDate] = useState(todayInVietnam());
   const [endDate, setEndDate] = useState(addDaysIso(todayInVietnam(), 2));
@@ -77,6 +78,15 @@ export function TripCreateDialog({
       setErrorMsg(text('Ngày kết thúc phải sau hoặc bằng ngày bắt đầu.', 'End date must be on or after start date.'));
       return;
     }
+    if (dayCount > MAX_TRIP_DAYS) {
+      setErrorMsg(
+        text(
+          `Chuyến đi tối đa ${MAX_TRIP_DAYS} ngày (bạn đang chọn ${dayCount} ngày).`,
+          `Trips can span at most ${MAX_TRIP_DAYS} days (you selected ${dayCount}).`,
+        ),
+      );
+      return;
+    }
     const cleanBudget = budgetText.replace(/[.,\s]/g, '');
     const parsedBudget = cleanBudget ? Number(cleanBudget) : null;
     if (parsedBudget !== null && (!Number.isFinite(parsedBudget) || parsedBudget < 0)) {
@@ -97,14 +107,7 @@ export function TripCreateDialog({
       });
       onOpenChange(false);
     } catch (err) {
-      setErrorMsg(
-        err instanceof ApiError
-          ? err.message
-          : text(
-              'Chưa tạo được chuyến đi. Thông tin bạn nhập vẫn được giữ lại.',
-              'Could not create the trip. Your inputs have been preserved.',
-            ),
-      );
+      setErrorMsg(formatTripError(err, locale));
     } finally {
       setSubmitting(false);
     }
@@ -158,10 +161,21 @@ export function TripCreateDialog({
           </div>
 
           {dayCount !== null && (
-            <p className="m-0 inline-flex items-center gap-1.5 text-[13px] font-medium text-[var(--color-link)]">
+            <p
+              className={`m-0 inline-flex items-center gap-1.5 text-[13px] font-medium ${
+                dayCount > MAX_TRIP_DAYS
+                  ? 'text-[var(--status-error-fg)]'
+                  : 'text-[var(--color-link)]'
+              }`}
+            >
               <Icon name="calendar" size={14} />
               <span>
-                {text(`Tổng thời lượng: ${dayCount} ngày`, `Total duration: ${dayCount} days`)}
+                {dayCount > MAX_TRIP_DAYS
+                  ? text(
+                      `Tổng thời lượng: ${dayCount} ngày (tối đa ${MAX_TRIP_DAYS} ngày)`,
+                      `Total duration: ${dayCount} days (max ${MAX_TRIP_DAYS})`,
+                    )
+                  : text(`Tổng thời lượng: ${dayCount} ngày`, `Total duration: ${dayCount} days`)}
               </span>
             </p>
           )}

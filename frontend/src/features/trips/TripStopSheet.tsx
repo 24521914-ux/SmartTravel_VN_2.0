@@ -2,29 +2,44 @@ import { useEffect, useRef, useState } from 'react';
 import type { Resource } from '../../shared/api';
 import { useAppPreferences } from '../../app/providers/AppPreferences';
 import { Button, FormField, Icon, Input, Textarea } from '../../shared/ui';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '../../shared/ui/Select';
 import { ConfirmDialog } from '../../shared/patterns/ConfirmDialog';
+import { formatDateDayMonth } from './tripDateUtils';
 import { placeName, rowId, snapshot } from './TripMap';
+import type { MutateOutcome } from './hooks/useTripWorkspace';
 
 export interface TripStopSheetProps {
   item: Resource;
+  days?: Resource[];
+  currentDayId?: string;
   disabled: boolean;
-  onSaveItem: (itemId: string, body: Resource) => Promise<void>;
+  onSaveItem: (itemId: string, body: Resource) => Promise<MutateOutcome>;
   onMarkDirty: (itemId: string, isDirty: boolean) => void;
-  onToggleLock: (item: Resource) => Promise<void>;
-  onRefreshSnapshots: () => Promise<void>;
-  onRemoveItem: (itemId: string) => Promise<void>;
+  onToggleLock: (item: Resource) => Promise<MutateOutcome>;
+  onRefreshSnapshots: () => Promise<MutateOutcome>;
+  onRemoveItem: (itemId: string) => Promise<MutateOutcome>;
+  onMoveToDay?: (targetDayId: string) => void;
 }
 
 export function TripStopSheet({
   item,
+  days = [],
+  currentDayId = '',
   disabled,
   onSaveItem,
   onMarkDirty,
   onToggleLock,
   onRefreshSnapshots,
   onRemoveItem,
+  onMoveToDay,
 }: TripStopSheetProps) {
-  const { text } = useAppPreferences();
+  const { locale, text } = useAppPreferences();
   const itemId = rowId(item);
   const snap = snapshot(item);
   const locked = Boolean(item.locked);
@@ -144,6 +159,46 @@ export function TripStopSheet({
           </p>
         )}
       </div>
+
+      {days.length > 0 && currentDayId && onMoveToDay && (
+        <FormField
+          id={`stop-day-${itemId}`}
+          label={text('Ngày', 'Day')}
+          helperText={
+            locked
+              ? text(
+                  'Mở khóa điểm dừng trước khi chuyển sang ngày khác',
+                  'Unlock this stop before moving it to another day',
+                )
+              : undefined
+          }
+        >
+          <Select
+            value={currentDayId}
+            disabled={locked || disabled || days.length <= 1}
+            onValueChange={val => {
+              if (val && val !== currentDayId) onMoveToDay(val);
+            }}
+          >
+            <SelectTrigger id={`stop-day-${itemId}`} aria-label={text('Ngày', 'Day')}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {days.map((d, idx) => {
+                const did = rowId(d);
+                return (
+                  <SelectItem key={did} value={did}>
+                    {text(
+                      `Ngày ${idx + 1} · ${formatDateDayMonth(d.date, locale)}`,
+                      `Day ${idx + 1} · ${formatDateDayMonth(d.date, locale)}`,
+                    )}
+                  </SelectItem>
+                );
+              })}
+            </SelectContent>
+          </Select>
+        </FormField>
+      )}
 
       <FormField
         id={`stop-duration-${itemId}`}

@@ -2667,6 +2667,13 @@
                   "budget": {
                     "type": "number",
                     "minimum": 0
+                  },
+                  "out_of_range_policy": {
+                    "type": "string",
+                    "enum": [
+                      "MOVE_TO_LAST_DAY",
+                      "DELETE_ITEMS"
+                    ]
                   }
                 },
                 "required": [],

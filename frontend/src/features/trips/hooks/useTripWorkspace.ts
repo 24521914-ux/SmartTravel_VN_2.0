@@ -4,15 +4,24 @@ import { hydratePlaceWithOpenData, loadOpenDataPlaces } from '../../places/osmCa
 import { cachedTaxonomy } from '../../places/catalogCache';
 import { rowId, snapshot } from '../TripMap';
 import {
+  MAX_TRIP_DAYS,
+  addDaysIso,
   compareIsoDates,
+  countInclusiveDays,
   enumerateIsoDates,
   parseTripWarnings,
+  type DaySummaryCacheEntry,
   type TripWarningCode,
 } from '../tripDateUtils';
-import type { BatchCreateState, DaySummaryCacheEntry } from '../TripOverviewPanel';
 
 export type SyncState = 'idle' | 'editing' | 'saving' | 'saved' | 'failed' | 'conflict';
 export type DaysStatus = 'loading' | 'error' | 'ready';
+
+export interface MutateOutcome {
+  ok: boolean;
+  result?: Resource;
+  error?: unknown;
+}
 
 export interface TripOperation {
   tripId?: string;
@@ -27,16 +36,27 @@ export interface TripOperation {
   after?: (result: Resource) => Promise<void> | void;
   onError?: (cause: unknown) => Promise<boolean> | boolean;
   revertOnError?: () => void;
+  resolve?: (outcome: MutateOutcome) => void;
 }
 
-function apiErrorCode(error: unknown): string {
+export function apiErrorCode(error: unknown): string {
   if (!(error instanceof ApiError)) return '';
-  return String(error.body?.message ?? error.body?.code ?? '');
+  return String(error.body?.code ?? error.body?.message ?? '');
 }
 
 export function formatTripError(error: unknown, locale: 'vi' | 'en'): string {
   if (error instanceof ApiError) {
     const code = apiErrorCode(error);
+    if (code === 'DAYS_CONTAIN_ITEMS') {
+      return locale === 'en'
+        ? 'Some days outside the new range still contain stops. Choose how to handle them.'
+        : 'Một số ngày nằm ngoài khoảng mới vẫn còn địa điểm. Hãy chọn cách xử lý trước khi lưu.';
+    }
+    if (code === 'TRIP_DURATION_EXCEEDED') {
+      return locale === 'en'
+        ? `Trips can span at most ${MAX_TRIP_DAYS} days.`
+        : `Chuyến đi tối đa ${MAX_TRIP_DAYS} ngày.`;
+    }
     if (code === 'DAYS_OUTSIDE_DATE_RANGE') {
       return locale === 'en'
         ? 'Cannot shorten the date range while trip days fall outside it. Move or remove those days first.'
@@ -49,8 +69,8 @@ export function formatTripError(error: unknown, locale: 'vi' | 'en'): string {
     }
     if (code === 'ITEM_LOCKED') {
       return locale === 'en'
-        ? 'Unlock this stop before editing or reordering.'
-        : 'Mở khóa địa điểm trước khi chỉnh sửa hoặc đổi thứ tự.';
+        ? 'Unlock locked stops first before editing, moving, reordering, or clearing.'
+        : 'Vui lòng mở khóa các địa điểm đang khóa trước khi chỉnh sửa, chuyển ngày, đổi thứ tự hoặc xóa.';
     }
     if (error.status === 409 || error.status === 412) {
       return locale === 'en'
@@ -88,11 +108,6 @@ export function formatTripError(error: unknown, locale: 'vi' | 'en'): string {
     : 'Chưa kết nối được với hệ thống. Kiểm tra mạng rồi thử lại; nội dung đang nhập vẫn được giữ.';
 }
 
-function isTimeoutOrUnknownOutcome(error: unknown): boolean {
-  if (!(error instanceof ApiError)) return true;
-  return error.status === 0 || error.status === 502 || error.status === 504;
-}
-
 export function useTripWorkspace(
   travel: TravelClient,
   tripId: string,
@@ -113,7 +128,6 @@ export function useTripWorkspace(
   const [legs, setLegs] = useState<Resource[]>([]);
   const [selectedItemId, setSelectedItemId] = useState('');
   const [daySummaries, setDaySummaries] = useState<Record<string, DaySummaryCacheEntry>>({});
-  const [batchState, setBatchState] = useState<BatchCreateState | null>(null);
 
   const [categories, setCategories] = useState<Resource[]>([]);
   const [destinations, setDestinations] = useState<Resource[]>([]);
@@ -128,16 +142,19 @@ export function useTripWorkspace(
 
   const tripRef = useRef<Resource | null>(null);
   const dayRef = useRef('');
+  const itemsRef = useRef<Resource[]>([]);
   const requestGen = useRef(0);
   const mutationLock = useRef(false);
   const queued = useRef<TripOperation[]>([]);
   const failedOp = useRef<TripOperation | null>(null);
   const dirtyEditors = useRef(new Set<string>());
-  const batchLockRef = useRef(false);
-  const batchRunIdRef = useRef(0);
   const daySummariesRef = useRef<Record<string, DaySummaryCacheEntry>>({});
   const summaryInflightRef = useRef(new Set<string>());
   const moveTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    itemsRef.current = items;
+  }, [items]);
 
   const base = `/trips/${tripId}`;
   const dayId = activeDay ? rowId(activeDay) : '';
@@ -226,6 +243,7 @@ export function useTripWorkspace(
     if (gen !== requestGen.current) return;
     setActiveDay(selected);
     dayRef.current = selectedId;
+    itemsRef.current = rows.items;
     setItems(rows.items);
     setLegs(segs.items);
     setSelectedItemId(prev => (rows.items.some(i => rowId(i) === prev) ? prev : rowId(rows.items[0] ?? {})));
@@ -249,6 +267,7 @@ export function useTripWorkspace(
       } else {
         setActiveDay(null);
         dayRef.current = '';
+        itemsRef.current = [];
         setItems([]);
         setLegs([]);
         setSelectedItemId('');
@@ -278,7 +297,36 @@ export function useTripWorkspace(
       if (gen !== requestGen.current) return;
       applyTrip(tripRes.data, tripRes.headers);
       if (daysPage) {
-        const sorted = [...daysPage.items].sort((a, b) => compareIsoDates(String(a.date), String(b.date)));
+        let dayRows = daysPage.items;
+        const status = String(tripRes.data.state ?? 'DRAFT').toUpperCase();
+        const isEditableState = status === 'DRAFT' || status === 'PLANNED';
+        const expected = enumerateIsoDates(
+          String(tripRes.data.start_date ?? ''),
+          String(tripRes.data.end_date ?? ''),
+        );
+        const existingDates = new Set(dayRows.map(d => String(d.date)));
+        const hasMissingDates = expected.some(iso => !existingDates.has(iso));
+        if (isEditableState && hasMissingDates && expected.length > 0 && expected.length <= MAX_TRIP_DAYS) {
+          try {
+            const ensured = await travel.mutate<{ items?: Resource[] }>(
+              'trip',
+              `/trips/${tripId}/days/ensure`,
+              undefined,
+              'POST',
+              Number(tripRes.data.version ?? 1),
+            );
+            if (gen !== requestGen.current) return;
+            if (Array.isArray(ensured?.items)) {
+              dayRows = ensured.items;
+            }
+            const refreshed = await travel.readWithMeta<Resource>('trip', `/trips/${tripId}`);
+            if (gen !== requestGen.current) return;
+            applyTrip(refreshed.data, refreshed.headers);
+          } catch {
+            // Keep loaded days if auto-ensure fails transiently.
+          }
+        }
+        const sorted = [...dayRows].sort((a, b) => compareIsoDates(String(a.date), String(b.date)));
         setDays(sorted);
         setDaysStatus('ready');
         const initial = (initialDayId && sorted.find(d => rowId(d) === initialDayId)) || sorted[0] || null;
@@ -287,6 +335,7 @@ export function useTripWorkspace(
         } else {
           setActiveDay(null);
           dayRef.current = '';
+          itemsRef.current = [];
           setItems([]);
           setLegs([]);
         }
@@ -312,7 +361,6 @@ export function useTripWorkspace(
     void loadWorkspace();
     return () => {
       requestGen.current++;
-      batchRunIdRef.current++;
       if (moveTimerRef.current) window.clearTimeout(moveTimerRef.current);
     };
   }, [tripId]);
@@ -332,8 +380,9 @@ export function useTripWorkspace(
   }, [travel]);
 
   // Poll PENDING travel legs every 2.5s while any leg is PENDING
+  const hasPendingLegs = legs.some(l => l.status === 'PENDING');
   useEffect(() => {
-    if (!tripId || !dayId || !legs.some(l => l.status === 'PENDING')) return;
+    if (!tripId || !dayId || !hasPendingLegs) return;
     let active = true;
     const timer = window.setInterval(() => {
       void travel
@@ -353,7 +402,7 @@ export function useTripWorkspace(
       active = false;
       window.clearInterval(timer);
     };
-  }, [tripId, dayId, legs, travel, locale]);
+  }, [tripId, dayId, hasPendingLegs, travel, locale]);
 
   // beforeunload guard on dirty/saving/failed/conflict states
   useEffect(() => {
@@ -367,11 +416,13 @@ export function useTripWorkspace(
     return () => window.removeEventListener('beforeunload', warn);
   }, [sync]);
 
-  const mutate = useCallback(async (op: TripOperation) => {
+  const mutate = useCallback(async (op: TripOperation): Promise<MutateOutcome> => {
     op.key ??= crypto.randomUUID();
     if (mutationLock.current) {
-      queued.current.push(op);
-      return;
+      return new Promise<MutateOutcome>(resolve => {
+        op.resolve = resolve;
+        queued.current.push(op);
+      });
     }
     mutationLock.current = true;
     setSync('saving');
@@ -380,6 +431,7 @@ export function useTripWorkspace(
     failedOp.current = null;
     const current = tripRef.current;
     const id = op.tripId ?? (current ? rowId(current) : '');
+    let outcome: MutateOutcome = { ok: false };
     try {
       const result = op.confirmed
         ? op.result!
@@ -397,7 +449,12 @@ export function useTripWorkspace(
         const latestTrip = await refreshTrip(id);
         const nextVersion = Number(latestTrip.version ?? 1);
         const isDayMutation =
-          op.path === `/trips/${id}/days` || /^\/trips\/[^/]+\/days\/[^/]+$/.test(op.path);
+          ((op.method ?? 'PATCH') === 'PATCH' && op.path === `/trips/${id}`) ||
+          op.path === `/trips/${id}/days` ||
+          op.path === `/trips/${id}/days/ensure` ||
+          /^\/trips\/[^/]+\/days\/[^/]+$/.test(op.path) ||
+          (op.method === 'DELETE' && /^\/trips\/[^/]+\/days\/[^/]+\/items$/.test(op.path)) ||
+          /^\/trips\/[^/]+\/items\/[^/]+\/move$/.test(op.path);
         const targetDayId = op.dayId ?? dayRef.current;
         if (isDayMutation) {
           const data = await travel.readAll('trip', `/trips/${id}/days`);
@@ -410,16 +467,19 @@ export function useTripWorkspace(
           } else {
             setActiveDay(null);
             dayRef.current = '';
+            itemsRef.current = [];
             setItems([]);
             setLegs([]);
             onDayUrlSync?.(null);
           }
+          void loadDaySummaries(sorted);
         } else if (targetDayId) {
           const [rows, segs] = await Promise.all([
             travel.readAll('trip', `/trips/${id}/days/${targetDayId}/items`),
             travel.readAll('trip', `/trips/${id}/days/${targetDayId}/travel-legs`),
           ]);
           if (dayRef.current === targetDayId) {
+            itemsRef.current = rows.items;
             setItems(rows.items);
             setLegs(segs.items);
           }
@@ -432,23 +492,34 @@ export function useTripWorkspace(
         setDirtyVersion(v => v + 1);
       }
       setSync(dirtyEditors.current.size ? 'editing' : 'saved');
+      outcome = { ok: true, result };
     } catch (cause) {
+      op.revertOnError?.();
       const handled = op.onError ? await op.onError(cause) : false;
       if (handled) {
-        setSync('idle');
+        setSync(dirtyEditors.current.size ? 'editing' : 'idle');
       } else {
         failedOp.current = op;
         const isConflict = cause instanceof ApiError && (cause.status === 409 || cause.status === 412);
         setSync(isConflict ? 'conflict' : 'failed');
         setError(formatTripError(cause, locale));
       }
+      outcome = { ok: false, error: cause };
     } finally {
       mutationLock.current = false;
+      op.resolve?.(outcome);
       if (!failedOp.current && queued.current.length) {
         void mutate(queued.current.shift()!);
+      } else if (failedOp.current && queued.current.length) {
+        // Resolve remaining queued callers cleanly so promises never hang.
+        const pending = queued.current.splice(0);
+        for (const item of pending) {
+          item.resolve?.({ ok: false, error: outcome.error });
+        }
       }
     }
-  }, [travel, refreshTrip, loadDayData, updateCachedDayItems, onDayUrlSync, locale]);
+    return outcome;
+  }, [travel, refreshTrip, loadDayData, loadDaySummaries, updateCachedDayItems, onDayUrlSync, locale]);
 
   const retryFailed = useCallback(() => {
     if (failedOp.current) {
@@ -462,7 +533,6 @@ export function useTripWorkspace(
     try {
       await refreshTrip(tripId);
       await reloadDaysOnly();
-      // Keep user's pending failed operation body (e.g. note draft) with a fresh idempotency key
       if (failedOp.current) failedOp.current.key = crypto.randomUUID();
       setSync('failed');
       setError(
@@ -521,12 +591,13 @@ export function useTripWorkspace(
       );
       return;
     }
+    const previousItems = items;
     const next = [...items];
     const [moved] = next.splice(from, 1);
     next.splice(to, 0, moved);
     const movedId = rowId(moved);
     const movedName = String(moved.place_name ?? snapshot(moved).name ?? '');
-    // Optimistically apply new order; retain it on failure/conflict per redesignfe.md §3.3.2 (b)
+    itemsRef.current = next;
     setItems(next);
     flashMoved(
       movedId,
@@ -540,151 +611,150 @@ export function useTripWorkspace(
       path: `${dayBase}/items/order`,
       method: 'PUT',
       body: { item_ids: next.map(rowId) },
+      revertOnError: () => {
+        itemsRef.current = previousItems;
+        setItems(previousItems);
+      },
     });
   }, [items, dayBase, tripId, dayId, locale, flashMoved, mutate]);
 
-  const createSingleDate = useCallback((isoDate: string, selectAfter = true) => {
-    if (!tripRef.current || daysStatus !== 'ready') return;
-    if (days.some(d => String(d.date) === isoDate)) return;
-    void mutate({
+  const moveItemToDay = useCallback(async (
+    itemId: string,
+    targetDayId: string,
+    position?: number,
+    explicitSourceDayId?: string,
+  ): Promise<MutateOutcome & { sourceDayId?: string; sourceIndex?: number }> => {
+    const sourceDayId = explicitSourceDayId ?? dayRef.current;
+    if (!tripId || !sourceDayId || !targetDayId) {
+      return { ok: false };
+    }
+    const sourceList = sourceDayId === dayRef.current
+      ? itemsRef.current
+      : (daySummariesRef.current[sourceDayId]?.items ?? []);
+    const sourceIndex = sourceList.findIndex(it => rowId(it) === itemId);
+    const itemObj = sourceIndex >= 0 ? sourceList[sourceIndex] : undefined;
+    if (!itemObj) {
+      return { ok: false, sourceDayId, sourceIndex };
+    }
+    if (Boolean(itemObj.locked)) {
+      const msg = formatTripError(
+        new ApiError(422, { code: 'ITEM_LOCKED', message: 'ITEM_LOCKED', traceId: '', fieldErrors: [] }),
+        locale,
+      );
+      setNotice(msg);
+      return {
+        ok: false,
+        sourceDayId,
+        sourceIndex,
+        error: new ApiError(422, { code: 'ITEM_LOCKED', message: 'ITEM_LOCKED', traceId: '', fieldErrors: [] }),
+      };
+    }
+
+    const prevItems = [...itemsRef.current];
+    const prevSummaries = { ...daySummariesRef.current };
+    const prevActiveDay = dayRef.current;
+    const version = Number(tripRef.current?.version ?? 1);
+
+    // Optimistic update without duplicates in source or target lists.
+    const nextSource = sourceList.filter(it => rowId(it) !== itemId);
+    const targetRaw = targetDayId === dayRef.current
+      ? itemsRef.current
+      : (daySummariesRef.current[targetDayId]?.items ?? []);
+    const targetBase = targetRaw.filter(it => rowId(it) !== itemId);
+    const insertIdx = position === undefined
+      ? targetBase.length
+      : Math.max(0, Math.min(position, targetBase.length));
+    const nextTarget = [...targetBase];
+    nextTarget.splice(insertIdx, 0, itemObj);
+
+    const updatedSummaries: Record<string, DaySummaryCacheEntry> = { ...daySummariesRef.current };
+    updatedSummaries[sourceDayId] = { status: 'loaded', items: nextSource, tripVersion: version };
+    updatedSummaries[targetDayId] = { status: 'loaded', items: nextTarget, tripVersion: version };
+    daySummariesRef.current = updatedSummaries;
+    setDaySummaries(updatedSummaries);
+
+    if (dayRef.current === sourceDayId && sourceDayId !== targetDayId) {
+      itemsRef.current = nextSource;
+      setItems(nextSource);
+    } else if (dayRef.current === targetDayId) {
+      itemsRef.current = nextTarget;
+      setItems(nextTarget);
+    }
+
+    const body: Resource = {
+      target_day_id: targetDayId,
+      ...(position !== undefined ? { position } : {}),
+    };
+
+    const outcome = await mutate({
       tripId,
-      path: `${base}/days`,
+      dayId: targetDayId,
+      path: `${base}/items/${itemId}/move`,
       method: 'POST',
-      body: { date: isoDate },
-      after: async created => {
-        if (selectAfter || !dayRef.current) {
-          await loadDayData(created, requestGen.current);
+      body,
+      revertOnError: () => {
+        daySummariesRef.current = prevSummaries;
+        setDaySummaries(prevSummaries);
+        if (dayRef.current === prevActiveDay) {
+          itemsRef.current = prevItems;
+          setItems(prevItems);
         }
       },
+      onError: cause => {
+        if (apiErrorCode(cause) === 'ITEM_LOCKED') {
+          setNotice(formatTripError(cause, locale));
+          return true;
+        }
+        return false;
+      },
     });
-  }, [days, daysStatus, tripId, base, mutate, loadDayData]);
+    return { ...outcome, sourceDayId, sourceIndex };
+  }, [tripId, base, locale, mutate]);
 
-  const createMissingDays = useCallback(async () => {
+  const clearDayItems = useCallback(async (targetDayId: string): Promise<MutateOutcome> => {
+    if (!tripId || !targetDayId) return { ok: false };
+    return mutate({
+      tripId,
+      dayId: targetDayId,
+      path: `${base}/days/${targetDayId}/items`,
+      method: 'DELETE',
+      onError: cause => {
+        if (apiErrorCode(cause) === 'ITEM_LOCKED') {
+          const msg = locale === 'en'
+            ? 'This day contains locked stops. Unlock them before clearing all stops.'
+            : 'Ngày này có địa điểm đang khóa. Vui lòng mở khóa trước khi xóa hết địa điểm.';
+          setError(msg);
+          return true;
+        }
+        return false;
+      },
+    });
+  }, [tripId, base, locale, mutate]);
+
+  const extendTripOneDay = useCallback(async (): Promise<MutateOutcome> => {
     const currentTrip = tripRef.current;
-    if (!currentTrip || batchLockRef.current || mutationLock.current || daysStatus !== 'ready') return;
+    if (!currentTrip || daysStatus !== 'ready') return { ok: false };
     const startIso = String(currentTrip.start_date ?? '');
     const endIso = String(currentTrip.end_date ?? '');
-    const rangeKey = `${startIso}..${endIso}`;
-    const expected = enumerateIsoDates(startIso, endIso);
-    if (!expected.length) return;
-    batchLockRef.current = true;
-    const runId = ++batchRunIdRef.current;
-    const isCurrent = () =>
-      batchRunIdRef.current === runId &&
-      rowId(tripRef.current ?? {}) === tripId;
-
-    let done = 0;
-    try {
-      setBatchState({
-        runId,
-        tripId,
-        rangeKey,
-        done: 0,
-        total: expected.length,
-        status: 'reconciling',
-        message: locale === 'en' ? 'Reconciling existing days…' : 'Đang đối chiếu danh sách ngày trên máy chủ…',
-      });
-      const [latestTripRes, latestDaysPage] = await Promise.all([
-        travel.readWithMeta<Resource>('trip', `/trips/${tripId}`),
-        travel.readAll('trip', `/trips/${tripId}/days`),
-      ]);
-      if (!isCurrent()) return;
-      applyTrip(latestTripRes.data, latestTripRes.headers);
-      let version = Number(latestTripRes.data.version ?? 1);
-      const serverDays = [...latestDaysPage.items].sort((a, b) => compareIsoDates(String(a.date), String(b.date)));
-      setDays(serverDays);
-      const existing = new Set(serverDays.map(d => String(d.date)));
-      const toCreate = expected.filter(iso => !existing.has(iso));
-      if (!toCreate.length) {
-        setBatchState({
-          runId,
-          tripId,
-          rangeKey,
-          done: 0,
-          total: 0,
-          status: 'idle',
-          message: locale === 'en' ? 'All trip days already exist.' : 'Tất cả các ngày trong khoảng chuyến đi đã được tạo.',
-        });
-        return;
-      }
-      setBatchState({
-        runId,
-        tripId,
-        rangeKey,
-        done: 0,
-        total: toCreate.length,
-        status: 'running',
-        message: locale === 'en' ? `Created 0/${toCreate.length} days…` : `Đã tạo 0/${toCreate.length} ngày…`,
-      });
-      for (const iso of toCreate) {
-        if (!isCurrent()) return;
-        try {
-          const created = await travel.mutate<Resource>('trip', `/trips/${tripId}/days`, { date: iso }, 'POST', version);
-          done += 1;
-          version += 1;
-          serverDays.push(created);
-          serverDays.sort((a, b) => compareIsoDates(String(a.date), String(b.date)));
-          setDays([...serverDays]);
-          if (!dayRef.current) await loadDayData(created, requestGen.current);
-          setBatchState({
-            runId,
-            tripId,
-            rangeKey,
-            done,
-            total: toCreate.length,
-            status: done === toCreate.length ? 'idle' : 'running',
-            message:
-              done === toCreate.length
-                ? locale === 'en'
-                  ? `All ${toCreate.length} days created.`
-                  : `Đã khởi tạo đủ ${toCreate.length} ngày.`
-                : locale === 'en'
-                  ? `Created ${done}/${toCreate.length} days…`
-                  : `Đã tạo ${done}/${toCreate.length} ngày…`,
-          });
-        } catch (cause) {
-          if (!isCurrent()) return;
-          if (isTimeoutOrUnknownOutcome(cause)) {
-            setBatchState({
-              runId,
-              tripId,
-              rangeKey,
-              done,
-              total: toCreate.length,
-              status: 'error',
-              message:
-                locale === 'en'
-                  ? `Timeout creating ${iso}. Reconciling before retrying.`
-                  : `Hết thời gian chờ khi tạo ngày ${iso}. Bấm thử lại để đối soát an toàn.`,
-            });
-          } else {
-            setBatchState({
-              runId,
-              tripId,
-              rangeKey,
-              done,
-              total: toCreate.length,
-              status: 'error',
-              message: formatTripError(cause, locale),
-            });
-          }
-          break;
-        }
-      }
-      await refreshTrip(tripId).catch(() => {});
-    } finally {
-      batchLockRef.current = false;
+    const nextEnd = addDaysIso(endIso, 1);
+    const total = countInclusiveDays(startIso, nextEnd);
+    if (total === null || total > MAX_TRIP_DAYS) {
+      const err = new ApiError(422, { code: 'TRIP_DURATION_EXCEEDED', message: 'TRIP_DURATION_EXCEEDED', traceId: '', fieldErrors: [] });
+      setError(formatTripError(err, locale));
+      return { ok: false, error: err };
     }
-  }, [tripId, daysStatus, travel, locale, applyTrip, loadDayData, refreshTrip]);
+    return mutate({
+      tripId,
+      path: base,
+      method: 'PATCH',
+      body: { end_date: nextEnd },
+    });
+  }, [tripId, base, daysStatus, locale, mutate]);
 
   const expectedDates = useMemo(
     () => (trip ? enumerateIsoDates(String(trip.start_date ?? ''), String(trip.end_date ?? '')) : []),
     [trip?.start_date, trip?.end_date],
   );
-  const missingDates = useMemo(() => {
-    const existing = new Set(days.map(d => String(d.date)));
-    return expectedDates.filter(d => !existing.has(d));
-  }, [expectedDates, days]);
 
   const hydratedItems = useMemo(
     () =>
@@ -696,8 +766,7 @@ export function useTripWorkspace(
     [items, openDataPlaces, categories, destinations],
   );
 
-  const isBatchRunning = batchState?.status === 'running' || batchState?.status === 'reconciling';
-  const disabled = loading || sync === 'saving' || isBatchRunning;
+  const disabled = loading || sync === 'saving';
 
   return {
     trip,
@@ -710,13 +779,11 @@ export function useTripWorkspace(
     activeDay,
     dayId,
     expectedDates,
-    missingDates,
     items: hydratedItems,
     legs,
     selectedItemId,
     setSelectedItemId,
     daySummaries,
-    batchState,
     categories,
     destinations,
     openDataPlaces,
@@ -729,19 +796,20 @@ export function useTripWorkspace(
     lastMovedItemId,
     dirtyCount: dirtyVersion >= 0 ? dirtyEditors.current.size : 0,
     disabled,
-    isBatchRunning,
     refreshTrip,
     reloadWorkspace: loadWorkspace,
     reloadDaysOnly,
     fetchSingleDaySummary,
     chooseDay,
+    flashMoved,
     mutate,
     retryFailed,
     reloadConflict,
     markEditorDirty,
     reorder,
-    createSingleDate,
-    createMissingDays,
+    moveItemToDay,
+    clearDayItems,
+    extendTripOneDay,
     updateItem: (itemId: string, body: Resource) =>
       mutate({ tripId, dayId, editorId: itemId, path: `${dayBase}/items/${itemId}`, body }),
     toggleLock: (item: Resource) => {
@@ -762,7 +830,7 @@ export function useTripWorkspace(
       mutate({ tripId, dayId, path: `${dayBase}/items/${itemId}`, method: 'DELETE' }),
     addPlaceToActiveDay: (place: Resource) => {
       const placeId = String(place.place_id ?? place.id ?? '');
-      if (!placeId || !dayBase) return Promise.resolve();
+      if (!placeId || !dayBase) return Promise.resolve({ ok: false } as MutateOutcome);
       const label = String(place.name_vi ?? place.name ?? '').trim() || 'Ghé thăm điểm đến';
       return mutate({
         tripId,
@@ -786,15 +854,19 @@ export function useTripWorkspace(
         method: 'PATCH',
         body: { mode },
       }),
-    updateDayDate: (targetDayId: string, date: string) =>
-      mutate({ tripId, dayId: targetDayId, path: `${base}/days/${targetDayId}`, method: 'PATCH', body: { date } }),
-    deleteDay: (targetDayId: string) =>
-      mutate({ tripId, dayId: targetDayId, path: `${base}/days/${targetDayId}`, method: 'DELETE' }),
-    updateTripSettings: async (body: Resource, nextState?: string) => {
-      await mutate({ tripId, path: base, method: 'PATCH', body });
+    updateTripSettings: async (body: Resource, nextState?: string): Promise<MutateOutcome> => {
+      const patchOutcome = await mutate({
+        tripId,
+        path: base,
+        method: 'PATCH',
+        body,
+        onError: cause => apiErrorCode(cause) === 'DAYS_CONTAIN_ITEMS',
+      });
+      if (!patchOutcome.ok) return patchOutcome;
       if (nextState) {
-        await mutate({ tripId, path: `${base}/state`, method: 'PUT', body: { state: nextState } });
+        return mutate({ tripId, path: `${base}/state`, method: 'PUT', body: { state: nextState } });
       }
+      return patchOutcome;
     },
     deleteTrip: (onDeleted: () => void) =>
       mutate({ tripId, path: base, method: 'DELETE', after: onDeleted }),

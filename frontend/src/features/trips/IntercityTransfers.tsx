@@ -10,17 +10,19 @@ import {
   SelectTrigger,
   SelectValue,
 } from '../../shared/ui/Select';
+import { cn } from '../../shared/lib/cn';
 import { placeName, rowId } from './TripMap';
-import { formatTripError, type TripOperation } from './hooks/useTripWorkspace';
+import { formatTripError, type MutateOutcome, type TripOperation } from './hooks/useTripWorkspace';
 
 interface IntercityTransfersProps {
   travel: TravelClient;
   trip: Resource;
   disabled: boolean;
-  mutate: (op: TripOperation) => Promise<void>;
+  compact?: boolean;
+  mutate: (op: TripOperation) => Promise<MutateOutcome>;
 }
 
-export function IntercityTransfers({ travel, trip, disabled, mutate }: IntercityTransfersProps) {
+export function IntercityTransfers({ travel, trip, disabled, compact = false, mutate }: IntercityTransfersProps) {
   const { locale, text } = useAppPreferences();
   const [items, setItems] = useState<Resource[]>([]);
   const [transfers, setTransfers] = useState<Resource[]>([]);
@@ -102,18 +104,17 @@ export function IntercityTransfers({ travel, trip, disabled, mutate }: Intercity
     });
   }
 
-  return (
-    <Card className="p-5">
-      <div className="flex flex-col gap-4">
+  const content = (
+      <div className="flex flex-col gap-3">
         <div className="flex flex-col gap-1">
-          <h3 className="m-0 flex items-center gap-2 text-[16px] font-bold text-[var(--color-heading)]">
-            <Icon name="route" size={18} className="text-[var(--color-link)]" />
+          <h3 className={cn('m-0 flex items-center gap-2 font-bold text-[var(--color-heading)]', compact ? 'text-[14px] leading-[20px]' : 'text-[16px]')}>
+            <Icon name="route" size={16} className="text-[var(--color-link)]" />
             <span>{text('Chặng di chuyển riêng / liên tỉnh', 'Custom & intercity transfers')}</span>
           </h3>
-          <p className="m-0 text-[13px] text-[var(--color-text-secondary)]">
+          <p className="m-0 text-[12px] text-[var(--color-text-secondary)]">
             {text(
               'Các chặng liền nhau trong ngày được tính tự động ở Lịch trình.',
-              'Consecutive legs within a day are managed automatically on the Itinerary tab.',
+              'Consecutive legs within a day are managed automatically on the itinerary.',
             )}
           </p>
         </div>
@@ -124,7 +125,7 @@ export function IntercityTransfers({ travel, trip, disabled, mutate }: Intercity
           </p>
         )}
 
-        <form onSubmit={handleSubmit} className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:items-end">
+        <form onSubmit={handleSubmit} className={cn('grid grid-cols-1 gap-3', compact ? 'sm:grid-cols-2' : 'sm:grid-cols-3 sm:items-end')}>
           <FormField id="tp-transfer-from" label={text('Điểm đi', 'From')}>
             <Select value={fromId} onValueChange={setFromId}>
               <SelectTrigger id="tp-transfer-from">
@@ -151,7 +152,7 @@ export function IntercityTransfers({ travel, trip, disabled, mutate }: Intercity
             </Select>
           </FormField>
 
-          <FormField id="tp-transfer-mode" label={text('Phương tiện', 'Mode')}>
+          <FormField id="tp-transfer-mode" label={text('Phương tiện', 'Mode')} className={compact ? 'sm:col-span-2' : undefined}>
             <Select value={mode} onValueChange={setMode}>
               <SelectTrigger id="tp-transfer-mode">
                 <SelectValue />
@@ -165,7 +166,7 @@ export function IntercityTransfers({ travel, trip, disabled, mutate }: Intercity
             </Select>
           </FormField>
 
-          <div className="flex flex-wrap gap-2 sm:col-span-3">
+          <div className={cn('flex flex-wrap gap-2', compact ? 'sm:col-span-2' : 'sm:col-span-3')}>
             <Button type="submit" variant="secondary" size="sm" disabled={disabled || items.length < 2}>
               {editing ? text('Cập nhật chặng', 'Update transfer') : text('Thêm chặng riêng', 'Add transfer')}
             </Button>
@@ -184,7 +185,7 @@ export function IntercityTransfers({ travel, trip, disabled, mutate }: Intercity
                 key={String(row.transfer_id)}
                 className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-3 py-2 text-[13px]"
               >
-                <span className="text-[var(--color-text-primary)]">
+                <span className="min-w-0 break-words text-[var(--color-text-primary)]">
                   {placeName(items.find(i => rowId(i) === String(row.from_item_id)) ?? {})}
                   {' → '}
                   {placeName(items.find(i => rowId(i) === String(row.to_item_id)) ?? {})}
@@ -208,7 +209,6 @@ export function IntercityTransfers({ travel, trip, disabled, mutate }: Intercity
             ))}
           </div>
         )}
-      </div>
 
       <ConfirmDialog
         open={Boolean(pendingDelete)}
@@ -228,6 +228,8 @@ export function IntercityTransfers({ travel, trip, disabled, mutate }: Intercity
           setPendingDelete(null);
         }}
       />
-    </Card>
+      </div>
   );
+
+  return compact ? content : <Card className="p-5">{content}</Card>;
 }
