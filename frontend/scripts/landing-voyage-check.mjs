@@ -254,6 +254,72 @@ try {
     `headerBottom=${headerAudit.headerBottom} h1Top=${headerAudit.h1Top}`);
   check('header-no-legacy-more-dropdown', (await page.locator('.more-toggle').count()) === 0);
 
+  // Navy header: brand logo, one active pill, readable text and focus ring in both themes
+  const auditHeader = target => target.evaluate(() => {
+    const rgba = str => {
+      const cv = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+      cv.clearRect(0, 0, 1, 1); cv.fillStyle = str; cv.fillRect(0, 0, 1, 1);
+      return [...cv.getImageData(0, 0, 1, 1).data];
+    };
+    const over = (top, base) => [0, 1, 2].map(i => (top[i] * top[3] + base[i] * (255 - top[3])) / 255);
+    const lum = c => c.slice(0, 3).map(v => v / 255)
+      .map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+      .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const ratio = (a, b) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
+    const header = document.querySelector('header');
+    const base = rgba(getComputedStyle(header).backgroundColor);
+    const controls = [...header.querySelectorAll('button')].filter(el => el.offsetParent && el.textContent.trim());
+    const ratios = controls.map(el => {
+      const label = el.querySelector('span:last-of-type') ?? el;
+      return ratio(rgba(getComputedStyle(label).color), over(rgba(getComputedStyle(el).backgroundColor), base));
+    });
+    const active = [...header.querySelectorAll('nav [aria-current="page"]')];
+    return {
+      bg: base.slice(0, 3).join(','),
+      controls: controls.length,
+      minRatio: Math.min(...ratios),
+      focusRatio: ratio(rgba(getComputedStyle(header).getPropertyValue('--color-focus').trim()), base),
+      logo: Boolean(header.querySelector('[data-brand-logo]')),
+      active: active.map(el => el.textContent.trim()),
+      activeBg: active[0] ? rgba(getComputedStyle(active[0]).backgroundColor).slice(0, 3).join(',') : '',
+    };
+  });
+  const headerOk = (a, bg) => a.bg === bg && a.logo && a.controls >= 6 && a.minRatio >= 4.5 && a.focusRatio >= 3 &&
+    a.active.length === 1 && a.active[0] === 'Khám phá' && a.activeBg === '244,129,63';
+  const lightHeader = await auditHeader(page);
+  check('header-navy-light-contrast-active-pill', headerOk(lightHeader, '7,43,59'), JSON.stringify(lightHeader));
+  const themeToggle = page.locator('header .preference-theme');
+  await themeToggle.click();
+  await page.waitForTimeout(400);
+  const darkHeader = await auditHeader(page);
+  check('header-navy-dark-contrast-active-pill', headerOk(darkHeader, '5,32,45'), JSON.stringify(darkHeader));
+  await themeToggle.click();
+  await page.waitForTimeout(400);
+  const favicon = await page.evaluate(async () => {
+    const href = document.querySelector('link[rel="icon"]')?.getAttribute('href');
+    const res = await fetch(href);
+    return { href, ok: res.ok, svg: (await res.text()).startsWith('<svg') };
+  });
+  check('favicon-is-brand-svg', favicon.href === '/favicon.svg' && favicon.ok && favicon.svg, JSON.stringify(favicon));
+  // English labels are the longest; 1024px is the narrowest width that shows the desktop nav
+  await page.setViewportSize({ width: 1024, height: 900 });
+  await page.locator('header .preference-locale').click();
+  await page.waitForTimeout(300);
+  const tight = await page.evaluate(() => {
+    const row = document.querySelector('header .st-container');
+    const boxes = [...row.children].map(el => el.getBoundingClientRect());
+    const name = row.querySelector('.brand-badge > span');
+    return {
+      gaps: boxes.slice(1).map((b, i) => Math.round(b.left - boxes[i].right)),
+      nameCut: name.scrollWidth > name.clientWidth,
+      overflow: document.documentElement.scrollWidth > window.innerWidth,
+    };
+  });
+  check('header-1024-english-fits', tight.gaps.every(g => g >= 0) && !tight.nameCut && !tight.overflow, JSON.stringify(tight));
+  await page.locator('header .preference-locale').click();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.waitForTimeout(300);
+
   // Compact page height (much shorter than old 4862px)
   const docHeight = await page.evaluate(() => document.documentElement.scrollHeight);
   check('compact-landing-height', docHeight < 3600, `scrollHeight=${docHeight}`);

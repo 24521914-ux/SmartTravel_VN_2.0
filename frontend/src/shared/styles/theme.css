@@ -415,6 +415,11 @@
   /* Dark-surface header overrides for focus ring & liquid press glass (Y4-2) */
   [data-header-surface="navy"] {
     --color-focus: var(--header-focus);
+    /* Shared buttons inside the header pick up light-on-navy colours. Sheet and menu content is portaled, so it keeps page colours. */
+    --color-text-primary: var(--header-fg);
+    --color-text-secondary: var(--header-fg);
+    --color-surface-subtle: var(--header-hover-bg);
+    --color-border-control: var(--header-auth-border);
     --press-glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0.05) 50%, rgba(255, 255, 255, 0.14) 100%);
     --press-glass-rim: rgba(255, 255, 255, 0.72);
     --press-glass-rim-mid: rgba(255, 255, 255, 0.18);
@@ -495,28 +500,6 @@
     background-color: var(--color-link);
     transform-origin: left center;
     animation: st-tab-underline 150ms ease forwards;
-  }
-
-  /* Header navigation underline (Section 3.3.2 c: scaleX 0->1 from left, 150ms) */
-  .st-nav-item-underline {
-    position: relative;
-  }
-  .st-nav-item-underline::after {
-    content: '';
-    position: absolute;
-    left: 12px;
-    right: 12px;
-    /* 44px button centred in the 80px header: sits on the header's bottom border (Figma AppHeader) */
-    bottom: -18px;
-    height: 2px;
-    border-radius: 1px;
-    background-color: var(--color-link);
-    transform: scaleX(0);
-    transform-origin: left center;
-    transition: transform 150ms ease;
-  }
-  .st-nav-item-underline[aria-current="page"]::after {
-    transform: scaleX(1);
   }
 
   /* Unified PlaceCard hover (Section 3.3.2 c: shadow + img scale 1.03, no lift, no scrim) */
@@ -690,7 +673,6 @@
       animation: none;
       animation-duration: 0ms;
     }
-    .st-nav-item-underline::after,
     .st-hero-panel {
       transition: none;
     }

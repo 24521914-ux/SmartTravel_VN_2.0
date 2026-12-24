@@ -3,6 +3,7 @@ import { useAuth } from '../providers/AuthProvider';
 import { useToast } from '../providers/ToastProvider';
 import { useAppPreferences } from '../providers/AppPreferences';
 import { Button, Icon, usePressGlass } from '../../shared/ui';
+import { SmartTravelLogo } from '../../shared/ui/BrandLogos';
 import { Avatar, AvatarFallback } from '../../shared/ui/Avatar';
 import {
   DropdownMenu,
@@ -61,18 +62,18 @@ function NavTabButton({
     <button
       type="button"
       className={cn(
-        'press-glass st-nav-item-underline inline-flex h-11 items-center rounded-[12px] border-0 bg-transparent px-3',
+        'press-glass inline-flex h-11 items-center gap-1.5 rounded-full border-0 px-3 xl:pr-4 xl:pl-3.5',
         'text-[14px] leading-[20px] font-semibold whitespace-nowrap cursor-pointer transition-colors duration-150',
         active
-          ? 'text-[var(--color-link)]'
-          : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-subtle)] hover:text-[var(--color-heading)]',
+          ? 'bg-[var(--header-active-bg)] text-[var(--header-active-fg)] hover:bg-[var(--header-active-bg-hover)]'
+          : 'bg-transparent text-[var(--header-fg)] hover:bg-[var(--header-hover-bg)]',
         'focus-visible:outline-2 focus-visible:outline-[var(--color-focus)] focus-visible:outline-offset-[2px]',
       )}
-      style={{ '--press-glass-radius': '12px' } as CSSProperties}
       aria-current={active ? 'page' : undefined}
       onClick={onClick}
       {...press}
     >
+      <Icon name={item.icon} size={18} weight={active ? 'fill' : 'regular'} />
       <span>{label}</span>
     </button>
   );
@@ -120,9 +121,10 @@ export function AppHeader({
   return (
     <header
       data-ui-v2
+      data-header-surface="navy"
       role="banner"
       className={cn(
-        'sticky top-0 z-[var(--z-sticky)] w-full border-b border-[var(--color-border)] bg-[var(--color-surface)]',
+        'sticky top-0 z-[var(--z-sticky)] w-full border-b border-[var(--header-border)] bg-[var(--header-bg)]',
         'h-16 lg:h-20',
       )}
     >
@@ -140,13 +142,8 @@ export function AppHeader({
           aria-label={text('SmartTravel VN Trang chủ', 'SmartTravel VN Home')}
           {...brandPress}
         >
-          <span
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--brand-navy)] text-[var(--footer-fg)] dark:bg-[var(--selection-bg)]"
-            aria-hidden="true"
-          >
-            <Icon name="compass" size={20} />
-          </span>
-          <span className="truncate text-[14px] leading-[20px] font-semibold text-[var(--color-heading)] min-[390px]:text-[16px] min-[390px]:leading-[24px] sm:text-[20px] sm:leading-[28px]">
+          <SmartTravelLogo size={36} />
+          <span className="truncate text-[14px] leading-[20px] font-semibold text-[var(--header-fg)] min-[390px]:text-[16px] min-[390px]:leading-[24px] sm:text-[20px] sm:leading-[28px]">
             SmartTravel VN
           </span>
         </button>
@@ -177,7 +174,8 @@ export function AppHeader({
                 size="icon"
                 className={cn(
                   'relative',
-                  activeSection === 'Thông báo' && 'bg-[var(--selection-bg)] text-[var(--selection-fg)]',
+                  activeSection === 'Thông báo' &&
+                    'bg-[var(--header-active-bg)] text-[var(--header-active-fg)] hover:bg-[var(--header-active-bg-hover)]',
                 )}
                 aria-label={text('Thông báo', 'Notifications')}
                 aria-current={activeSection === 'Thông báo' ? 'page' : undefined}
