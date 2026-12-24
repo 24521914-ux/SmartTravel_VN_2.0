@@ -1,7 +1,8 @@
-@layer theme, vendor, legacy, base, components, utilities;
-@import "tailwindcss/theme.css" layer(theme);
-@import "tailwindcss/utilities.css" layer(utilities);
+@layer theme, vendor, base, components, utilities;
+@import "tailwindcss";
 @import "tw-animate-css";
+@import "leaflet/dist/leaflet.css" layer(vendor);
+@import "leaflet.markercluster/dist/MarkerCluster.Default.css" layer(vendor);
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 /*
@@ -11,6 +12,7 @@
  */
 :root,
 [data-theme="light"] {
+  color-scheme: light;
   --color-background: #F7F8FA;
   --color-surface: #FFFFFF;
   --color-surface-elevated: #FFFFFF;
@@ -113,6 +115,7 @@
 }
 
 [data-theme="dark"] {
+  color-scheme: dark;
   --color-background: #081E29;
   --color-surface: #0D2B3A;
   --color-surface-elevated: #153E52;
@@ -230,41 +233,51 @@
 @layer base {
   /* WCAG 2.2 AA: sticky header does not obscure focused elements */
   html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
     scroll-padding-top: 72px;
+    -webkit-text-size-adjust: 100%;
   }
   @media (min-width: 1024px) {
     html {
       scroll-padding-top: 88px;
     }
   }
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+  }
 
-  /* Temporary Leaflet margin compensation while legacy `* { margin: 0; padding: 0 }` is active */
-  .leaflet-top .leaflet-control { margin-top: 10px; }
-  .leaflet-bottom .leaflet-control { margin-bottom: 10px; }
-  .leaflet-left .leaflet-control { margin-left: 10px; }
-  .leaflet-right .leaflet-control { margin-right: 10px; }
-  .leaflet-container .leaflet-control-attribution { padding: 0 5px; }
-
-  /* Minimal scoped reset for migrated v2 surfaces (Preflight stays off until Dot 7) */
-  [data-ui-v2] {
+  body {
+    margin: 0;
     font-family: var(--font-sans);
     font-size: 16px;
     line-height: 24px;
     color: var(--color-text-primary);
     background-color: var(--color-background);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overflow-x: clip;
+    min-height: 100vh;
   }
-  [data-ui-v2] *,
-  [data-ui-v2] *::before,
-  [data-ui-v2] *::after {
-    box-sizing: border-box;
-  }
-  [data-ui-v2] :is(button, input, select, textarea) {
+
+  :is(button, input, select, textarea) {
     font-family: inherit;
   }
-  [data-ui-v2] :focus-visible {
+
+  :focus-visible {
     outline: 2px solid var(--color-focus);
     outline-offset: 3px;
   }
+
+  /* Ensure Leaflet control and popup spacing survive Tailwind Preflight */
+  .leaflet-top .leaflet-control { margin-top: 10px; }
+  .leaflet-bottom .leaflet-control { margin-bottom: 10px; }
+  .leaflet-left .leaflet-control { margin-left: 10px; }
+  .leaflet-right .leaflet-control { margin-right: 10px; }
+  .leaflet-container .leaflet-control-attribution { padding: 0 5px; }
+  .leaflet-popup-content { margin: 13px 20px; }
 }
 
 @layer components {

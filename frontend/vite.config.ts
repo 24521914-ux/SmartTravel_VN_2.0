@@ -3,7 +3,6 @@ import { fileURLToPath } from 'node:url';
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
-import { legacyCssLayerPlugin } from './build/legacy-css-layer';
 
 function gatewayTargetFromPublish(raw?: string): string | undefined {
   const trimmed = raw?.trim();
@@ -53,7 +52,7 @@ export default defineConfig(({ mode }) => {
   };
 
   return {
-    plugins: [legacyCssLayerPlugin(), tailwindcss(), react()],
+    plugins: [tailwindcss(), react()],
     resolve: {
       alias: {
         '@': resolve(frontendDir, 'src'),

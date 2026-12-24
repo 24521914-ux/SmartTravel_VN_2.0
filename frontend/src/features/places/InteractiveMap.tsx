@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
-import 'leaflet/dist/leaflet.css';
 import { MarkerClusterGroup } from 'leaflet.markercluster';
-import 'leaflet.markercluster/dist/MarkerCluster.Default.css';
 import { useAppPreferences } from '../../app/providers/AppPreferences';
 import { cn } from '../../shared/lib/cn';
 import { Button } from '../../shared/ui';

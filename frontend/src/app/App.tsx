@@ -170,7 +170,7 @@ export function AppContent() {
   const isMapDirectory = activeSection === 'Bản đồ';
 
   return (
-    <div className={`app-container ${activeSection === 'Khám phá' ? 'explore-page-active ' : ''}${isRecommendationCatalog ? 'rec-catalog-page ' : ''}${isMapDirectory ? 'map-directory-page ' : ''}${isTripStudio ? 'trip-studio-active ' : ''}${isAccountSettings ? 'account-settings-active ' : ''}${activeSection === 'Tài khoản' && !isAuthenticated ? 'account-guest-page' : ''}`} aria-busy={isPending}>
+    <div className={`app-container flex min-h-screen flex-col bg-[var(--color-background)] text-[var(--color-text-primary)] ${activeSection === 'Khám phá' ? 'explore-page-active ' : ''}${isRecommendationCatalog ? 'rec-catalog-page ' : ''}${isMapDirectory ? 'map-directory-page ' : ''}${isTripStudio ? 'trip-studio-active ' : ''}${isAccountSettings ? 'account-settings-active ' : ''}${activeSection === 'Tài khoản' && !isAuthenticated ? 'account-guest-page' : ''}`} aria-busy={isPending}>
       <a
         className="skip-link fixed left-4 top-2 z-[var(--z-toast)] -translate-y-[200%] rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-5 py-3 text-[14px] font-semibold text-[var(--color-heading)] shadow-[var(--shadow-dropdown)] focus:translate-y-0 focus:outline-2 focus:outline-[var(--color-focus)] focus:outline-offset-[2px]"
         href="#main-content"
@@ -185,20 +185,32 @@ export function AppContent() {
         setIsMenuOpen={setIsMenuOpen}
       />
 
-      <main className={`main-content ${activeSection === 'Khám phá' || activeSection === 'Gợi ý' || activeSection === 'Bản đồ' || activeSection === 'Bộ sưu tập' || activeSection === 'Thông báo' || (activeSection === 'Đóng góp' && isAuthenticated) || isTripStudio || activeSection === 'Tài khoản' || isBackOffice ? 'main-content-landing !p-0 !max-w-none' : ''}`} id="main-content" tabIndex={-1}>
-        {activeSection === null && <section className="travel-panel">
-          <h1>{text('Không tìm thấy trang', 'Page not found')}</h1>
-          <p>{text('Đường dẫn này không tồn tại. Bạn có thể quay lại trang khám phá.', 'This page does not exist. You can return to Explore.')}</p>
-          <Button variant="outline" onClick={() => handleNavigate('Khám phá')}>{text('Về trang khám phá', 'Back to Explore')}</Button>
-        </section>}
+      <main className="main-content flex-1 w-full" id="main-content" tabIndex={-1}>
+        {activeSection === null && (
+          <div className="mx-auto max-w-[1240px] px-4 py-12 sm:px-6 lg:px-8">
+            <section className="flex flex-col items-start gap-4 rounded-[20px] border border-[var(--color-border)] bg-[var(--color-surface)] p-8 shadow-[var(--shadow-card)]">
+              <h1 className="m-0 text-[28px] leading-[36px] font-bold text-[var(--color-heading)]">
+                {text('Không tìm thấy trang', 'Page not found')}
+              </h1>
+              <p className="m-0 text-[16px] leading-[24px] text-[var(--color-text-secondary)]">
+                {text('Đường dẫn này không tồn tại. Bạn có thể quay lại trang khám phá.', 'This page does not exist. You can return to Explore.')}
+              </p>
+              <Button variant="outline" onClick={() => handleNavigate('Khám phá')}>
+                {text('Về trang khám phá', 'Back to Explore')}
+              </Button>
+            </section>
+          </div>
+        )}
         {activeSection === 'Tài khoản' && !isAuthenticated && (
           <h1 className="sr-only">{text('Tài khoản', 'Account')}</h1>
         )}
-        {activeSection && activeSection !== 'Khám phá' && activeSection !== 'Gợi ý' && activeSection !== 'Bản đồ' && !(activeSection === 'Bộ sưu tập' && isAuthenticated) && activeSection !== 'Thông báo' && !(activeSection === 'Đóng góp' && isAuthenticated) && !isTripStudio && activeSection !== 'Tài khoản' && !isBackOffice && <div className="mb-6">
-          <h1 className="m-0 text-[32px] leading-[40px] font-bold tracking-[-0.02em] text-[var(--color-heading)]">
-            {text(activeSection, ({ 'Gợi ý': 'Recommendations', 'Bản đồ': 'Map', 'Bộ sưu tập': 'Collections', 'Chuyến đi': 'Trips', 'Tài khoản': 'Account', 'Thông báo': 'Notifications', 'Đóng góp': 'Contribute', 'Doanh nghiệp': 'Business', 'Quản trị': 'Administration' } as Record<string, string>)[activeSection] ?? activeSection)}
-          </h1>
-        </div>}
+        {activeSection && activeSection !== 'Khám phá' && activeSection !== 'Gợi ý' && activeSection !== 'Bản đồ' && !(activeSection === 'Bộ sưu tập' && isAuthenticated) && activeSection !== 'Thông báo' && !(activeSection === 'Đóng góp' && isAuthenticated) && !isTripStudio && activeSection !== 'Tài khoản' && !isBackOffice && (
+          <div className="mx-auto max-w-[1240px] px-4 pt-8 sm:px-6 lg:px-8">
+            <h1 className="m-0 text-[32px] leading-[40px] font-bold tracking-[-0.02em] text-[var(--color-heading)]">
+              {text(activeSection, ({ 'Gợi ý': 'Recommendations', 'Bản đồ': 'Map', 'Bộ sưu tập': 'Collections', 'Chuyến đi': 'Trips', 'Tài khoản': 'Account', 'Thông báo': 'Notifications', 'Đóng góp': 'Contribute', 'Doanh nghiệp': 'Business', 'Quản trị': 'Administration' } as Record<string, string>)[activeSection] ?? activeSection)}
+            </h1>
+          </div>
+        )}
 
         {/* Section View Routing */}
         <Suspense fallback={<p role="status">{text('Đang mở trang...', 'Opening page...')}</p>}>

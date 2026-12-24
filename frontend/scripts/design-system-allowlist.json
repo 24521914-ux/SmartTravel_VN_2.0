@@ -1,18 +1,6 @@
 {
-  "hex": [
-    "src/shared/media/normalizeImageForUpload.ts",
-    "src/shared/styles/app.css",
-    "src/shared/styles/components.css",
-    "src/shared/styles/preferences.css",
-    "src/shared/styles/tokens.css"
-  ],
+  "hex": [],
   "rawButton": [],
-  "playfair": [
-    "src/shared/styles/tokens.css"
-  ],
-  "important": [
-    "src/shared/styles/app.css",
-    "src/shared/styles/components.css",
-    "src/shared/styles/preferences.css"
-  ]
+  "playfair": [],
+  "important": []
 }
