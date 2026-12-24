@@ -47,7 +47,11 @@ async function goto(path) {
 }
 
 async function select(label) {
-  await page.locator('.liquid-nav-primary').getByRole('button', { name: label, exact: true }).click();
+  if (label === 'Bản đồ') {
+    await page.getByRole('contentinfo').getByRole('button', { name: 'Bản đồ du lịch', exact: true }).click();
+    return;
+  }
+  await page.locator('header nav').getByRole('button', { name: label, exact: true }).click();
 }
 
 try {
@@ -202,6 +206,22 @@ try {
     await goto('/app#/%E0%A4%A');
     await expect(page.locator('main')).toBeVisible();
     await expect(page.locator('main h1')).toBeVisible();
+  });
+
+  await check('deep-link /chuyen-di/:tripId?ngay=:dayId renders guest view, reloads, and supports Back/Forward', async () => {
+    await goto('/kham-pha');
+    await screen('/kham-pha', 'Khám phá');
+    await goto('/chuyen-di/demo-trip-1?ngay=day-1');
+    await expect(page).toHaveURL(url => url.pathname === '/chuyen-di/demo-trip-1' && url.search === '?ngay=day-1');
+    await expect(page.locator('#goi-y-lich-trinh')).toBeVisible();
+    await expect(page.locator('#trip-auth-title')).toBeVisible();
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(page).toHaveURL(url => url.pathname === '/chuyen-di/demo-trip-1' && url.search === '?ngay=day-1');
+    await expect(page.locator('#goi-y-lich-trinh')).toBeVisible();
+    await page.goBack();
+    await screen('/kham-pha', 'Khám phá');
+    await page.goForward();
+    await expect(page).toHaveURL(url => url.pathname === '/chuyen-di/demo-trip-1' && url.search === '?ngay=day-1');
   });
 
   await check('zero uncaught browser errors', async () => {

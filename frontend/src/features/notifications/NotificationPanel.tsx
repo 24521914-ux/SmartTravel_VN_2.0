@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Badge, Icon, ErrorState, localizeModerationStatus } from '../../shared/ui';
-import type { TravelClient, Resource, Page } from '../../shared/api';
 import { useAppPreferences } from '../../app/providers/AppPreferences';
+import type { Page, Resource, TravelClient } from '../../shared/api';
+import { cn } from '../../shared/lib/cn';
+import { EmptyState, ErrorState, PageHeader, StatusBadge } from '../../shared/patterns';
+import { Badge, Button, Card, CardContent, Icon } from '../../shared/ui';
+import { Tabs, TabsList, TabsTrigger } from '../../shared/ui/Tabs';
 
 export interface NotificationPanelProps {
   travel: TravelClient;
@@ -14,7 +17,7 @@ export function NotificationPanel({ travel, busy = false }: NotificationPanelPro
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
   const [cursor, setCursor] = useState<string | null>(null);
-  const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
+  const [categoryFilter, setCategoryFilter] = useState<'ALL' | 'KYC' | 'CONTRIBUTE' | 'REVIEW'>('ALL');
 
   async function loadNotifications(next?: string) {
     setLoading(true);
@@ -30,7 +33,10 @@ export function NotificationPanel({ travel, busy = false }: NotificationPanelPro
           // Fallback to standard frozen notification feed if stubbed
         }
       }
-      const data = await travel.read<Page>('identity', `/me/notifications${next ? `?cursor=${encodeURIComponent(next)}` : ''}`);
+      const data = await travel.read<Page>(
+        'identity',
+        `/me/notifications${next ? `?cursor=${encodeURIComponent(next)}` : ''}`,
+      );
       setNotifications(previous => (next ? [...previous, ...data.items] : data.items));
       setCursor(data.next_cursor ?? null);
     } catch {
@@ -49,12 +55,15 @@ export function NotificationPanel({ travel, busy = false }: NotificationPanelPro
     setLoading(true);
     setError(false);
     try {
-      const updated = await travel.mutate('identity', `/me/notifications/${encodeURIComponent(id)}/read`, undefined, 'PATCH');
+      const updated = await travel.mutate(
+        'identity',
+        `/me/notifications/${encodeURIComponent(id)}/read`,
+        undefined,
+        'PATCH',
+      );
       setNotifications(prev =>
         prev.map(n =>
-          String(n.id ?? n.notification_id) === id
-            ? { ...n, ...updated, read: true }
-            : n,
+          String(n.id ?? n.notification_id) === id ? { ...n, ...updated, read: true } : n,
         ),
       );
     } catch {
@@ -64,17 +73,12 @@ export function NotificationPanel({ travel, busy = false }: NotificationPanelPro
     }
   }
 
+  const unreadCount = notifications.filter(n => !(n.read ?? n.is_read)).length;
+
   const visibleNotifications = notifications.filter(n => {
     if (categoryFilter === 'ALL') return true;
     return String(n.category ?? 'SYSTEM').toUpperCase() === categoryFilter;
   });
-
-  function badgeVariantForStatus(statusBadge: string): 'success' | 'danger' | 'warning' | 'neutral' {
-    if (statusBadge === 'APPROVED' || statusBadge === 'PUBLISHED') return 'success';
-    if (statusBadge === 'REJECTED' || statusBadge === 'HIDDEN') return 'danger';
-    if (statusBadge.includes('PENDING')) return 'warning';
-    return 'neutral';
-  }
 
   function categoryLabel(cat: string): string {
     switch (cat) {
@@ -92,152 +96,170 @@ export function NotificationPanel({ travel, busy = false }: NotificationPanelPro
   }
 
   return (
-    <div className="notifications-layout" style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
-        <p style={{ color: 'var(--color-text-secondary)', margin: 0 }}>
-          {text(
-            'Theo dõi kết quả xét duyệt KYC doanh nghiệp, bài đăng đóng góp địa điểm, đánh giá cộng đồng và lịch trình.',
-            'Track updates on Business KYC verification, contributed places, community reviews, and trip itineraries.',
-          )}
-        </p>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-          {(['ALL', 'KYC', 'CONTRIBUTE', 'REVIEW'] as const).map(cat => (
-            <button
-              key={cat}
+    <div className="notifications-layout mx-auto flex w-full max-w-[960px] flex-col gap-6 px-4 pt-8 pb-16 md:px-6 md:pt-10 lg:px-8">
+      <PageHeader
+        title={text('Thông báo', 'Notifications')}
+        description={text(
+          'Theo dõi kết quả xét duyệt KYC doanh nghiệp, bài đăng đóng góp địa điểm, đánh giá cộng đồng và lịch trình.',
+          'Track updates on Business KYC verification, contributed places, community reviews, and trip itineraries.',
+        )}
+        action={
+          <div className="flex flex-wrap items-center gap-2">
+            {unreadCount > 0 && (
+              <Badge variant="info" className="tabular-nums">
+                {text(`${unreadCount} chưa đọc`, `${unreadCount} unread`)}
+              </Badge>
+            )}
+            <Button
               type="button"
-              className={categoryFilter === cat ? 'btn-primary' : 'btn-subtle'}
-              style={{ padding: '6px 12px', fontSize: '0.82rem' }}
-              onClick={() => setCategoryFilter(cat)}
+              variant="outline"
+              size="sm"
+              icon="refresh"
+              onClick={() => void loadNotifications()}
+              disabled={loading || busy}
             >
-              {cat === 'ALL' ? text('Tất cả', 'All') : categoryLabel(cat)}
-            </button>
-          ))}
-          <button
-            type="button"
-            className="btn-secondary"
-            onClick={() => void loadNotifications()}
-            disabled={loading || busy}
-          >
-            <Icon name="refresh" size={15} /> {text('Làm mới', 'Refresh')}
-          </button>
-        </div>
-      </div>
+              {text('Làm mới', 'Refresh')}
+            </Button>
+          </div>
+        }
+      />
+
+      <Tabs
+        value={categoryFilter}
+        onValueChange={v => setCategoryFilter(v as 'ALL' | 'KYC' | 'CONTRIBUTE' | 'REVIEW')}
+      >
+        <TabsList aria-label={text('Lọc thông báo theo loại', 'Filter notifications by category')}>
+          <TabsTrigger value="ALL">{text('Tất cả', 'All')}</TabsTrigger>
+          <TabsTrigger value="KYC">{text('KYC', 'KYC')}</TabsTrigger>
+          <TabsTrigger value="CONTRIBUTE">{text('Đóng góp', 'Contributions')}</TabsTrigger>
+          <TabsTrigger value="REVIEW">{text('Đánh giá', 'Reviews')}</TabsTrigger>
+        </TabsList>
+      </Tabs>
 
       {error && <ErrorState onRetry={() => void loadNotifications()} />}
-      {loading && <p role="status">{text('Đang tải thông báo...', 'Loading notifications...')}</p>}
+
+      {loading && (
+        <p role="status" className="m-0 text-[14px] text-[var(--color-text-secondary)]">
+          {text('Đang tải thông báo...', 'Loading notifications...')}
+        </p>
+      )}
+
       {visibleNotifications.length > 0 ? (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+        <div className="flex flex-col gap-3">
           {visibleNotifications.map((notif, idx) => {
             const isRead = Boolean(notif.read ?? notif.is_read);
             const cat = String(notif.category ?? 'SYSTEM').toUpperCase();
             const statusBadge = String(notif.status_badge ?? '');
             const reason = notif.reason != null && String(notif.reason).trim() !== '' ? String(notif.reason) : '';
+            const isNegative = statusBadge === 'REJECTED' || statusBadge === 'HIDDEN';
+
             return (
-              <article
+              <Card
                 key={String(notif.notification_id ?? notif.id ?? idx)}
-                className="travel-panel"
-                style={{
-                  padding: '16px 20px',
-                  display: 'flex',
-                  alignItems: 'flex-start',
-                  gap: '16px',
-                  background: isRead ? 'var(--color-surface)' : 'var(--color-primary-light)',
-                  borderColor: isRead ? 'var(--color-border)' : 'var(--color-primary)',
-                  boxShadow: 'var(--shadow-sm)',
-                }}
+                kind="panel"
+                className={cn(
+                  'transition-colors',
+                  !isRead && 'border-l-4 border-l-[var(--color-link)] bg-[var(--selection-bg)]/45',
+                )}
               >
-                <div
-                  style={{
-                    width: 36,
-                    height: 36,
-                    borderRadius: '50%',
-                    background: isRead ? 'var(--color-surface-sunken)' : 'var(--color-primary)',
-                    color: isRead ? 'var(--color-text-secondary)' : '#ffffff',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    flexShrink: 0,
-                  }}
-                >
-                  <Icon name={cat === 'KYC' ? 'building' : cat === 'CONTRIBUTE' ? 'pin' : 'bell'} size={18} />
-                </div>
+                <CardContent className="mt-0 flex items-start gap-4">
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      'inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full',
+                      isRead
+                        ? 'bg-[var(--color-surface-subtle)] text-[var(--color-text-secondary)]'
+                        : 'bg-[var(--selection-bg)] text-[var(--selection-fg)]',
+                    )}
+                  >
+                    <Icon name={cat === 'KYC' ? 'building' : cat === 'CONTRIBUTE' ? 'pin' : 'bell'} size={18} />
+                  </span>
 
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: '6px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                      <Badge variant="neutral">{categoryLabel(cat)}</Badge>
-                      {statusBadge && (
-                        <Badge variant={badgeVariantForStatus(statusBadge)}>
-                          {localizeModerationStatus(statusBadge, text)}
-                        </Badge>
-                      )}
-                      <h3 style={{ fontSize: '1.03rem', margin: 0, fontWeight: 700 }}>
-                        {String(notif.title ?? text('Thông báo hệ thống', 'System notification'))}
-                      </h3>
+                  <div className="flex min-w-0 flex-1 flex-col gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge variant="neutral">{categoryLabel(cat)}</Badge>
+                        {statusBadge && <StatusBadge status={statusBadge} />}
+                        {!isRead && (
+                          <span
+                            className="inline-block h-2 w-2 rounded-full bg-[var(--color-link)]"
+                            aria-hidden="true"
+                          />
+                        )}
+                      </div>
+                      <span className="text-[12px] leading-[18px] text-[var(--color-text-secondary)] tabular-nums">
+                        {notif.created_at
+                          ? new Date(String(notif.created_at)).toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-US')
+                          : text('Mới', 'New')}
+                      </span>
                     </div>
-                    <span style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>
-                      {notif.created_at
-                        ? new Date(String(notif.created_at)).toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-US')
-                        : text('Mới', 'New')}
-                    </span>
+
+                    <h3 className="m-0 text-[16px] leading-[24px] font-bold text-[var(--color-heading)]">
+                      {String(notif.title ?? text('Thông báo hệ thống', 'System notification'))}
+                    </h3>
+
+                    {Boolean(notif.body ?? notif.content) && (
+                      <p className="m-0 text-[14px] leading-[22px] text-[var(--color-text-secondary)]">
+                        {String(notif.body ?? notif.content ?? '')}
+                      </p>
+                    )}
+
+                    {reason && (
+                      <div
+                        className={cn(
+                          'rounded-[10px] border px-3 py-2 text-[14px] leading-[20px]',
+                          isNegative
+                            ? 'border-[var(--status-error-fg)]/40 bg-[var(--status-error-bg)] text-[var(--status-error-fg)]'
+                            : 'border-[var(--color-border)] bg-[var(--color-surface-subtle)] text-[var(--color-text-primary)]',
+                        )}
+                      >
+                        <strong>
+                          {text('Lý do / Ghi chú từ Quản trị viên: ', 'Moderator Reason / Note: ')}
+                        </strong>
+                        <span>{reason}</span>
+                      </div>
+                    )}
+
+                    {!isRead && (
+                      <div>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => void handleMarkAsRead(notif)}
+                          disabled={loading || busy}
+                        >
+                          {text('Đánh dấu đã đọc', 'Mark as read')}
+                        </Button>
+                      </div>
+                    )}
                   </div>
-
-                  {Boolean(notif.body ?? notif.content) && (
-                    <p style={{ fontSize: '0.875rem', color: 'var(--color-text-secondary)', margin: '4px 0 8px 0', lineHeight: 1.5 }}>
-                      {String(notif.body ?? notif.content ?? '')}
-                    </p>
-                  )}
-
-                  {reason && (
-                    <div
-                      style={{
-                        margin: '6px 0 10px',
-                        padding: '9px 12px',
-                        borderRadius: 10,
-                        background: statusBadge === 'REJECTED' || statusBadge === 'HIDDEN'
-                          ? 'rgba(220, 38, 38, 0.09)'
-                          : 'var(--color-surface-subtle)',
-                        border: '1px solid var(--color-border)',
-                        fontSize: '0.84rem',
-                      }}
-                    >
-                      <strong>{text('Lý do / Ghi chú từ Quản trị viên: ', 'Moderator Reason / Note: ')}</strong>
-                      <span>{reason}</span>
-                    </div>
-                  )}
-
-                  {!isRead && (
-                    <button
-                      type="button"
-                      className="btn-subtle"
-                      style={{ padding: '2px 8px', fontSize: '0.8125rem', color: 'var(--color-primary)' }}
-                      onClick={() => void handleMarkAsRead(notif)}
-                      disabled={loading || busy}
-                    >
-                      {text('Đánh dấu đã đọc', 'Mark as read')}
-                    </button>
-                  )}
-                </div>
-              </article>
+                </CardContent>
+              </Card>
             );
           })}
         </div>
       ) : (
         !loading && (
-          <div className="empty-subtle">
-            <Icon name="bell" size={38} />
-            <h3 style={{ margin: 0, fontSize: '1.08rem' }}>
-              {text('Bạn đã xem hết cập nhật', 'You are all caught up')}
-            </h3>
-            <p>{text('Bạn chưa có thông báo mới nào.', 'You have no notifications yet.')}</p>
-          </div>
+          <EmptyState
+            icon="bell"
+            title={text('Bạn đã xem hết cập nhật', 'You are all caught up')}
+            description={text('Bạn chưa có thông báo mới nào.', 'You have no notifications yet.')}
+          />
         )
       )}
 
       {cursor && (
-        <button type="button" className="btn-secondary" disabled={loading || busy} onClick={() => void loadNotifications(cursor)}>
-          {text('Xem thêm thông báo', 'Load more notifications')}
-        </button>
+        <div>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={loading || busy}
+            onClick={() => void loadNotifications(cursor)}
+          >
+            {text('Xem thêm thông báo', 'Load more notifications')}
+          </Button>
+        </div>
       )}
     </div>
   );

@@ -1,23 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Resource, TravelClient } from '../../shared/api';
-import { Icon } from '../../shared/ui';
-import { placeImage } from './media';
+import { Button, Card, CardContent, Icon } from '../../shared/ui';
 import { useAppPreferences } from '../../app/providers/AppPreferences';
-
-const photo = placeImage;
-export function DestinationShowcase({ places, onSelect }: { places: Resource[]; onSelect: (place: Resource) => void }) {
-  const { locale, text } = useAppPreferences();
-  const nameOf = (place: Resource) => String(locale === 'en' ? place.name_en ?? place.name ?? '' : place.name_vi ?? place.name ?? '');
-  const items = places.filter(p => photo(p)).slice(0, 4);
-  const [selected, setSelected] = useState('');
-  const current = items.find(p => String(p.place_id ?? p.id) === selected) ?? items[0];
-  if (!current) return <section className="journey-section showcase-empty"><span className="journey-eyebrow">{text('CẬN CẢNH MỘT ĐIỂM ĐẾN', 'A CLOSER LOOK')}</span><h2>{text('Mỗi nơi chốn,', 'Every place has')} <em>{text('một câu chuyện.', 'a story.')}</em></h2><p>{text('Góc nhìn nổi bật sẽ xuất hiện khi danh mục có điểm đến kèm ảnh. Trong lúc chờ, hãy khám phá những miền đất phía trên.', 'This feature will appear when the catalog has destinations with photos. For now, explore the places above.')}</p></section>;
-  return <section className="cinematic-showcase journey-section" aria-label={text('Cận cảnh điểm đến', 'Destination spotlight')}>
-    <div className="showcase-images">{items.map(p => <img key={String(p.place_id ?? p.id)} src={photo(p)} alt="" loading="lazy" referrerPolicy="no-referrer" className={p === current ? 'is-active' : ''} onError={e => { e.currentTarget.style.visibility = 'hidden'; }} />)}</div>
-    <div className="showcase-copy"><span className="journey-eyebrow">{text('CẬN CẢNH MỘT ĐIỂM ĐẾN', 'DESTINATION SPOTLIGHT')}</span><p>{typeof current.address === 'string' ? current.address : text('Khám phá Việt Nam', 'Discover Vietnam')}</p><h2>{nameOf(current)}</h2>{typeof current.description === 'string' && <p>{current.description}</p>}<button className="journey-hero-link" onClick={() => onSelect(current)}>{text('Khám phá nơi này', 'Explore this place')} <Icon name="arrow" size={18} /></button></div>
-    <div className="showcase-options" aria-label={text('Chọn điểm đến', 'Choose a destination')}>{items.map((p, i) => <button key={String(p.place_id ?? p.id)} aria-pressed={p === current} onClick={() => setSelected(String(p.place_id ?? p.id))}><img src={photo(p)} alt="" loading="lazy" referrerPolicy="no-referrer" /><span>0{i + 1} · {nameOf(p)}</span></button>)}</div>
-  </section>;
-}
 
 export function CommunityStories({ travel, places }: { travel: TravelClient; places: Resource[] }) {
   const { locale, text } = useAppPreferences();
@@ -26,6 +10,7 @@ export function CommunityStories({ travel, places }: { travel: TravelClient; pla
   const [activeIndex, setActiveIndex] = useState(0);
   const [nearViewport, setNearViewport] = useState(() => typeof IntersectionObserver === 'undefined');
   const containerRef = useRef<HTMLDivElement>(null);
+
   const ids = places
     .filter(p => p.source !== 'geofabrik-osm')
     .slice(0, 4)
@@ -85,58 +70,70 @@ export function CommunityStories({ travel, places }: { travel: TravelClient; pla
 
   return (
     <div ref={containerRef} className="ev-testimonial community-stories" aria-labelledby="community-title">
-      <h3 id="community-title" className="ev-sr-only">
+      <h3 id="community-title" className="sr-only">
         {text('Chia sẻ từ cộng đồng du khách', 'Traveler community stories')}
       </h3>
       {current ? (
-        <div className="ev-testimonial-inner">
-          <div className="ev-testimonial-stars" aria-label={`${ratingValue} / 5`}>
-            {[0, 1, 2, 3, 4].map(index => (
-              <span
-                key={index}
-                className={`ev-testimonial-star ${index < filledStars ? 'is-filled' : ''}`}
-                aria-hidden="true"
-              >
-                <Icon name="star" size={16} weight={index < filledStars ? 'fill' : 'regular'} />
-              </span>
-            ))}
-          </div>
-          <blockquote className="ev-testimonial-quote">
-            <p>“{String(current.content)}”</p>
-            <footer className="ev-testimonial-author">
-              <span className="ev-testimonial-avatar" aria-hidden="true">
-                {authorInitial}
-              </span>
-              <div className="ev-testimonial-meta">
-                <strong>{authorName}</strong>
-                <span>
-                  {ratingValue.toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-US')} / 5 ·{' '}
-                  {text('Đánh giá thực từ cộng đồng', 'Verified traveler note')}
-                </span>
+        <Card kind="panel" className="border-[var(--color-border)] bg-[var(--color-surface)]">
+          <CardContent className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
+            <div className="flex min-w-0 flex-1 flex-col gap-3">
+              <div className="flex items-center gap-1" aria-label={`${ratingValue} / 5`}>
+                {[0, 1, 2, 3, 4].map(index => (
+                  <span
+                    key={index}
+                    aria-hidden="true"
+                    className={index < filledStars ? 'text-[var(--action-primary-bg)]' : 'text-[var(--color-border-control)]'}
+                  >
+                    <Icon name="star" size={16} weight={index < filledStars ? 'fill' : 'regular'} />
+                  </span>
+                ))}
               </div>
-            </footer>
-          </blockquote>
-          {reviews.length > 1 && (
-            <div className="ev-testimonial-nav" aria-label={text('Chuyển đánh giá', 'Switch review')}>
-              <button
-                type="button"
-                aria-label={text('Đánh giá trước', 'Previous review')}
-                onClick={() => setActiveIndex(prev => (prev - 1 + reviews.length) % reviews.length)}
-              >
-                <Icon name="arrowLeft" size={16} />
-              </button>
-              <button
-                type="button"
-                aria-label={text('Đánh giá tiếp theo', 'Next review')}
-                onClick={() => setActiveIndex(prev => (prev + 1) % reviews.length)}
-              >
-                <Icon name="arrow" size={16} />
-              </button>
+              <blockquote className="ev-testimonial-quote m-0 flex flex-col gap-3">
+                <p className="m-0 text-[16px] leading-[24px] text-[var(--color-text-primary)]">
+                  “{String(current.content)}”
+                </p>
+                <footer className="flex items-center gap-3">
+                  <span
+                    aria-hidden="true"
+                    className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--selection-bg)] text-[14px] font-bold text-[var(--selection-fg)]"
+                  >
+                    {authorInitial}
+                  </span>
+                  <div className="flex min-w-0 flex-col">
+                    <strong className="truncate text-[14px] font-semibold text-[var(--color-heading)]">
+                      {authorName}
+                    </strong>
+                    <span className="text-[12px] text-[var(--color-text-secondary)]">
+                      {ratingValue.toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-US')} / 5 ·{' '}
+                      {text('Đánh giá thực từ cộng đồng', 'Verified traveler note')}
+                    </span>
+                  </div>
+                </footer>
+              </blockquote>
             </div>
-          )}
-        </div>
+
+            {reviews.length > 1 && (
+              <div className="ev-testimonial-nav flex shrink-0 items-center gap-2" aria-label={text('Chuyển đánh giá', 'Switch review')}>
+                <Button
+                  variant="outline"
+                  size="icon"
+                  icon="arrowLeft"
+                  aria-label={text('Đánh giá trước', 'Previous review')}
+                  onClick={() => setActiveIndex(prev => (prev - 1 + reviews.length) % reviews.length)}
+                />
+                <Button
+                  variant="outline"
+                  size="icon"
+                  icon="arrow"
+                  aria-label={text('Đánh giá tiếp theo', 'Next review')}
+                  onClick={() => setActiveIndex(prev => (prev + 1) % reviews.length)}
+                />
+              </div>
+            )}
+          </CardContent>
+        </Card>
       ) : (
-        <p className="ev-testimonial-status" role="status">
+        <p className="m-0 text-[14px] text-[var(--color-text-secondary)]" role="status">
           {state === 'loading'
             ? text('Đang tải những câu chuyện…', 'Loading traveler notes…')
             : state === 'error'

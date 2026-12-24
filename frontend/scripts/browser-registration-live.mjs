@@ -58,10 +58,10 @@ try {
   await page.locator('.auth-form-body button[type=submit]').click();
   const loginResp = await loginRespPromise;
   assert.equal(loginResp.status(), 200, 'Login must succeed immediately when verification is disabled');
-  await page.getByRole('button', { name: 'Đăng xuất khỏi hệ thống' }).waitFor();
+  await page.getByTestId('header-avatar-menu').waitFor();
 
   // Logout
-  await page.getByRole('button', { name: 'Đăng xuất khỏi hệ thống' }).click();
+  { await page.getByTestId('header-avatar-menu').click(); await page.getByRole('menuitem', { name: 'Đăng xuất', exact: true }).click(); }
   await page.locator('[name=email]').waitFor();
 
   // Optional legacy PENDING account recovery check under mode=false

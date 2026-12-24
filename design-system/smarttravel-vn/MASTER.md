@@ -1,3 +1,6 @@
+> [!WARNING]
+> **ĐÃ HẾT HIỆU LỰC (24/12/2026)** — Tài liệu này được thay thế bởi [DESIGN_SYSTEM_V1.md](DESIGN_SYSTEM_V1.md) và [REDESIGN_PLAN.md](REDESIGN_PLAN.md). Chỉ giữ lại để tra cứu lịch sử; không dùng làm chuẩn triển khai giao diện mới.
+
 # Design System Master File
 
 > **LOGIC:** When building a specific page, first check `design-system/pages/[page-name].md`.

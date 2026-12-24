@@ -1,6 +1,20 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { ApiError, type Resource, type TravelClient } from '../../shared/api';
-import { Icon, Modal, RoundedSelect } from '../../shared/ui';
+import { Badge, Button, FormField, Icon, Input, Label } from '../../shared/ui';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '../../shared/ui/Dialog';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '../../shared/ui/Select';
 import { useAuth } from '../../app/providers/AuthProvider';
 import { useAppPreferences } from '../../app/providers/AppPreferences';
 import { useToast } from '../../app/providers/ToastProvider';
@@ -220,8 +234,7 @@ export function AddToTripModal({
     }
   }
 
-  async function handleQuickAddDay(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function handleQuickAddDay() {
     if (!selectedTrip || !newDayDate) return;
     setCreatingDay(true);
     setErrorMessage('');
@@ -249,7 +262,12 @@ export function AddToTripModal({
     event.preventDefault();
     const durationNum = Number(durationMinutes);
     if (!selectedTripId || !selectedDayId || !Number.isInteger(durationNum) || durationNum < 0 || !note.trim()) {
-      setErrorMessage(text('Vui lòng chọn chuyến đi, ngày, thời lượng hợp lệ và ghi chú.', 'Please choose a trip, day, valid duration, and note.'));
+      setErrorMessage(
+        text(
+          'Vui lòng chọn chuyến đi, ngày, thời lượng hợp lệ và ghi chú.',
+          'Please choose a trip, day, valid duration, and note.',
+        ),
+      );
       return;
     }
     setErrorMessage('');
@@ -261,7 +279,6 @@ export function AddToTripModal({
     if (!selectedTrip || !selectedDayId || !placeId) return;
     const key = idempotencyKey || crypto.randomUUID();
     if (!idempotencyKey) setIdempotencyKey(key);
-
     setStage('saving');
     setErrorMessage('');
     try {
@@ -289,10 +306,7 @@ export function AddToTripModal({
         // Ignore storage unavailable
       }
       setStage('success');
-      showToast(
-        text(`Đã thêm "${placeName}" vào chuyến đi.`, `Added "${placeName}" to your trip.`),
-        'success',
-      );
+      showToast(text(`Đã thêm "${placeName}" vào chuyến đi.`, `Added "${placeName}" to your trip.`), 'success');
     } catch (cause) {
       if (cause instanceof ApiError && (cause.status === 409 || cause.status === 412)) {
         setErrorMessage(
@@ -345,349 +359,374 @@ export function AddToTripModal({
           : 2;
 
   return (
-    <Modal
-      isOpen={Boolean(place)}
-      onClose={() => {
-        if (stage !== 'saving') onClose();
+    <Dialog
+      open={Boolean(place)}
+      onOpenChange={open => {
+        if (!open && stage !== 'saving') onClose();
       }}
-      title={text('Thêm vào chuyến đi', 'Add to trip')}
-      maxWidth="560px"
     >
-      {place && (
-        <div className="rec-trip-modal">
-          {stage !== 'guest' && (
-            <ol className="rec-trip-steps" aria-label={text('Tiến trình thêm vào chuyến đi', 'Add to trip progress')}>
-              <li className={stepIndex >= 1 ? 'is-active' : ''}><span>1</span>{text('Chọn Trip', 'Select Trip')}</li>
-              <li className={stepIndex >= 2 ? 'is-active' : ''}><span>2</span>{text('Xác nhận', 'Confirm')}</li>
-              <li className={stage === 'success' ? 'is-done' : ''}><span>3</span>{text('Hoàn tất', 'Done')}</li>
-            </ol>
-          )}
+      <DialogContent closeLabel={text('Đóng hộp thoại', 'Close dialog')} className="max-w-[560px]" data-ui-v2>
+        <DialogHeader>
+          <DialogTitle>{text('Thêm vào chuyến đi', 'Add to trip')}</DialogTitle>
+          <DialogDescription className="sr-only">
+            {text('Chọn chuyến đi và ngày để thêm địa điểm này.', 'Choose a trip and day to add this place.')}
+          </DialogDescription>
+        </DialogHeader>
 
-          <div className="rec-trip-place-preview">
-            {placePhotos[photoIndex] ? (
-              <img
-                key={`${placeId}-${photoIndex}`}
-                src={placePhotos[photoIndex]}
-                alt={placeName}
-                referrerPolicy="no-referrer"
-                onError={() => setPhotoIndex(curr => curr + 1)}
-              />
-            ) : (
-              <div className="rec-trip-place-thumb-placeholder" aria-hidden="true">
-                <Icon name="pin" size={20} />
-              </div>
+        {place && (
+          <div className="flex flex-col gap-4">
+            {stage !== 'guest' && (
+              <ol
+                className="m-0 flex list-none items-center gap-3 p-0 text-[13px] font-medium"
+                aria-label={text('Tiến trình thêm vào chuyến đi', 'Add to trip progress')}
+              >
+                <li className="flex items-center gap-1.5">
+                  <Badge variant={stepIndex >= 1 ? 'primary' : 'neutral'}>1</Badge>
+                  <span>{text('Chọn chuyến', 'Select')}</span>
+                </li>
+                <li className="flex items-center gap-1.5">
+                  <Badge variant={stepIndex >= 2 ? 'primary' : 'neutral'}>2</Badge>
+                  <span>{text('Xác nhận', 'Confirm')}</span>
+                </li>
+                <li className="flex items-center gap-1.5">
+                  <Badge variant={stage === 'success' ? 'success' : 'neutral'}>3</Badge>
+                  <span>{text('Hoàn tất', 'Done')}</span>
+                </li>
+              </ol>
             )}
-            <div>
-              <strong>{placeName}</strong>
-              {placeAddress && <span>{placeAddress}</span>}
-            </div>
-          </div>
 
-          {stage === 'guest' && (
-            <div className="rec-trip-state-box">
-              <p>
-                {text(
-                  'Hãy đăng nhập để lưu địa điểm này vào lịch trình chuyến đi của bạn. Bộ lọc gợi ý hiện tại vẫn sẽ được giữ nguyên khi bạn quay lại.',
-                  'Sign in to save this place into your personal trip itinerary.',
-                )}
-              </p>
-              <div className="rec-trip-actions">
-                <button type="button" className="btn-secondary" onClick={onClose}>
-                  {text('Ở lại trang gợi ý', 'Stay here')}
-                </button>
-                <button
-                  type="button"
-                  className="btn-primary"
-                  onClick={() => {
-                    onClose();
-                    onNavigateToAccount();
-                  }}
+            <div className="flex items-center gap-3 rounded-[14px] border border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-2.5">
+              {placePhotos[photoIndex] ? (
+                <img
+                  key={`${placeId}-${photoIndex}`}
+                  src={placePhotos[photoIndex]}
+                  alt={placeName}
+                  referrerPolicy="no-referrer"
+                  className="h-14 w-14 shrink-0 rounded-[10px] object-cover"
+                  onError={() => setPhotoIndex(curr => curr + 1)}
+                />
+              ) : (
+                <div
+                  aria-hidden="true"
+                  className="flex h-14 w-14 shrink-0 items-center justify-center rounded-[10px] bg-[var(--color-surface)] text-[var(--color-text-secondary)]"
                 >
-                  <Icon name="user" size={16} />
-                  {text('Đăng nhập ngay', 'Sign in')}
-                </button>
-              </div>
-            </div>
-          )}
-
-          {stage === 'loading-trips' && (
-            <div className="rec-trip-state-box" role="status">
-              <Icon name="refresh" size={22} className="rec-spin" />
-              <p>{text('Đang tải danh sách chuyến đi của bạn…', 'Loading your trips…')}</p>
-            </div>
-          )}
-
-          {stage === 'selecting' && (
-            <div className="rec-trip-selecting">
-              {errorMessage && (
-                <div className="travel-error" role="alert">
-                  {errorMessage}
+                  <Icon name="pin" size={20} />
                 </div>
               )}
-
-              {trips.length > 0 && !showCreateTrip ? (
-                <form className="clay-form" onSubmit={proceedToConfirm}>
-                  <div className="rec-trip-field-head">
-                    <label htmlFor="rec-trip-select">{text('Chọn chuyến đi', 'Choose a trip')}</label>
-                    <button
-                      type="button"
-                      className="rec-link-btn"
-                      onClick={() => setShowCreateTrip(true)}
-                    >
-                      + {text('Tạo chuyến đi mới', 'Create new trip')}
-                    </button>
-                  </div>
-                  <RoundedSelect
-                    id="rec-trip-select"
-                    label={text('Chọn chuyến đi', 'Choose a trip')}
-                    value={selectedTripId}
-                    onChange={val => void handleSelectTrip(val)}
-                    required
-                    options={trips.map(t => ({
-                      value: rowId(t),
-                      label: `${String(t.name)} (${formatDateLabel(t.start_date)} – ${formatDateLabel(t.end_date)})`,
-                    }))}
-                  />
-
-                  {loadingDays ? (
-                    <p className="rec-muted" role="status">{text('Đang tải các ngày trong chuyến đi…', 'Loading trip days…')}</p>
-                  ) : days.length > 0 ? (
-                    <div className="form-group">
-                      <label htmlFor="rec-day-select">{text('Chọn ngày tham quan', 'Choose trip day')}</label>
-                      <RoundedSelect
-                        id="rec-day-select"
-                        label={text('Chọn ngày tham quan', 'Choose trip day')}
-                        value={selectedDayId}
-                        onChange={val => void handleSelectDay(val)}
-                        required
-                        options={days.map((d, idx) => ({
-                          value: rowId(d),
-                          label: `${text(`Ngày ${idx + 1}`, `Day ${idx + 1}`)} · ${formatDateLabel(d.date)}`,
-                        }))}
-                      />
-                    </div>
-                  ) : (
-                    <div className="rec-trip-empty-days">
-                      <p>{text('Chuyến đi này chưa có ngày tham quan. Thêm một ngày để tiếp tục:', 'This trip has no days yet. Add a day to continue:')}</p>
-                      <div className="rec-inline-row">
-                        <input
-                          type="date"
-                          aria-label={text('Ngày tham quan', 'Day date')}
-                          value={newDayDate}
-                          onChange={e => setNewDayDate(e.target.value)}
-                        />
-                        <button
-                          type="button"
-                          className="btn-secondary"
-                          disabled={creatingDay || !newDayDate}
-                          onClick={e => void handleQuickAddDay(e as unknown as FormEvent<HTMLFormElement>)}
-                        >
-                          {creatingDay ? text('Đang thêm…', 'Adding…') : text('+ Thêm ngày', '+ Add day')}
-                        </button>
-                      </div>
-                    </div>
-                  )}
-
-                  {alreadyInDay && (
-                    <p className="rec-trip-warning" role="status">
-                      <Icon name="alert" size={16} />
-                      {text('Địa điểm này đã có trong ngày bạn chọn. Bạn vẫn có thể thêm lại nếu muốn.', 'This place is already in the selected day.')}
-                    </p>
-                  )}
-
-                  <div className="rec-trip-row-2">
-                    <label>
-                      {text('Thời lượng (phút)', 'Duration (minutes)')}
-                      <input
-                        type="number"
-                        min={0}
-                        step={15}
-                        value={durationMinutes}
-                        onChange={e => setDurationMinutes(e.target.value)}
-                        required
-                      />
-                    </label>
-                    <label>
-                      {text('Ghi chú cho điểm dừng', 'Visit note')}
-                      <input
-                        type="text"
-                        maxLength={1024}
-                        value={note}
-                        onChange={e => setNote(e.target.value)}
-                        required
-                      />
-                    </label>
-                  </div>
-
-                  <div className="rec-trip-actions">
-                    <button type="button" className="btn-secondary" onClick={onClose}>
-                      {text('Hủy', 'Cancel')}
-                    </button>
-                    <button
-                      type="submit"
-                      className="btn-primary"
-                      disabled={!selectedTripId || !selectedDayId || loadingDays}
-                    >
-                      {text('Tiếp tục xác nhận', 'Review & Confirm')}
-                      <Icon name="arrow" size={16} />
-                    </button>
-                  </div>
-                </form>
-              ) : (
-                <form className="clay-form" onSubmit={e => void handleQuickCreateTrip(e)}>
-                  <div className="rec-trip-field-head">
-                    <strong>{text('Tạo nhanh chuyến đi mới', 'Quick create a trip')}</strong>
-                    {trips.length > 0 && (
-                      <button
-                        type="button"
-                        className="rec-link-btn"
-                        onClick={() => setShowCreateTrip(false)}
-                      >
-                        {text('Chọn chuyến đi có sẵn', 'Choose existing trip')}
-                      </button>
-                    )}
-                  </div>
-                  <label>
-                    {text('Tên chuyến đi', 'Trip name')}
-                    <input
-                      name="name"
-                      required
-                      maxLength={200}
-                      placeholder={text('Ví dụ: Cuối tuần khám phá Đà Nẵng', 'e.g. Weekend in Da Nang')}
-                    />
-                  </label>
-                  <div className="rec-trip-row-2">
-                    <label>
-                      {text('Ngày bắt đầu', 'Start date')}
-                      <input name="start_date" type="date" required defaultValue={todayIso()} />
-                    </label>
-                    <label>
-                      {text('Ngày kết thúc', 'End date')}
-                      <input name="end_date" type="date" required defaultValue={todayIso()} />
-                    </label>
-                  </div>
-                  <div className="rec-trip-actions">
-                    <button type="button" className="btn-secondary" onClick={onClose}>
-                      {text('Hủy', 'Cancel')}
-                    </button>
-                    <button type="submit" className="btn-primary" disabled={creatingTrip}>
-                      {creatingTrip ? text('Đang tạo…', 'Creating…') : text('Tạo chuyến đi', 'Create trip')}
-                    </button>
-                  </div>
-                </form>
-              )}
+              <div className="flex min-w-0 flex-col">
+                <strong className="truncate text-[15px] font-semibold text-[var(--color-heading)]">{placeName}</strong>
+                {placeAddress && (
+                  <span className="truncate text-[13px] text-[var(--color-text-secondary)]">{placeAddress}</span>
+                )}
+              </div>
             </div>
-          )}
 
-          {stage === 'confirming' && selectedTrip && selectedDay && (
-            <div className="rec-trip-confirm">
-              <div className="rec-trip-confirm-card">
-                <p>{text('Xác nhận thêm địa điểm vào lịch trình:', 'Confirm adding this place to your itinerary:')}</p>
-                <dl>
-                  <div>
-                    <dt>{text('Chuyến đi', 'Trip')}</dt>
-                    <dd>{String(selectedTrip.name)}</dd>
+            {stage === 'guest' && (
+              <div className="flex flex-col gap-4">
+                <p className="m-0 text-[14px] leading-[20px] text-[var(--color-text-secondary)]">
+                  {text(
+                    'Hãy đăng nhập để lưu địa điểm này vào lịch trình chuyến đi của bạn. Bộ lọc gợi ý hiện tại vẫn sẽ được giữ nguyên khi bạn quay lại.',
+                    'Sign in to save this place into your personal trip itinerary.',
+                  )}
+                </p>
+                <div className="flex flex-wrap justify-end gap-2">
+                  <Button variant="outline" onClick={onClose}>{text('Ở lại trang gợi ý', 'Stay here')}</Button>
+                  <Button
+                    variant="primary"
+                    icon="user"
+                    onClick={() => {
+                      onClose();
+                      onNavigateToAccount();
+                    }}
+                  >
+                    {text('Đăng nhập ngay', 'Sign in')}
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            {stage === 'loading-trips' && (
+              <div className="flex flex-col items-center gap-2 py-6 text-[14px] text-[var(--color-text-secondary)]" role="status">
+                <Icon name="refresh" size={22} className="animate-spin" />
+                <p className="m-0">{text('Đang tải danh sách chuyến đi của bạn…', 'Loading your trips…')}</p>
+              </div>
+            )}
+
+            {stage === 'selecting' && (
+              <div className="flex flex-col gap-4">
+                {errorMessage && (
+                  <div
+                    role="alert"
+                    className="rounded-[12px] border border-[var(--color-border)] bg-[var(--status-error-bg)] px-3.5 py-2.5 text-[14px] text-[var(--status-error-fg)]"
+                  >
+                    {errorMessage}
                   </div>
-                  <div>
-                    <dt>{text('Ngày', 'Day')}</dt>
-                    <dd>
+                )}
+
+                {trips.length > 0 && !showCreateTrip ? (
+                  <form onSubmit={proceedToConfirm} className="flex flex-col gap-4">
+                    <div className="flex flex-col gap-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <Label htmlFor="rec-trip-select">{text('Chọn chuyến đi', 'Choose a trip')}</Label>
+                        <Button variant="link" size="sm" onClick={() => setShowCreateTrip(true)} className="h-auto min-h-0 px-0">
+                          + {text('Tạo chuyến đi mới', 'Create new trip')}
+                        </Button>
+                      </div>
+                      <Select value={selectedTripId} onValueChange={val => void handleSelectTrip(val)}>
+                        <SelectTrigger id="rec-trip-select" className="h-11 w-full">
+                          <SelectValue placeholder={text('Chọn chuyến đi', 'Choose a trip')} />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {trips.map(t => (
+                            <SelectItem key={rowId(t)} value={rowId(t)}>
+                              {`${String(t.name)} (${formatDateLabel(t.start_date)} – ${formatDateLabel(t.end_date)})`}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    {loadingDays ? (
+                      <p className="m-0 text-[13px] text-[var(--color-text-secondary)]" role="status">
+                        {text('Đang tải các ngày trong chuyến đi…', 'Loading trip days…')}
+                      </p>
+                    ) : days.length > 0 ? (
+                      <div className="flex flex-col gap-1.5">
+                        <Label htmlFor="rec-day-select">{text('Chọn ngày tham quan', 'Choose trip day')}</Label>
+                        <Select value={selectedDayId} onValueChange={val => void handleSelectDay(val)}>
+                          <SelectTrigger id="rec-day-select" className="h-11 w-full">
+                            <SelectValue placeholder={text('Chọn ngày tham quan', 'Choose trip day')} />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {days.map((d, idx) => (
+                              <SelectItem key={rowId(d)} value={rowId(d)}>
+                                {`${text(`Ngày ${idx + 1}`, `Day ${idx + 1}`)} · ${formatDateLabel(d.date)}`}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    ) : (
+                      <div className="flex flex-col gap-2 rounded-[12px] border border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-3">
+                        <p className="m-0 text-[13px] text-[var(--color-text-secondary)]">
+                          {text('Chuyến đi này chưa có ngày tham quan. Thêm một ngày để tiếp tục:', 'This trip has no days yet. Add a day to continue:')}
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          <Input
+                            type="date"
+                            aria-label={text('Ngày tham quan', 'Day date')}
+                            value={newDayDate}
+                            onChange={e => setNewDayDate(e.target.value)}
+                            className="flex-1"
+                          />
+                          <Button
+                            type="button"
+                            variant="outline"
+                            disabled={creatingDay || !newDayDate}
+                            onClick={() => void handleQuickAddDay()}
+                          >
+                            {creatingDay ? text('Đang thêm…', 'Adding…') : text('+ Thêm ngày', '+ Add day')}
+                          </Button>
+                        </div>
+                      </div>
+                    )}
+
+                    {alreadyInDay && (
+                      <p
+                        role="status"
+                        className="m-0 flex items-center gap-2 rounded-[10px] bg-[var(--status-warning-bg)] px-3 py-2 text-[13px] text-[var(--status-warning-fg)]"
+                      >
+                        <Icon name="alert" size={16} className="shrink-0" />
+                        <span>
+                          {text(
+                            'Địa điểm này đã có trong ngày bạn chọn. Bạn vẫn có thể thêm lại nếu muốn.',
+                            'This place is already in the selected day.',
+                          )}
+                        </span>
+                      </p>
+                    )}
+
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-[140px_minmax(0,1fr)]">
+                      <FormField id="add-trip-duration" label={text('Thời lượng (phút)', 'Duration (min)')}>
+                        <Input
+                          id="add-trip-duration"
+                          type="number"
+                          min={0}
+                          step={15}
+                          value={durationMinutes}
+                          onChange={e => setDurationMinutes(e.target.value)}
+                          required
+                        />
+                      </FormField>
+                      <FormField id="add-trip-note" label={text('Ghi chú cho điểm dừng', 'Visit note')}>
+                        <Input
+                          id="add-trip-note"
+                          type="text"
+                          maxLength={1024}
+                          value={note}
+                          onChange={e => setNote(e.target.value)}
+                          required
+                        />
+                      </FormField>
+                    </div>
+
+                    <div className="flex flex-wrap justify-end gap-2 pt-1">
+                      <Button type="button" variant="outline" onClick={onClose}>
+                        {text('Hủy', 'Cancel')}
+                      </Button>
+                      <Button
+                        type="submit"
+                        variant="primary"
+                        icon="arrow"
+                        disabled={!selectedTripId || !selectedDayId || loadingDays}
+                      >
+                        {text('Tiếp tục xác nhận', 'Review & Confirm')}
+                      </Button>
+                    </div>
+                  </form>
+                ) : (
+                  <form onSubmit={e => void handleQuickCreateTrip(e)} className="flex flex-col gap-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <strong className="text-[15px] text-[var(--color-heading)]">
+                        {text('Tạo nhanh chuyến đi mới', 'Quick create a trip')}
+                      </strong>
+                      {trips.length > 0 && (
+                        <Button variant="link" size="sm" onClick={() => setShowCreateTrip(false)} className="h-auto min-h-0 px-0">
+                          {text('Chọn chuyến đi có sẵn', 'Choose existing trip')}
+                        </Button>
+                      )}
+                    </div>
+                    <FormField id="quick-trip-name" label={text('Tên chuyến đi', 'Trip name')}>
+                      <Input
+                        id="quick-trip-name"
+                        name="name"
+                        required
+                        maxLength={200}
+                        placeholder={text('Ví dụ: Cuối tuần khám phá Đà Nẵng', 'e.g. Weekend in Da Nang')}
+                      />
+                    </FormField>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <FormField id="quick-trip-start" label={text('Ngày bắt đầu', 'Start date')}>
+                        <Input id="quick-trip-start" name="start_date" type="date" required defaultValue={todayIso()} />
+                      </FormField>
+                      <FormField id="quick-trip-end" label={text('Ngày kết thúc', 'End date')}>
+                        <Input id="quick-trip-end" name="end_date" type="date" required defaultValue={todayIso()} />
+                      </FormField>
+                    </div>
+                    <div className="flex flex-wrap justify-end gap-2 pt-1">
+                      <Button type="button" variant="outline" onClick={onClose}>
+                        {text('Hủy', 'Cancel')}
+                      </Button>
+                      <Button type="submit" variant="primary" disabled={creatingTrip}>
+                        {creatingTrip ? text('Đang tạo…', 'Creating…') : text('Tạo chuyến đi', 'Create trip')}
+                      </Button>
+                    </div>
+                  </form>
+                )}
+              </div>
+            )}
+
+            {stage === 'confirming' && selectedTrip && selectedDay && (
+              <div className="flex flex-col gap-4">
+                <div className="rounded-[14px] border border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-4">
+                  <p className="m-0 mb-3 text-[14px] font-medium text-[var(--color-heading)]">
+                    {text('Xác nhận thêm địa điểm vào lịch trình:', 'Confirm adding this place to your itinerary:')}
+                  </p>
+                  <dl className="m-0 grid grid-cols-[120px_minmax(0,1fr)] gap-y-2 text-[14px]">
+                    <dt className="text-[var(--color-text-secondary)]">{text('Chuyến đi', 'Trip')}</dt>
+                    <dd className="m-0 font-semibold text-[var(--color-heading)]">{String(selectedTrip.name)}</dd>
+                    <dt className="text-[var(--color-text-secondary)]">{text('Ngày', 'Day')}</dt>
+                    <dd className="m-0 font-medium text-[var(--color-text-primary)]">
                       {text(`Ngày ${selectedDayIndex + 1}`, `Day ${selectedDayIndex + 1}`)} · {formatDateLabel(selectedDay.date)}
                     </dd>
-                  </div>
-                  <div>
-                    <dt>{text('Thời lượng dự kiến', 'Duration')}</dt>
-                    <dd>{durationMinutes} {text('phút', 'min')}</dd>
-                  </div>
-                  <div>
-                    <dt>{text('Ghi chú', 'Note')}</dt>
-                    <dd>{note}</dd>
-                  </div>
-                </dl>
+                    <dt className="text-[var(--color-text-secondary)]">{text('Thời lượng', 'Duration')}</dt>
+                    <dd className="m-0 tabular-nums">{durationMinutes} {text('phút', 'min')}</dd>
+                    <dt className="text-[var(--color-text-secondary)]">{text('Ghi chú', 'Note')}</dt>
+                    <dd className="m-0">{note}</dd>
+                  </dl>
+                </div>
+                <div className="flex flex-wrap justify-end gap-2">
+                  <Button variant="outline" icon="arrowLeft" onClick={() => setStage('selecting')}>
+                    {text('Chỉnh lại', 'Back')}
+                  </Button>
+                  <Button variant="primary" icon="check" onClick={() => void savePlaceToTrip()}>
+                    {text('Xác nhận lưu', 'Confirm & Save')}
+                  </Button>
+                </div>
               </div>
-              <div className="rec-trip-actions">
-                <button type="button" className="btn-secondary" onClick={() => setStage('selecting')}>
-                  <Icon name="arrowLeft" size={16} />
-                  {text('Chỉnh lại', 'Back')}
-                </button>
-                <button type="button" className="btn-primary" onClick={() => void savePlaceToTrip()}>
-                  <Icon name="check" size={16} />
-                  {text('Xác nhận lưu', 'Confirm & Save')}
-                </button>
-              </div>
-            </div>
-          )}
+            )}
 
-          {stage === 'saving' && (
-            <div className="rec-trip-state-box" role="status">
-              <Icon name="refresh" size={26} className="rec-spin" />
-              <strong>{text('Đang lưu vào chuyến đi…', 'Saving to your trip…')}</strong>
-              <p>{text('Vui lòng đợi trong giây lát, không đóng hộp thoại này.', 'Please wait a moment while we update your itinerary.')}</p>
-            </div>
-          )}
-
-          {stage === 'success' && (
-            <div className="rec-trip-state-box is-success" role="status">
-              <Icon name="checkCircle" size={34} />
-              <strong>{text('Đã lưu thành công!', 'Saved to trip!')}</strong>
-              <p>
-                {text(
-                  `“${placeName}” đã được thêm vào chuyến đi của bạn.`,
-                  `“${placeName}” has been added to your itinerary.`,
-                )}
-              </p>
-              <div className="rec-trip-actions">
-                <button type="button" className="btn-secondary" onClick={onClose}>
-                  {text('Tiếp tục xem gợi ý', 'Keep browsing')}
-                </button>
-                <button
-                  type="button"
-                  className="btn-primary"
-                  onClick={() => {
-                    onClose();
-                    onOpenTrip();
-                  }}
-                >
-                  <Icon name="route" size={16} />
-                  {text('Mở chuyến đi', 'Open trip')}
-                </button>
+            {stage === 'saving' && (
+              <div className="flex flex-col items-center gap-2 py-6 text-center" role="status">
+                <Icon name="refresh" size={26} className="animate-spin text-[var(--color-link)]" />
+                <strong className="text-[15px] text-[var(--color-heading)]">
+                  {text('Đang lưu vào chuyến đi…', 'Saving to your trip…')}
+                </strong>
+                <p className="m-0 text-[13px] text-[var(--color-text-secondary)]">
+                  {text('Vui lòng đợi trong giây lát, không đóng hộp thoại này.', 'Please wait a moment while we update your itinerary.')}
+                </p>
               </div>
-            </div>
-          )}
+            )}
 
-          {(stage === 'error' || stage === 'conflict') && (
-            <div className="rec-trip-state-box is-error" role="alert">
-              <Icon name="alert" size={32} />
-              <strong>
-                {stage === 'conflict'
-                  ? text('Chuyến đi vừa có thay đổi mới', 'Trip version conflict')
-                  : text('Lưu chưa thành công', 'Could not save to trip')}
-              </strong>
-              <p>{errorMessage}</p>
-              <div className="rec-trip-actions">
-                <button type="button" className="btn-secondary" onClick={() => setStage('selecting')}>
-                  {text('Chọn lại', 'Change selection')}
-                </button>
-                {stage === 'conflict' ? (
-                  <button type="button" className="btn-primary" onClick={() => void handleRefreshAndRetry()}>
-                    <Icon name="refresh" size={16} />
-                    {text('Cập nhật & Thử lại', 'Refresh & Retry')}
-                  </button>
-                ) : selectedTrip && selectedDayId ? (
-                  <button type="button" className="btn-primary" onClick={() => void savePlaceToTrip()}>
-                    <Icon name="refresh" size={16} />
-                    {text('Thử lại', 'Retry')}
-                  </button>
-                ) : (
-                  <button type="button" className="btn-primary" onClick={() => void loadUserTrips()}>
-                    <Icon name="refresh" size={16} />
-                    {text('Thử lại', 'Retry')}
-                  </button>
-                )}
+            {stage === 'success' && (
+              <div className="flex flex-col items-center gap-3 py-4 text-center" role="status">
+                <Icon name="checkCircle" size={36} className="text-[var(--status-success-fg)]" />
+                <strong className="text-[16px] text-[var(--color-heading)]">
+                  {text('Đã lưu thành công!', 'Saved to trip!')}
+                </strong>
+                <p className="m-0 text-[14px] text-[var(--color-text-secondary)]">
+                  {text(`“${placeName}” đã được thêm vào chuyến đi của bạn.`, `“${placeName}” has been added to your itinerary.`)}
+                </p>
+                <div className="flex flex-wrap justify-center gap-2 pt-2">
+                  <Button variant="outline" onClick={onClose}>
+                    {text('Tiếp tục xem gợi ý', 'Keep browsing')}
+                  </Button>
+                  <Button
+                    variant="primary"
+                    icon="route"
+                    onClick={() => {
+                      onClose();
+                      onOpenTrip();
+                    }}
+                  >
+                    {text('Mở chuyến đi', 'Open trip')}
+                  </Button>
+                </div>
               </div>
-            </div>
-          )}
-        </div>
-      )}
-    </Modal>
+            )}
+
+            {(stage === 'error' || stage === 'conflict') && (
+              <div className="flex flex-col items-center gap-3 py-4 text-center" role="alert">
+                <Icon name="alert" size={32} className="text-[var(--status-error-fg)]" />
+                <strong className="text-[15px] text-[var(--color-heading)]">
+                  {stage === 'conflict'
+                    ? text('Chuyến đi vừa có thay đổi mới', 'Trip version conflict')
+                    : text('Lưu chưa thành công', 'Could not save to trip')}
+                </strong>
+                <p className="m-0 text-[14px] text-[var(--color-text-secondary)]">{errorMessage}</p>
+                <div className="flex flex-wrap justify-center gap-2 pt-2">
+                  <Button variant="outline" onClick={() => setStage('selecting')}>
+                    {text('Chọn lại', 'Change selection')}
+                  </Button>
+                  {stage === 'conflict' ? (
+                    <Button variant="primary" icon="refresh" onClick={() => void handleRefreshAndRetry()}>
+                      {text('Cập nhật & Thử lại', 'Refresh & Retry')}
+                    </Button>
+                  ) : selectedTrip && selectedDayId ? (
+                    <Button variant="primary" icon="refresh" onClick={() => void savePlaceToTrip()}>
+                      {text('Thử lại', 'Retry')}
+                    </Button>
+                  ) : (
+                    <Button variant="primary" icon="refresh" onClick={() => void loadUserTrips()}>
+                      {text('Thử lại', 'Retry')}
+                    </Button>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }

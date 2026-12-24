@@ -419,7 +419,7 @@ try {
     currentSessionMode = 'BIZ_PENDING';
     await page.locator('[name=password]').fill('StrongBusinessPass123!');
     await page.locator('.auth-form-body button[type=submit]').click();
-    await page.getByRole('button', { name: 'Đăng xuất khỏi hệ thống' }).waitFor();
+    await page.getByTestId('header-avatar-menu').waitFor();
 
     await page.goto(`${baseUrl}/dong-gop`);
     await page.getByText(/Hồ sơ doanh nghiệp của bạn đang chờ Admin phê duyệt/i).waitFor();
@@ -473,9 +473,9 @@ try {
       'Navbar must not contain removed Kiểm duyệt item',
     );
 
-    // Switch to Approval tab -> verify Contribute Quick-Edit & Approve, KYC Approval, and Catalog claim accordion
+    // Switch to Approval tab -> verify Contribute Quick-Edit & Approve, KYC Approval, and Catalog verification tab
     await page.locator('[data-admin-tab="approval"]').click();
-    await page.getByRole('tab', { name: /Duyệt Bài đóng góp/i }).click();
+    await page.getByRole('tab', { name: /Đóng góp địa điểm/i }).click();
     await page.getByText('Làng Chài Nam Ô').waitFor();
     await page.getByRole('button', { name: /Sửa nhanh & Duyệt/i }).click();
     const drawer = page.getByRole('dialog', { name: /Sửa nhanh & Duyệt địa điểm/i });
@@ -484,36 +484,57 @@ try {
     await drawer.locator('#qe-place-geo').click();
     await page.getByRole('listbox').getByRole('option', { name: /Đà Nẵng/i }).click();
     await drawer.getByRole('button', { name: /Lưu & Duyệt/i }).click();
+    await drawer.waitFor({ state: 'hidden' });
     assert.equal(quickApproveBody.name, 'Làng Chài Nam Ô (Đã biên tập)');
     assert.equal(quickApproveBody.geographicUnitId, '40000000-0000-4000-8000-000000000001');
 
     // Switch to KYC Approval tab
-    await page.getByRole('tab', { name: /Duyệt Doanh nghiệp/i }).click();
+    await page.getByRole('tab', { name: /KYC tài khoản DN/i }).click();
     await page.getByText('0312345678').waitFor();
-    await page.getByRole('button', { name: /^Duyệt hồ sơ$/i }).click();
+    await page.locator('.admin-approval-hub').getByRole('button', { name: /^Duyệt hồ sơ$/i }).click();
     assert.equal(kycDecisionBody.kyc_status, 'APPROVED');
-    assert.equal(await page.locator('.kyc-review-accordion').count(), 1, 'Catalog claim accordion must live under approval tab');
 
-    // Verify top clearance below floating navbar (pt-28 / 112px)
-    const mainPaddingTop = await page.locator('main.main-content').evaluate(el => parseFloat(getComputedStyle(el).paddingTop));
-    assert.ok(mainPaddingTop >= 96, `Expected main-content paddingTop >= 96px, got ${mainPaddingTop}`);
+    // Verify merged 3rd tab "Xác minh & Yêu cầu quản lý" replaces legacy accordion & avoids "claim" copy
+    const catalogReviewTab = page.locator('.admin-approval-hub').getByRole('tab', { name: /Xác minh & Yêu cầu quản lý/i });
+    await catalogReviewTab.click();
+    await page.locator('#verify-kind').waitFor();
+    await page.locator('#verify-id').waitFor();
+    await page.locator('#verify-version').waitFor();
+    await page.locator('#verify-reason').waitFor();
+    const hubText = await page.locator('.admin-approval-hub').innerText();
+    assert.ok(!/\bclaim\b/i.test(hubText), 'User-facing copy in UnifiedApprovalQueue must not use "claim"');
 
-    // Switch back to Moderation tab -> verify per-card inline reason (reject requires reason, approve does not), review_media, approved-history & reports!
+    // Verify top clearance below AppHeader (BackOfficeShell sits cleanly below sticky header without overlap)
+    const headerOverlap = await page.evaluate(() => {
+      const header = document.querySelector('header');
+      const main = document.querySelector('main.main-content');
+      if (!header || !main) return { ok: false, reason: 'missing header or main' };
+      const hRect = header.getBoundingClientRect();
+      const mRect = main.getBoundingClientRect();
+      return { ok: mRect.top >= hRect.bottom - 1, headerBottom: hRect.bottom, mainTop: mRect.top };
+    });
+    assert.ok(headerOverlap.ok, `Expected main.main-content top >= header bottom, got ${JSON.stringify(headerOverlap)}`);
+
+    // Switch back to Moderation tab -> verify ReasonRejectDialog (reject requires reason, approve does not), review_media, approved-history & reports!
     await page.locator('[data-admin-tab="moderation"]').click();
     assert.equal(await page.locator('#moderation-reason').count(), 0, 'Global #moderation-reason input must be removed');
     await page.getByText(/Ảnh đính kèm review_media/i).waitFor();
-    const pendingReviewCard = page.locator('.moderation-card').first();
-    const pendingReasonInput = pendingReviewCard.locator('input.moderation-inline-reason');
+    const pendingReviewRow = page.locator('tr.moderation-row').first();
 
-    // Reject without reason must be blocked and mark inline input invalid
-    await pendingReviewCard.locator('.mod-action-group').getByRole('button', { name: /^Từ chối$/i }).click();
-    await page.locator('[role="alert"]').first().waitFor();
-    assert.equal(await pendingReasonInput.getAttribute('aria-invalid'), 'true');
-    assert.equal(reviewModerationBody, null, 'Reject without inline reason must not submit API request');
+    // Reject opens ReasonRejectDialog; empty submit must mark textarea invalid & send 0 API calls
+    await pendingReviewRow.locator('.mod-action-group').getByRole('button', { name: /^Từ chối$/i }).click();
+    const rejectDialog = page.getByRole('dialog');
+    await rejectDialog.waitFor();
+    await rejectDialog.getByRole('button', { name: /Xác nhận từ chối/i }).click();
+    await rejectDialog.locator('[role="alert"]').first().waitFor();
+    assert.equal(await rejectDialog.locator('#reject-reason-textarea').getAttribute('aria-invalid'), 'true');
+    assert.equal(reviewModerationBody, null, 'Reject without reason must not submit API request');
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => document.querySelectorAll('[role="dialog"]').length === 0);
     await page.getByText(/Đánh giá kèm ảnh review_media chờ duyệt/).first().waitFor();
 
     // Approve without entering any reason must succeed and send a non-blank default reason
-    await pendingReviewCard.locator('.mod-action-group').getByRole('button', { name: /^Duyệt$/i }).click();
+    await pendingReviewRow.locator('.mod-action-group').getByRole('button', { name: /^Duyệt$/i }).click();
     await page.getByText(/Đánh giá kèm ảnh review_media chờ duyệt/).first().waitFor({ state: 'detached' });
     assert.equal(reviewMediaDecisionBody.action, 'APPROVE');
     assert.equal(reviewModerationBody.action, 'APPROVE');
@@ -522,7 +543,7 @@ try {
     await page.locator('#moderation-mode-select').click();
     await page.getByRole('listbox').locator('[role="option"][data-value="approved-history"]').click();
     await page.getByText(/Đánh giá đã duyệt nằm trong approved-history/).first().waitFor();
-    await page.locator('.moderation-card').getByRole('button', { name: /^Ẩn đánh giá$/i }).click();
+    await page.locator('tr.moderation-row').getByRole('button', { name: /^Ẩn đánh giá$/i }).click();
     await page.getByText(/Đánh giá đã duyệt nằm trong approved-history/).first().waitFor({ state: 'detached' });
     assert.equal(reviewModerationBody.action, 'HIDE');
 
@@ -531,7 +552,7 @@ try {
     await page.getByText(/Nội dung vi phạm bị báo cáo/).first().waitFor();
 
     // Verify 1-column horizontal row, zero duplicate reason text, shortened #77777777 ID, single-row buttons, and VI/EN sync!
-    const reportRow = page.locator('.moderation-row').first();
+    const reportRow = page.locator('tr.moderation-row').first();
     const rowText = await reportRow.innerText();
     assert.equal(
       (rowText.match(/Spam quảng cáo trái phép/g) ?? []).length,
@@ -541,28 +562,32 @@ try {
     assert.ok(rowText.includes('#77777777'), 'Reported review ID must be shortened to #77777777');
     assert.ok(!rowText.includes('77777777-7777-4777-8777-777777777777'), 'Raw 36-char UUID must not be printed in row body');
     assert.ok(rowText.includes('CHỜ XỬ LÝ'), 'Status badge must be localized to CHỜ XỬ LÝ when VI is active');
-    assert.equal((await page.locator('.preference-locale').innerText()).trim(), 'VI', 'Active language pill must show VI when locale=vi');
+    await page.getByTestId('header-avatar-menu').click();
+    assert.ok((await page.getByTestId('menu-locale-toggle').innerText()).includes('VI'), 'Active language item must show VI when locale=vi');
+    await page.keyboard.press('Escape');
 
     const resolveBox = await reportRow.getByRole('button', { name: 'Chấp nhận', exact: true }).boundingBox();
     const hideBox = await reportRow.getByRole('button', { name: 'Ẩn đánh giá', exact: true }).boundingBox();
     const dismissBox = await reportRow.getByRole('button', { name: 'Bỏ qua', exact: true }).boundingBox();
     assert.ok(Math.abs(resolveBox.y - hideBox.y) <= 2 && Math.abs(resolveBox.y - dismissBox.y) <= 2, 'All 3 report buttons must stay on a single horizontal row');
 
-    // Toggle to EN -> verify EN labels + pill shows EN, then toggle back to VI!
-    await page.locator('.preference-locale').click();
-    assert.equal((await page.locator('.preference-locale').innerText()).trim(), 'EN');
+    // Toggle to EN -> verify EN labels + menu item shows EN, then toggle back to VI!
+    await page.getByTestId('header-avatar-menu').click();
+    await page.getByTestId('menu-locale-toggle').click();
     await reportRow.getByRole('button', { name: 'Hide Review', exact: true }).waitFor();
     await reportRow.getByRole('button', { name: 'Resolve', exact: true }).waitFor();
     await reportRow.getByRole('button', { name: 'Dismiss', exact: true }).waitFor();
-    await page.locator('.preference-locale').click();
-    assert.equal((await page.locator('.preference-locale').innerText()).trim(), 'VI');
+    await page.getByTestId('header-avatar-menu').click();
+    assert.ok((await page.getByTestId('menu-locale-toggle').innerText()).includes('EN'));
+    await page.getByTestId('menu-locale-toggle').click();
 
     await reportRow.getByRole('button', { name: 'Ẩn đánh giá', exact: true }).click();
     await page.getByText(/Nội dung vi phạm bị báo cáo/).first().waitFor({ state: 'detached' });
     assert.equal(reportModerationBody.action, 'HIDE');
 
     // Verify All Modules renders exactly ONE approval hub and ONE moderation panel
-    await page.locator('[data-admin-tab="all"]').click();
+    assert.equal(await page.locator('[data-admin-tab="all"]').count(), 0, 'Sidebar must not duplicate modules in an All tab');
+    await page.goto(`${baseUrl}/quan-tri?tab=all`);
     await page.locator('.admin-approval-hub').waitFor();
     await page.locator('.moderation-console-layout').waitFor();
     assert.equal(await page.locator('.admin-approval-hub').count(), 1, 'All Modules must render AdminApprovalDashboard exactly once');

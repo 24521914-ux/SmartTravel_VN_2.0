@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAppPreferences } from '../../app/providers/AppPreferences';
 import { useAuth } from '../../app/providers/AuthProvider';
 import { ApiError, type Resource, type TravelClient } from '../../shared/api';
-import { EmptyState, ErrorState, Icon } from '../../shared/ui';
+import { Badge, Button, Card, EmptyState, ErrorState, Icon, Skeleton } from '../../shared/ui';
+import { Pagination } from '../../shared/ui/Pagination';
 import { aiEnabled } from '../../shared/config/features';
 import { InteractiveMap, validCoordinates, type MapPoint } from '../places/InteractiveMap';
 import { PlaceDetailPage } from '../places/PlaceDetailPage';
@@ -30,12 +31,10 @@ import {
   buildLocationOptions,
   isTestFixture,
   localizedName,
-  normalizeText,
   type ExperienceKey,
   type RankedRecommendation,
   type RecommendationFilterState,
 } from './recommendation-engine';
-import './recommendations.css';
 
 export interface RecommendationSectionProps {
   travel: TravelClient;
@@ -50,7 +49,7 @@ const VALID_VISIT_TIMES = new Set<string>(['MORNING', 'NOON', 'AFTERNOON', 'EVEN
 const VALID_COMPANIONS = new Set<string>(['SOLO', 'COUPLE', 'FAMILY', 'FRIENDS']);
 const VALID_RATINGS = new Set<string>(['3', '3.5', '4', '4.5']);
 const TOP_N_DEFAULT = 48;
-const PAGE_SIZE = 16;
+const PAGE_SIZE = 12;
 
 function readInitialFiltersFromUrl(): RecommendationFilterState {
   try {
@@ -91,7 +90,6 @@ function syncNonSensitiveFiltersToUrl(filters: RecommendationFilterState) {
     const url = new URL(window.location.href);
     if (url.pathname !== '/goi-y') return;
     const params = new URLSearchParams();
-    // Never put token, user_id, or exact GPS coordinates into the URL.
     if (filters.destinationId && UUID_RE.test(filters.destinationId)) params.set('destination_id', filters.destinationId);
     if (filters.geographicUnitId && UUID_RE.test(filters.geographicUnitId)) params.set('geographic_unit_id', filters.geographicUnitId);
     if (filters.categoryId && UUID_RE.test(filters.categoryId)) params.set('category_id', filters.categoryId);
@@ -116,7 +114,6 @@ export function RecommendationSection({ travel, onNavigate, busy: externalBusy =
   const { locale, text, formatCurrency } = useAppPreferences();
   const { isAuthenticated } = useAuth();
 
-  // Canonical reference data from Catalog
   const [catalogPlaces, setCatalogPlaces] = useState<Resource[]>([]);
   const [categories, setCategories] = useState<Resource[]>([]);
   const [tags, setTags] = useState<Resource[]>([]);
@@ -125,18 +122,15 @@ export function RecommendationSection({ travel, onNavigate, busy: externalBusy =
   const [catalogLoading, setCatalogLoading] = useState(true);
   const [catalogError, setCatalogError] = useState('');
 
-  // Real backend ranking state
   const [rankingResponse, setRankingResponse] = useState<RankingResponse | null>(null);
   const [rankingStats, setRankingStats] = useState<RankingStats | null>(null);
   const [rankingLoading, setRankingLoading] = useState(aiEnabled);
   const [rankingError, setRankingError] = useState('');
   const [serviceDeferred, setServiceDeferred] = useState(!aiEnabled);
 
-  // User state
   const [favoriteIds, setFavoriteIds] = useState<Set<string>>(new Set());
   const [feedbackSent, setFeedbackSent] = useState<Record<string, 'ACCEPT' | 'SKIP'>>({});
 
-  // UI state
   const [filters, setFilters] = useState<RecommendationFilterState>(() => readInitialFiltersFromUrl());
   const [budgetBasis, setBudgetBasis] = useState<'PER_PERSON' | 'PER_VISIT' | 'OFFERING'>('PER_PERSON');
   const [topN, setTopN] = useState(TOP_N_DEFAULT);
@@ -148,7 +142,6 @@ export function RecommendationSection({ travel, onNavigate, busy: externalBusy =
   const [tripTargetPlace, setTripTargetPlace] = useState<Resource | null>(null);
   const [filterDrawerOpen, setFilterDrawerOpen] = useState(false);
 
-  // Race-condition protection + pseudonymous analytics session + impression deduplication
   const requestSeqRef = useRef(0);
   const metadataSeqRef = useRef(0);
   const isFirstRankingRef = useRef(true);
@@ -159,15 +152,14 @@ export function RecommendationSection({ travel, onNavigate, busy: externalBusy =
   const sentImpressionsRef = useRef<Set<string>>(new Set());
   const cardNodesRef = useRef<Map<string, HTMLElement>>(new Map());
   const dwellTimersRef = useRef<Map<string, number>>(new Map());
+  const savedScrollYRef = useRef(0);
 
   const isBusy = busy || externalBusy;
 
-  // Reset pagination whenever active filter set changes
   useEffect(() => {
     setCurrentPage(1);
   }, [filters, budgetBasis]);
 
-  // Load canonical Catalog metadata & real backend stats without stalling cards on multi-page place pagination
   const loadMetadata = useCallback(async () => {
     const seq = ++metadataSeqRef.current;
     setCatalogError('');
@@ -269,7 +261,6 @@ export function RecommendationSection({ travel, onNavigate, busy: externalBusy =
     void loadFavorites();
   }, [loadFavorites]);
 
-  // Expand geographic unit hierarchy (selected province -> includes descendant districts)
   const expandGeoUnitIds = useCallback((selectedGeoId: string): string[] => {
     if (!selectedGeoId) return [];
     const result = new Set<string>([selectedGeoId]);
@@ -293,7 +284,6 @@ export function RecommendationSection({ travel, onNavigate, busy: externalBusy =
     [geographicUnits, destinations, catalogPlaces, locale],
   );
 
-  // Sync URL label when deep-linked with destination_id or geographic_unit_id
   useEffect(() => {
     if (filters.locationQuery || (!filters.destinationId && !filters.geographicUnitId) || locationOptions.length === 0) {
       return;
@@ -322,7 +312,6 @@ export function RecommendationSection({ travel, onNavigate, busy: externalBusy =
     [catalogPlaces, tags],
   );
 
-  // Build structured backend ranking request from filter state
   const buildRankingPayload = useCallback(
     (activeFilters: RecommendationFilterState): RankingRequestPayload => {
       const payload: RankingRequestPayload = {
@@ -332,18 +321,15 @@ export function RecommendationSection({ travel, onNavigate, busy: externalBusy =
         timezone: 'Asia/Ho_Chi_Minh',
         session_id: sessionIdRef.current,
       };
-
       if (activeFilters.destinationId && UUID_RE.test(activeFilters.destinationId)) {
         payload.destination_id = activeFilters.destinationId;
       } else if (activeFilters.geographicUnitId && UUID_RE.test(activeFilters.geographicUnitId)) {
         payload.geographic_unit_id = activeFilters.geographicUnitId;
         payload.expanded_geo_unit_ids = expandGeoUnitIds(activeFilters.geographicUnitId);
       }
-
       if (activeFilters.categoryId && UUID_RE.test(activeFilters.categoryId)) {
         payload.category_ids = [activeFilters.categoryId];
       }
-
       const soft: Record<string, number> = {};
       for (const exp of activeFilters.experiences) {
         soft[exp] = 1.0;
@@ -354,48 +340,34 @@ export function RecommendationSection({ travel, onNavigate, busy: externalBusy =
       if (Object.keys(soft).length > 0) {
         payload.soft_preferences = soft;
       }
-
       const tierSpec = BUDGET_TIER_OPTIONS.find(t => t.value === activeFilters.budgetTier);
       const parsedMin = activeFilters.minPrice.trim() !== '' ? Number(activeFilters.minPrice) : tierSpec?.min;
       const parsedMax = activeFilters.maxPrice.trim() !== '' ? Number(activeFilters.maxPrice) : tierSpec?.max;
-      if (parsedMin !== undefined && Number.isFinite(parsedMin) && parsedMin >= 0) {
-        payload.min_budget = parsedMin;
-      }
-      if (parsedMax !== undefined && Number.isFinite(parsedMax) && parsedMax >= 0) {
-        payload.max_budget = parsedMax;
-      }
-
+      if (parsedMin !== undefined && Number.isFinite(parsedMin) && parsedMin >= 0) payload.min_budget = parsedMin;
+      if (parsedMax !== undefined && Number.isFinite(parsedMax) && parsedMax >= 0) payload.max_budget = parsedMax;
       if (activeFilters.minRating) {
         const mr = Number(activeFilters.minRating);
         if (Number.isFinite(mr) && mr >= 1 && mr <= 5) payload.min_rating = mr;
       }
-
       if (spaceReliability.trusted && (activeFilters.spaceType === 'INDOOR' || activeFilters.spaceType === 'OUTDOOR')) {
         payload.space_type = activeFilters.spaceType;
       }
-
       if (activeFilters.origin && Number.isFinite(activeFilters.origin.latitude) && Number.isFinite(activeFilters.origin.longitude)) {
-        payload.origin = {
-          latitude: activeFilters.origin.latitude,
-          longitude: activeFilters.origin.longitude,
-        };
+        payload.origin = { latitude: activeFilters.origin.latitude, longitude: activeFilters.origin.longitude };
         if (activeFilters.radiusKm) {
           const km = Number(activeFilters.radiusKm);
           if (Number.isFinite(km) && km > 0) payload.max_distance_km = km;
         }
       }
-
       if (activeFilters.visitTime) {
         payload.visit_time = activeFilters.visitTime;
         payload.exclude_closed = true;
       }
-
       return payload;
     },
     [topN, budgetBasis, expandGeoUnitIds, spaceReliability.trusted],
   );
 
-  // Execute real backend ranking with debounce + race-condition cancellation
   const executeRanking = useCallback(async (targetFilters: RecommendationFilterState) => {
     if (!aiEnabled) {
       setServiceDeferred(true);
@@ -407,7 +379,6 @@ export function RecommendationSection({ travel, onNavigate, busy: externalBusy =
     setRankingLoading(true);
     setRankingError('');
     setServiceDeferred(false);
-
     try {
       const payload = buildRankingPayload(targetFilters);
       const res = await fetchRanking(travel, payload);
@@ -426,15 +397,12 @@ export function RecommendationSection({ travel, onNavigate, busy: externalBusy =
         );
       }
     } finally {
-      if (seq === requestSeqRef.current) {
-        setRankingLoading(false);
-      }
+      if (seq === requestSeqRef.current) setRankingLoading(false);
     }
   }, [buildRankingPayload, travel, text]);
 
   executeRankingRef.current = executeRanking;
 
-  // Fire initial ranking immediately; debounce subsequent filter edits (never re-fire just from taxonomy load)
   useEffect(() => {
     syncNonSensitiveFiltersToUrl(filters);
     if (!aiEnabled) {
@@ -538,7 +506,6 @@ export function RecommendationSection({ travel, onNavigate, busy: externalBusy =
     [rankedPlaces, safePage],
   );
 
-  // Real viewport impression tracking (IntersectionObserver >= 50% visible for >= 400ms, deduped per request+place)
   const registerCardRef = useCallback((placeId: string, node: HTMLElement | null) => {
     if (node) cardNodesRef.current.set(placeId, node);
     else cardNodesRef.current.delete(placeId);
@@ -566,9 +533,7 @@ export function RecommendationSection({ travel, onNavigate, busy: externalBusy =
                 recommendation_request_id: reqId,
                 place_id: placeId,
                 viewed_at: new Date().toISOString(),
-              }]).catch(() => {
-                // Analytics failures never interrupt user browsing
-              });
+              }]).catch(() => {});
             }, 400);
             dwellTimersRef.current.set(dedupKey, timer);
           } else {
@@ -606,9 +571,7 @@ export function RecommendationSection({ travel, onNavigate, busy: externalBusy =
         action_type: actionType,
         occurred_at: new Date().toISOString(),
         session_id: sessionIdRef.current,
-      }).catch(() => {
-        // Never block UI navigation or actions on telemetry failure
-      });
+      }).catch(() => {});
     },
     [rankingResponse?.recommendation_request_id, travel],
   );
@@ -628,10 +591,7 @@ export function RecommendationSection({ travel, onNavigate, busy: externalBusy =
   );
 
   const scrollToResults = () => {
-    const target = document.getElementById('rec-results');
-    if (target) {
-      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
+    document.getElementById('rec-results')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
   const handlePageChange = (page: number) => {
@@ -658,7 +618,7 @@ export function RecommendationSection({ travel, onNavigate, busy: externalBusy =
       });
       if (next) emitFeedback(placeId, 'FAVORITE_CLICK');
     } catch {
-      // Failed mutation MUST NOT flip favorite state
+      // Failed mutation must not flip favorite state
     } finally {
       setBusy(false);
     }
@@ -667,6 +627,7 @@ export function RecommendationSection({ travel, onNavigate, busy: externalBusy =
   const handleSelectPlace = async (place: Resource) => {
     const id = String(place.place_id ?? place.id ?? '');
     if (!id) return;
+    savedScrollYRef.current = window.scrollY;
     emitFeedback(id, 'CLICK');
     setBusy(true);
     try {
@@ -684,8 +645,10 @@ export function RecommendationSection({ travel, onNavigate, busy: externalBusy =
           openDataRef.current,
         ),
       );
+      window.scrollTo({ top: 0, behavior: 'instant' });
     } catch {
       setSelectedPlace(hydratePlaceWithOpenData(place, openDataRef.current));
+      window.scrollTo({ top: 0, behavior: 'instant' });
     } finally {
       setBusy(false);
     }
@@ -700,15 +663,6 @@ export function RecommendationSection({ travel, onNavigate, busy: externalBusy =
   const handleCardFeedback = (placeId: string, action: 'ACCEPT' | 'SKIP') => {
     setFeedbackSent(prev => ({ ...prev, [placeId]: action }));
     emitFeedback(placeId, action);
-  };
-
-  const toggleExperienceChip = (key: ExperienceKey) => {
-    setFilters(prev => ({
-      ...prev,
-      experiences: prev.experiences.includes(key)
-        ? prev.experiences.filter(k => k !== key)
-        : [...prev.experiences, key],
-    }));
   };
 
   const activeChips: Array<{ id: string; label: string; onRemove: () => void }> = [];
@@ -732,7 +686,7 @@ export function RecommendationSection({ travel, onNavigate, busy: externalBusy =
     activeChips.push({
       id: `exp-${expKey}`,
       label: exp ? (locale === 'en' ? exp.en : exp.vi) : expKey,
-      onRemove: () => toggleExperienceChip(expKey),
+      onRemove: () => setFilters(prev => ({ ...prev, experiences: prev.experiences.filter(k => k !== expKey) })),
     });
   }
   if (filters.budgetTier) {
@@ -800,7 +754,11 @@ export function RecommendationSection({ travel, onNavigate, busy: externalBusy =
         <PlaceDetailPage
           place={selectedPlace}
           travel={travel}
-          onBack={() => setSelectedPlace(null)}
+          onBack={() => {
+            const y = savedScrollYRef.current;
+            setSelectedPlace(null);
+            requestAnimationFrame(() => window.scrollTo({ top: y, behavior: 'instant' }));
+          }}
           onAddToTrip={place => handleOpenAddToTrip(place)}
           busy={isBusy || rankingLoading}
         />
@@ -817,293 +775,249 @@ export function RecommendationSection({ travel, onNavigate, busy: externalBusy =
   }
 
   return (
-    <div className="rec-editorial-root">
-      {/* Centered Page Title Header (Trevana Clean Directory Header) */}
-      <header className="rec-page-header">
-        <div className="rec-wrap rec-page-header-inner">
-          <h1
-            id="rec-hero-heading"
-            className="rec-page-title"
-            aria-label={text('Gợi ý', 'Recommendations')}
-          >
-            {selectedLocationLabel
-              ? text(
-                  `Gợi ý địa điểm tại ${selectedLocationLabel}`,
-                  `All ${selectedLocationLabel} Recommendations`,
-                )
-              : text('Gợi ý địa điểm Việt Nam', 'All Vietnam Recommendations')}
-          </h1>
-          <p className="rec-page-subtitle">
-            {placeCountSummary !== null
-              ? text(
-                  `Khám phá ${placeCountSummary} địa điểm được xếp hạng theo nhu cầu và hành trình của bạn.`,
-                  `Explore ${placeCountSummary} curated places ranked for your itinerary and preferences.`,
-                )
-              : text(
-                  'Khám phá những điểm đến nổi bật được xếp hạng theo nhu cầu và hành trình của bạn.',
-                  'Explore curated destinations ranked for your itinerary and preferences.',
-                )}
-          </p>
-        </div>
+    <div data-ui-v2 className="st-container flex flex-col gap-6 py-8 lg:py-10">
+      <header className="flex flex-col gap-1.5">
+        <h1
+          id="rec-hero-heading"
+          aria-label={text('Gợi ý', 'Recommendations')}
+          className="m-0 text-[28px] leading-[36px] font-bold tracking-[-0.02em] text-[var(--color-heading)] sm:text-[36px] sm:leading-[46px]"
+        >
+          {selectedLocationLabel
+            ? text(`Gợi ý địa điểm tại ${selectedLocationLabel}`, `Recommendations in ${selectedLocationLabel}`)
+            : text('Gợi ý địa điểm Việt Nam', 'Vietnam Recommendations')}
+        </h1>
+        <p className="m-0 text-[15px] leading-[22px] text-[var(--color-text-secondary)]">
+          {placeCountSummary !== null
+            ? text(
+                `Khám phá ${placeCountSummary} địa điểm được xếp hạng kèm lý do phù hợp cho hành trình của bạn.`,
+                `Explore ${placeCountSummary} places ranked with clear reasons tailored to your trip.`,
+              )
+            : text(
+                'Trả lời 3 câu hỏi ngắn bên dưới để tìm điểm đến phù hợp nhất.',
+                'Answer 3 quick questions below to find the best matching places.',
+              )}
+        </p>
       </header>
 
-      {/* Main 2-Column Catalog Body */}
-      <div className="rec-wrap rec-catalog-shell">
-        <RecommendationFilters
-          filters={filters}
-          budgetBasis={budgetBasis}
-          onBudgetBasisChange={setBudgetBasis}
-          categories={categories}
-          locationOptions={locationOptions}
-          spaceReliability={spaceReliability}
-          showMap={showMap}
-          totalCount={rankedPlaces.length}
-          catalogLoading={catalogLoading}
-          catalogError={catalogError}
-          onToggleMap={() => setShowMap(prev => !prev)}
-          onChange={setFilters}
-          onReset={() => {
-            setFilters(INITIAL_FILTERS);
-            setTopN(TOP_N_DEFAULT);
-          }}
-          onSearchSubmit={scrollToResults}
-          externalModalOpen={filterDrawerOpen}
-          onExternalModalOpenChange={setFilterDrawerOpen}
-        />
+      {/* Top 3-question filter bar + FilterSheet */}
+      <RecommendationFilters
+        filters={filters}
+        budgetBasis={budgetBasis}
+        onBudgetBasisChange={setBudgetBasis}
+        categories={categories}
+        locationOptions={locationOptions}
+        spaceReliability={spaceReliability}
+        showMap={showMap}
+        totalCount={rankedPlaces.length}
+        catalogLoading={catalogLoading}
+        catalogError={catalogError}
+        onToggleMap={() => setShowMap(prev => !prev)}
+        onChange={setFilters}
+        onReset={() => {
+          setFilters(INITIAL_FILTERS);
+          setTopN(TOP_N_DEFAULT);
+        }}
+        onSearchSubmit={scrollToResults}
+        externalModalOpen={filterDrawerOpen}
+        onExternalModalOpenChange={setFilterDrawerOpen}
+      />
 
-        <section className="rec-catalog-main" id="rec-results" aria-label={text('Danh sách gợi ý địa điểm', 'Recommended places')}>
-          {activeChips.length > 0 && (
-            <div className="rec-active-strip">
-              <div className="rec-active-list">
-                {activeChips.map(chip => (
-                  <span key={chip.id} className="rec-active-tag">
-                    <span>{chip.label}</span>
-                    <button
-                      type="button"
-                      onClick={chip.onRemove}
-                      aria-label={`${text('Bỏ', 'Remove')} ${chip.label}`}
-                    >
-                      <Icon name="x" size={12} />
-                    </button>
-                  </span>
-                ))}
-              </div>
-              <button
-                type="button"
-                className="rec-clear-all-link"
-                onClick={() => {
-                  setFilters(INITIAL_FILTERS);
-                  setTopN(TOP_N_DEFAULT);
-                }}
-              >
-                {text('Xóa tất cả', 'Clear all')}
-              </button>
-            </div>
-          )}
-
-          {/* Honest degraded / fallback status banner */}
-          {rankingResponse && (rankingResponse.fallback || rankingResponse.degraded || rankingResponse.partial) && !rankingLoading && !rankingError && (
-            <div className="rec-status-banner" role="status">
-              <Icon name="alert" size={16} />
-              <span>
-                {rankingResponse.fallback
-                  ? text(
-                      'Đang hiển thị chế độ khám phá công khai ổn định do chưa đủ tín hiệu xếp hạng chi tiết cho truy vấn này.',
-                      'Showing stable public discovery order because detailed ranking signals are currently unavailable for this query.',
-                    )
-                  : rankingResponse.partial
-                    ? text(
-                        `Chỉ hiển thị ${rankingResponse.total_returned} địa điểm đã qua xác minh công khai ở thời điểm hiện tại.`,
-                        `Showing ${rankingResponse.total_returned} verified public places currently available.`,
-                      )
-                    : text(
-                        'Một số tín hiệu xếp hạng tạm thời không khả dụng; hệ thống đã tự động cân bằng trên các thành phần còn lại.',
-                        'Some ranking signals are temporarily unavailable; scores were rebalanced across available components.',
-                      )}
-              </span>
-            </div>
-          )}
-
-          {serviceDeferred ? (
-            <EmptyState
-              title={text('Dịch vụ gợi ý đang tạm tắt', 'Recommendations are currently paused')}
-              description={text(
-                'Tính năng xếp hạng gợi ý đang tạm tắt (VITE_AI_ENABLED=false trên frontend hoặc AI_ENABLED=false trên Gateway). Hãy bật AI_ENABLED=true trên Gateway và bỏ VITE_AI_ENABLED=false để sử dụng.',
-                'Recommendation ranking is currently paused (VITE_AI_ENABLED=false on frontend or AI_ENABLED=false on Gateway).',
-              )}
-              action={
-                <button
+      {/* Main Results */}
+      <section id="rec-results" aria-label={text('Danh sách gợi ý địa điểm', 'Recommended places')} className="flex flex-col gap-4">
+        {activeChips.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2">
+            {activeChips.map(chip => (
+              <Badge key={chip.id} variant="info" className="gap-1.5 py-1 pl-2.5 pr-1">
+                <span>{chip.label}</span>
+                <Button
                   type="button"
-                  className="rec-btn-primary"
-                  onClick={() => onNavigate('Khám phá')}
+                  variant="subtle"
+                  size="icon"
+                  icon="x"
+                  aria-label={`${text('Bỏ', 'Remove')} ${chip.label}`}
+                  onClick={chip.onRemove}
+                  className="h-6 w-6 min-h-6 min-w-6 rounded-full"
+                />
+              </Badge>
+            ))}
+            <Button
+              type="button"
+              variant="link"
+              size="sm"
+              onClick={() => {
+                setFilters(INITIAL_FILTERS);
+                setTopN(TOP_N_DEFAULT);
+              }}
+            >
+              {text('Xóa tất cả', 'Clear all')}
+            </Button>
+          </div>
+        )}
+
+        {rankingResponse && (rankingResponse.fallback || rankingResponse.degraded || rankingResponse.partial) && !rankingLoading && !rankingError && (
+          <div
+            role="status"
+            className="flex items-start gap-2.5 rounded-[12px] border border-[var(--color-border)] bg-[var(--status-info-bg)] px-4 py-3 text-[14px] text-[var(--status-info-fg)]"
+          >
+            <Icon name="alert" size={16} className="mt-0.5 shrink-0" />
+            <span>
+              {rankingResponse.fallback
+                ? text(
+                    'Đang hiển thị chế độ khám phá công khai ổn định do chưa đủ tín hiệu xếp hạng chi tiết cho truy vấn này.',
+                    'Showing stable public discovery order because detailed ranking signals are currently unavailable for this query.',
+                  )
+                : rankingResponse.partial
+                  ? text(
+                      `Chỉ hiển thị ${rankingResponse.total_returned} địa điểm đã qua xác minh công khai ở thời điểm hiện tại.`,
+                      `Showing ${rankingResponse.total_returned} verified public places currently available.`,
+                    )
+                  : text(
+                      'Một số tín hiệu xếp hạng tạm thời không khả dụng; hệ thống đã tự động cân bằng trên các thành phần còn lại.',
+                      'Some ranking signals are temporarily unavailable; scores were rebalanced across available components.',
+                    )}
+            </span>
+          </div>
+        )}
+
+        {serviceDeferred ? (
+          <EmptyState
+            title={text('Dịch vụ gợi ý đang tạm tắt', 'Recommendations are currently paused')}
+            description={text(
+              'Tính năng xếp hạng gợi ý đang tạm tắt (VITE_AI_ENABLED=false trên frontend hoặc AI_ENABLED=false trên Gateway). Hãy bật AI_ENABLED=true trên Gateway và bỏ VITE_AI_ENABLED=false để sử dụng.',
+              'Recommendation ranking is currently paused (VITE_AI_ENABLED=false on frontend or AI_ENABLED=false on Gateway).',
+            )}
+            action={
+              <Button variant="primary" onClick={() => onNavigate('Khám phá')}>
+                {text('Khám phá danh mục điểm đến', 'Browse destinations')}
+              </Button>
+            }
+          />
+        ) : rankingError ? (
+          <ErrorState message={rankingError} onRetry={() => void executeRanking(filters)} />
+        ) : rankingLoading ? (
+          <div
+            aria-busy="true"
+            aria-label={text('Đang tải danh sách gợi ý', 'Loading recommendations')}
+            className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 lg:gap-6"
+          >
+            {Array.from({ length: 6 }, (_, idx) => (
+              <Skeleton key={idx} className="h-[380px] w-full rounded-[20px]" />
+            ))}
+          </div>
+        ) : rankedPlaces.length === 0 ? (
+          <EmptyState
+            title={text('Không có địa điểm phù hợp bộ lọc bắt buộc hiện tại', 'No destinations match the current hard filters')}
+            description={text(
+              'Hệ thống không tự động nới lỏng điều kiện bắt buộc. Hãy thử mở rộng phạm vi địa bàn, bán kính khoảng cách hoặc ngân sách tối đa.',
+              'Hard constraints are never silently relaxed. Try broadening the destination scope, distance radius, or maximum budget.',
+            )}
+            action={
+              <Button variant="primary" onClick={() => setFilters(INITIAL_FILTERS)}>
+                {text('Xóa bộ lọc để xem lại', 'Reset filters')}
+              </Button>
+            }
+          />
+        ) : showMap ? (
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-[420px_minmax(0,1fr)] lg:items-start">
+            <div className="flex flex-col gap-3">
+              {rankedPlaces.map(item => (
+                <div
+                  key={item.placeId}
+                  data-place-id={item.placeId}
+                  ref={node => registerCardRef(item.placeId, node)}
                 >
-                  {text('Khám phá danh mục điểm đến', 'Browse destinations')}
-                </button>
-              }
-            />
-          ) : rankingError ? (
-            <ErrorState message={rankingError} onRetry={() => void executeRanking(filters)} />
-          ) : rankingLoading ? (
-            <div className="rec-tour-skeleton-grid" aria-busy="true" aria-label={text('Đang tải danh sách gợi ý', 'Loading recommendations')}>
-              {Array.from({ length: 8 }, (_, idx) => (
-                <div key={idx} className="rec-tour-skeleton-card">
-                  <div className="rec-tour-skeleton-media" />
-                  <div className="rec-tour-skeleton-line is-short" />
-                  <div className="rec-tour-skeleton-line" />
-                  <div className="rec-tour-skeleton-line is-price" />
+                  <RecommendationCard
+                    item={item}
+                    variant="compact"
+                    isFavorite={favoriteIds.has(item.placeId)}
+                    isHighlighted={highlightedPlaceId === item.placeId}
+                    feedbackState={feedbackSent[item.placeId]}
+                    busy={isBusy}
+                    onSelect={place => void handleSelectPlace(place)}
+                    onToggleFavorite={id => void handleToggleFavorite(id)}
+                    onAddToTrip={place => handleOpenAddToTrip(place)}
+                    onFeedback={handleCardFeedback}
+                    onHover={id => setHighlightedPlaceId(id ?? '')}
+                  />
                 </div>
               ))}
             </div>
-          ) : rankedPlaces.length === 0 ? (
-            <EmptyState
-              title={text('Không có địa điểm phù hợp bộ lọc bắt buộc hiện tại', 'No destinations match the current hard filters')}
-              description={text(
-                'Hệ thống không tự động nới lỏng điều kiện bắt buộc. Hãy thử mở rộng phạm vi địa bàn, bán kính khoảng cách hoặc ngân sách tối đa.',
-                'Hard constraints are never silently relaxed. Try broadening the destination scope, distance radius, or maximum budget.',
-              )}
-              action={
-                <button
-                  type="button"
-                  className="rec-btn-primary"
-                  onClick={() => setFilters(INITIAL_FILTERS)}
-                >
-                  {text('Xóa bộ lọc để xem lại', 'Reset filters')}
-                </button>
-              }
-            />
-          ) : showMap ? (
-            /* Split Map View */
-            <div className="rec-map-split">
-              <div className="rec-map-list">
-                {rankedPlaces.map(item => (
-                  <div
-                    key={item.placeId}
-                    data-place-id={item.placeId}
-                    ref={node => registerCardRef(item.placeId, node)}
-                  >
-                    <RecommendationCard
-                      item={item}
-                      variant="compact"
-                      isFavorite={favoriteIds.has(item.placeId)}
-                      isHighlighted={highlightedPlaceId === item.placeId}
-                      feedbackState={feedbackSent[item.placeId]}
-                      busy={isBusy}
-                      onSelect={place => void handleSelectPlace(place)}
-                      onToggleFavorite={id => void handleToggleFavorite(id)}
-                      onAddToTrip={place => handleOpenAddToTrip(place)}
-                      onFeedback={handleCardFeedback}
-                      onHover={id => setHighlightedPlaceId(id ?? '')}
-                    />
-                  </div>
-                ))}
-              </div>
 
-              <aside className="rec-map-dock" aria-label={text('Bản đồ địa điểm được xếp hạng', 'Map of ranked places')}>
-                <div className="rec-map-dock-header">
-                  <span>
+            <aside
+              aria-label={text('Bản đồ địa điểm được xếp hạng', 'Map of ranked places')}
+              className="flex flex-col gap-2 lg:sticky lg:top-[92px]"
+            >
+              <Card kind="panel" className="overflow-hidden">
+                <div className="flex items-center justify-between border-b border-[var(--color-border)] px-4 py-2.5 text-[13px] font-semibold text-[var(--color-heading)]">
+                  <span className="flex items-center gap-1.5">
                     <Icon name="map" size={15} />
                     {text(`Bản đồ ${mapPoints.length} điểm có tọa độ`, `Map of ${mapPoints.length} geocoded places`)}
                   </span>
-                  <button
-                    type="button"
-                    className="rec-link-btn"
-                    onClick={() => setShowMap(false)}
-                  >
+                  <Button variant="link" size="sm" onClick={() => setShowMap(false)}>
                     {text('Đóng bản đồ', 'Close map')}
-                  </button>
+                  </Button>
                 </div>
-                <InteractiveMap
-                  points={mapPoints}
-                  selectedId={highlightedPlaceId}
-                  onSelect={id => {
-                    setHighlightedPlaceId(id);
-                    const found = rankedPlaces.find(r => r.placeId === id);
-                    if (found) void handleSelectPlace(found.place);
-                  }}
-                />
-              </aside>
+                <div className="h-[520px]">
+                  <InteractiveMap
+                    points={mapPoints}
+                    selectedId={highlightedPlaceId}
+                    enableClustering={true}
+                    className="h-full rounded-none border-0"
+                    onSelect={id => {
+                      setHighlightedPlaceId(id);
+                      const found = rankedPlaces.find(r => r.placeId === id);
+                      if (found) void handleSelectPlace(found.place);
+                    }}
+                  />
+                </div>
+              </Card>
+            </aside>
+          </div>
+        ) : (
+          <>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 lg:gap-6">
+              {pagedPlaces.map(item => (
+                <div
+                  key={item.placeId}
+                  data-place-id={item.placeId}
+                  ref={node => registerCardRef(item.placeId, node)}
+                >
+                  <RecommendationCard
+                    item={item}
+                    variant="catalog"
+                    isFavorite={favoriteIds.has(item.placeId)}
+                    isHighlighted={highlightedPlaceId === item.placeId}
+                    feedbackState={feedbackSent[item.placeId]}
+                    busy={isBusy}
+                    onSelect={place => void handleSelectPlace(place)}
+                    onToggleFavorite={id => void handleToggleFavorite(id)}
+                    onAddToTrip={place => handleOpenAddToTrip(place)}
+                    onFeedback={handleCardFeedback}
+                    onHover={id => setHighlightedPlaceId(id ?? '')}
+                  />
+                </div>
+              ))}
             </div>
-          ) : (
-            /* 4-Column Borderless Photo-First Grid (strictly preserving backend rank order) */
-            <>
-              <div className="rec-tour-grid">
-                {pagedPlaces.map(item => (
-                  <div
-                    key={item.placeId}
-                    className="rec-tour-cell"
-                    data-place-id={item.placeId}
-                    ref={node => registerCardRef(item.placeId, node)}
-                  >
-                    <RecommendationCard
-                      item={item}
-                      variant="catalog"
-                      isFavorite={favoriteIds.has(item.placeId)}
-                      isHighlighted={highlightedPlaceId === item.placeId}
-                      feedbackState={feedbackSent[item.placeId]}
-                      busy={isBusy}
-                      onSelect={place => void handleSelectPlace(place)}
-                      onToggleFavorite={id => void handleToggleFavorite(id)}
-                      onAddToTrip={place => handleOpenAddToTrip(place)}
-                      onFeedback={handleCardFeedback}
-                      onHover={id => setHighlightedPlaceId(id ?? '')}
-                    />
-                  </div>
-                ))}
+
+            <Pagination
+              currentPage={safePage}
+              totalPages={totalPages}
+              onPageChange={handlePageChange}
+              ariaLabel={text('Phân trang kết quả', 'Results pagination')}
+              className="pt-2"
+            />
+
+            {rankingResponse && rankingResponse.candidate_count > rankedPlaces.length && topN < 50 && safePage === totalPages && (
+              <div className="flex justify-center pt-1">
+                <Button variant="outline" size="md" icon="chevronDown" onClick={() => setTopN(current => Math.min(50, current + 16))}>
+                  {text('Tải thêm kết quả xếp hạng (tối đa 50)', 'Load more ranked results (up to 50)')}
+                </Button>
               </div>
+            )}
+          </>
+        )}
+      </section>
 
-              {/* Centered Circular Pagination */}
-              {totalPages > 1 && (
-                <nav className="rec-pagination" aria-label={text('Phân trang kết quả', 'Results pagination')}>
-                  <button
-                    type="button"
-                    className="rec-page-btn is-arrow"
-                    disabled={safePage <= 1}
-                    onClick={() => handlePageChange(safePage - 1)}
-                    aria-label={text('Trang trước', 'Previous page')}
-                  >
-                    <Icon name="arrowLeft" size={14} />
-                  </button>
-                  {Array.from({ length: totalPages }, (_, i) => i + 1).map(page => (
-                    <button
-                      key={page}
-                      type="button"
-                      className={`rec-page-btn ${safePage === page ? 'is-active' : ''}`}
-                      onClick={() => handlePageChange(page)}
-                      aria-current={safePage === page ? 'page' : undefined}
-                    >
-                      {page}
-                    </button>
-                  ))}
-                  <button
-                    type="button"
-                    className="rec-page-btn is-arrow"
-                    disabled={safePage >= totalPages}
-                    onClick={() => handlePageChange(safePage + 1)}
-                    aria-label={text('Trang sau', 'Next page')}
-                  >
-                    <Icon name="arrow" size={14} />
-                  </button>
-                </nav>
-              )}
-
-              {rankingResponse && rankingResponse.candidate_count > rankedPlaces.length && topN < 50 && safePage === totalPages && (
-                <div className="rec-load-more">
-                  <button
-                    type="button"
-                    className="rec-btn-secondary"
-                    onClick={() => setTopN(current => Math.min(50, current + 16))}
-                  >
-                    <span>{text('Tải thêm kết quả xếp hạng (tối đa 50)', 'Load more ranked results (up to 50)')}</span>
-                    <Icon name="chevronDown" size={15} />
-                  </button>
-                </div>
-              )}
-            </>
-          )}
-        </section>
-      </div>
-
-      {/* Add to Trip Modal with recommendation_request_id attribution */}
       <AddToTripModal
         place={tripTargetPlace}
         travel={travel}

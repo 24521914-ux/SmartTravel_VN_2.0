@@ -21,8 +21,8 @@ try {
   assert.ok(await page.evaluate(() => localStorage.getItem('smarttravel.auth')), 'An outage must preserve the established session');
   await page.unroute('**/api/identity/api/v1/me');
   await page.reload();
-  await page.getByRole('button', { name: 'Đăng xuất khỏi hệ thống' }).waitFor();
-  await page.getByRole('button', { name: 'Đăng xuất khỏi hệ thống' }).click();
+  await page.getByTestId('header-avatar-menu').waitFor();
+  { await page.getByTestId('header-avatar-menu').click(); await page.getByRole('menuitem', { name: 'Đăng xuất', exact: true }).click(); }
   await page.getByLabel('Email', { exact: true }).waitFor();
   assert.deepEqual(errors, []);
   console.log('PASS auth profile outage: no false success, session preserved, recovery and logout; 0 page errors');

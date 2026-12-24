@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { Icon } from '../../shared/ui';
+import { Button, Card, Icon } from '../../shared/ui';
+import { Collapsible, CollapsibleContent } from '../../shared/ui/Collapsible';
 import { useAppPreferences } from '../../app/providers/AppPreferences';
-import './trip-suggestions.css';
+import { cn } from '../../shared/lib/cn';
 
 export const PENDING_TRIP_TEMPLATE_KEY = 'smarttravel.pendingTripTemplate';
 
@@ -179,103 +180,99 @@ export function TripSuggestionsSection({
 }: TripSuggestionsSectionProps) {
   const { locale, text } = useAppPreferences();
   const [previewId, setPreviewId] = useState<string | null>(null);
-  const previewTemplate = TRIP_SUGGESTION_TEMPLATES.find(item => item.id === previewId) ?? null;
+  const [lastPreviewId, setLastPreviewId] = useState<string | null>(null);
+  const previewTemplate = TRIP_SUGGESTION_TEMPLATES.find(t => t.id === previewId) ?? null;
+  const renderedTemplate =
+    previewTemplate ?? TRIP_SUGGESTION_TEMPLATES.find(t => t.id === lastPreviewId) ?? null;
+
+  const setActivePreview = (nextId: string | null) => {
+    if (nextId) setLastPreviewId(nextId);
+    setPreviewId(nextId);
+  };
 
   return (
     <section
       id="goi-y-lich-trinh"
-      className="ts-section"
+      data-ui-v2
       aria-labelledby="trip-suggestions-title"
       tabIndex={-1}
+      className={cn('flex w-full flex-col gap-5', isAuthenticated ? 'pt-4' : 'st-container pt-4 pb-2')}
     >
-      <div className="ts-header">
-        <div className="ts-heading-group">
-          <div className="ts-badges">
-            <span className="ts-badge-ref">
-              <Icon name="compass" size={13} />
-              <span>{text('Mẫu tham khảo', 'Reference templates')}</span>
-            </span>
-            <span className="ts-badge-note">
-              {text('Không phải chuyến đi đã lưu của bạn', 'Separate from your saved trips')}
-            </span>
-          </div>
-          <h2 id="trip-suggestions-title">{text('Gợi ý lịch trình', 'Itinerary Suggestions')}</h2>
-          <p className="ts-lead">
-            {isEmptyTrips
-              ? text(
-                  'Chưa biết bắt đầu từ đâu? Xem trước khung hành trình tham khảo theo từng ngày, rồi mở biểu mẫu tạo chuyến đi với thông tin điền sẵn.',
-                  'Not sure where to start? Preview day-by-day reference outlines, then open the trip form pre-filled with the basics.',
-                )
-              : text(
-                  'Các khung hành trình tham khảo do biên tập tổng hợp để bạn tham chiếu nhịp tham quan từng ngày. Chuyến đi chỉ được tạo khi bạn xác nhận lưu.',
-                  'Editorially curated reference outlines to help structure daily stops. Nothing is saved until you submit the create-trip form.',
-                )}
-          </p>
-        </div>
+      <div className="flex flex-col gap-1">
+        <h2
+          id="trip-suggestions-title"
+          className="m-0 text-[22px] leading-[30px] font-bold tracking-[-0.02em] sm:text-[28px] sm:leading-[36px] text-[var(--color-heading)]"
+        >
+          {text('Mẫu tham khảo', 'Sample itineraries')}
+        </h2>
+        <p className="m-0 text-[16px] leading-[24px] text-[var(--color-text-secondary)]">
+          {isEmptyTrips
+            ? text(
+                'Chưa biết bắt đầu từ đâu? Xem trước khung hành trình tham khảo theo từng ngày, rồi mở hộp thoại tạo chuyến đi với thông tin điền sẵn.',
+                'Not sure where to start? Preview day-by-day sample outlines, then open the create-trip dialog pre-filled with the basics.',
+              )
+            : text(
+                'Các khung hành trình tham khảo do biên tập tổng hợp. Chuyến đi chỉ được tạo khi bạn xác nhận lưu.',
+                'Editorially curated reference outlines. Nothing is saved until you confirm in the create-trip dialog.',
+              )}
+        </p>
       </div>
 
-      <div className="ts-grid" role="list">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 lg:gap-6" role="list">
         {TRIP_SUGGESTION_TEMPLATES.map(template => {
           const title = locale === 'en' ? template.titleEn : template.titleVi;
           const region = locale === 'en' ? template.regionEn : template.regionVi;
-          const summary = locale === 'en' ? template.summaryEn : template.summaryVi;
           const isPreviewing = previewId === template.id;
 
           return (
-            <article key={template.id} role="listitem" className={`ts-card ${isPreviewing ? 'is-expanded' : ''}`}>
-              <div className="ts-card-media">
+            <article
+              key={template.id}
+              role="listitem"
+              className={cn(
+                'flex flex-col overflow-hidden rounded-[20px] border bg-[var(--color-surface)] p-2 shadow-[var(--shadow-card)]',
+                isPreviewing ? 'border-[var(--color-link)]' : 'border-[var(--color-border)]',
+              )}
+            >
+              <div className="relative aspect-[4/3] w-full overflow-hidden rounded-[12px] bg-[var(--color-surface-subtle)]">
                 <img
                   src={template.image}
                   alt={locale === 'en' ? template.altEn : template.altVi}
                   width="640"
-                  height="400"
+                  height="480"
                   loading="lazy"
+                  className="h-full w-full object-cover"
                 />
-                <span className="ts-card-tag">{text('Mẫu tham khảo', 'Reference')}</span>
-                <span className="ts-card-days">
-                  {template.daysCount} {text('ngày', 'days')}
-                </span>
               </div>
 
-              <div className="ts-card-body">
-                <span className="ts-card-region">
-                  <Icon name="pin" size={12} />
-                  <span>{region}</span>
+              <div className="flex flex-1 flex-col gap-1.5 px-2.5 pb-2 pt-3">
+                <span className="text-[12px] leading-[18px] font-semibold text-[var(--color-link)]">
+                  {template.daysCount} {text('ngày', 'days')} · {region}
                 </span>
-                <h3>{title}</h3>
-                <p className="ts-card-summary">{summary}</p>
+                <h3 className="m-0 text-[18px] leading-[26px] font-semibold text-[var(--color-heading)]">
+                  {title}
+                </h3>
 
-                <ol className="ts-day-preview" aria-label={text('Tóm tắt theo ngày', 'Daily summary')}>
-                  {template.days.map(day => (
-                    <li key={day.day}>
-                      <strong>{text(`Ngày ${day.day}:`, `Day ${day.day}:`)}</strong>{' '}
-                      <span>{locale === 'en' ? day.focusEn : day.focusVi}</span>
-                    </li>
-                  ))}
-                </ol>
-
-                <div className="ts-card-actions">
-                  <button
-                    type="button"
-                    className="ts-btn-outline"
+                <div className="mt-auto flex flex-col gap-1 pt-3">
+                  <Button
+                    variant="secondary"
+                    className="w-full"
+                    onClick={() => {
+                      setActivePreview(null);
+                      onStartPlan(template);
+                    }}
+                  >
+                    {text('Dùng mẫu này', 'Use this template')}
+                  </Button>
+                  <Button
+                    variant="subtle"
+                    className="w-full"
                     aria-expanded={isPreviewing}
-                    onClick={() => setPreviewId(curr => (curr === template.id ? null : template.id))}
+                    onClick={() => setActivePreview(isPreviewing ? null : template.id)}
                   >
-                    <Icon name="calendar" size={15} />
-                    <span>
-                      {isPreviewing
-                        ? text('Ẩn lịch trình', 'Hide outline')
-                        : text('Xem lịch trình', 'View itinerary')}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    className="ts-btn-primary"
-                    onClick={() => onStartPlan(template)}
-                  >
-                    <span>{text('Bắt đầu lên kế hoạch', 'Start planning')}</span>
-                    <Icon name="arrow" size={15} />
-                  </button>
+                    {isPreviewing
+                      ? text('Ẩn lịch trình', 'Hide outline')
+                      : text('Xem lịch trình', 'View itinerary')}
+                  </Button>
                 </div>
               </div>
             </article>
@@ -283,82 +280,98 @@ export function TripSuggestionsSection({
         })}
       </div>
 
-      {previewTemplate && (
-        <aside
-          className="ts-detail-panel"
-          role="region"
-          aria-labelledby="ts-preview-heading"
-        >
-          <div className="ts-detail-head">
-            <div>
-              <span className="ts-badge-ref">
-                {text('Xem trước · Mẫu tham khảo', 'Preview · Reference template')}
-              </span>
-              <h3 id="ts-preview-heading">
-                {locale === 'en' ? previewTemplate.titleEn : previewTemplate.titleVi}
-              </h3>
-              <p>
-                {locale === 'en' ? previewTemplate.regionEn : previewTemplate.regionVi} ·{' '}
-                {previewTemplate.daysCount} {text('ngày', 'days')}
-              </p>
-            </div>
-            <button
-              type="button"
-              className="ts-close-btn"
-              aria-label={text('Đóng xem trước lịch trình', 'Close itinerary preview')}
-              onClick={() => setPreviewId(null)}
+      <Collapsible open={Boolean(previewTemplate)}>
+        <CollapsibleContent>
+          {renderedTemplate && (
+            <Card
+              role="region"
+              aria-labelledby="ts-preview-heading"
+              className="mt-1 flex flex-col gap-4 border-[var(--color-link)] p-5"
             >
-              ×
-            </button>
-          </div>
-
-          <div className="ts-detail-days">
-            {previewTemplate.days.map(day => (
-              <div key={day.day} className="ts-detail-day">
-                <div className="ts-detail-day-head">
-                  <span className="ts-day-pill">{text(`Ngày ${day.day}`, `Day ${day.day}`)}</span>
-                  <strong>{locale === 'en' ? day.focusEn : day.focusVi}</strong>
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <span className="inline-flex items-center rounded-full bg-[var(--status-info-bg)] px-2.5 py-0.5 text-[12px] font-semibold text-[var(--status-info-fg)]">
+                    {text('Xem trước · Mẫu tham khảo', 'Preview · Sample template')}
+                  </span>
+                  <h3
+                    id="ts-preview-heading"
+                    className="m-0 mt-2 text-[20px] leading-[28px] font-bold text-[var(--color-heading)]"
+                  >
+                    {locale === 'en' ? renderedTemplate.titleEn : renderedTemplate.titleVi}
+                  </h3>
+                  <p className="m-0 mt-1 max-w-[70ch] text-[14px] leading-[20px] text-[var(--color-text-primary)]">
+                    {locale === 'en' ? renderedTemplate.summaryEn : renderedTemplate.summaryVi}
+                  </p>
+                  <p className="m-0 text-[13px] text-[var(--color-text-secondary)]">
+                    {locale === 'en' ? renderedTemplate.regionEn : renderedTemplate.regionVi} ·{' '}
+                    {renderedTemplate.daysCount} {text('ngày', 'days')}
+                  </p>
                 </div>
-                <ul>
-                  {(locale === 'en' ? day.stopsEn : day.stopsVi).map(stop => (
-                    <li key={stop}>
-                      <Icon name="pin" size={13} />
-                      <span>{stop}</span>
-                    </li>
-                  ))}
-                </ul>
+                <Button
+                  variant="subtle"
+                  size="icon"
+                  aria-label={text('Đóng xem trước lịch trình', 'Close itinerary preview')}
+                  onClick={() => setActivePreview(null)}
+                >
+                  <Icon name="x" size={18} />
+                </Button>
               </div>
-            ))}
-          </div>
 
-          <div className="ts-detail-foot">
-            <p>
-              {isAuthenticated
-                ? text(
-                    'Xem trước không làm thay đổi các chuyến đi hiện có của bạn. Chọn “Bắt đầu lên kế hoạch” để điền sẵn tên và số ngày vào biểu mẫu tạo chuyến đi.',
-                    'Previewing does not alter your existing trips. Choose “Start planning” to pre-fill the create-trip form.',
-                  )
-                : text(
-                    'Đăng nhập để lưu lịch trình vào tài khoản. Lựa chọn mẫu của bạn sẽ được giữ lại khi chuyển sang trang đăng nhập.',
-                    'Sign in to save trips to your account. Your chosen template will be kept when you sign in.',
-                  )}
-            </p>
-            <div className="ts-detail-foot-actions">
-              <button type="button" className="ts-btn-outline" onClick={() => setPreviewId(null)}>
-                {text('Đóng', 'Close')}
-              </button>
-              <button
-                type="button"
-                className="ts-btn-primary"
-                onClick={() => onStartPlan(previewTemplate)}
-              >
-                <span>{text('Bắt đầu lên kế hoạch', 'Start planning')}</span>
-                <Icon name="arrow" size={15} />
-              </button>
-            </div>
-          </div>
-        </aside>
-      )}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {renderedTemplate.days.map(day => (
+                  <div
+                    key={day.day}
+                    className="flex flex-col gap-2 rounded-[14px] border border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-3.5"
+                  >
+                    <div className="flex flex-col gap-1">
+                      <span className="w-fit rounded-full bg-[var(--selection-bg)] px-2.5 py-0.5 text-[12px] font-semibold text-[var(--selection-fg)]">
+                        {text(`Ngày ${day.day}`, `Day ${day.day}`)}
+                      </span>
+                      <strong className="text-[14px] text-[var(--color-heading)]">
+                        {locale === 'en' ? day.focusEn : day.focusVi}
+                      </strong>
+                    </div>
+                    <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-[13px] text-[var(--color-text-primary)]">
+                      {(locale === 'en' ? day.stopsEn : day.stopsVi).map(stop => (
+                        <li key={stop} className="flex items-start gap-1.5">
+                          <Icon name="pin" size={13} className="mt-0.5 shrink-0 text-[var(--color-link)]" />
+                          <span>{stop}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--color-border)] pt-3">
+                <p className="m-0 max-w-[60ch] text-[13px] text-[var(--color-text-secondary)]">
+                  {isAuthenticated
+                    ? text(
+                        'Xem trước không làm thay đổi các chuyến đi hiện có của bạn.',
+                        'Previewing does not alter your existing trips.',
+                      )
+                    : text(
+                        'Đăng nhập để lưu lịch trình vào tài khoản. Mẫu bạn chọn sẽ được giữ lại.',
+                        'Sign in to save trips to your account. Your chosen template will be kept.',
+                      )}
+                </p>
+                <div className="flex gap-2">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => {
+                      setActivePreview(null);
+                      onStartPlan(renderedTemplate);
+                    }}
+                  >
+                    {text('Dùng mẫu này', 'Use this template')}
+                  </Button>
+                </div>
+              </div>
+            </Card>
+          )}
+        </CollapsibleContent>
+      </Collapsible>
     </section>
   );
 }

@@ -81,73 +81,28 @@ try {
       await live.locator('#diem-den[aria-busy="false"]').waitFor();
       const result = await live.evaluate(() => {
         const finder = document.querySelector('.destination-finder');
-        const style = getComputedStyle(finder.querySelector('.rounded-select-trigger'));
-        return { overflow: document.documentElement.scrollWidth > innerWidth, width: finder.getBoundingClientRect().width, height: finder.getBoundingClientRect().height, advanced: finder.querySelector('details').open, color: style.color, background: getComputedStyle(finder.querySelector('.finder-field')).backgroundColor };
+        const style = getComputedStyle(finder.querySelector('[role="combobox"]'));
+        return { overflow: document.documentElement.scrollWidth > innerWidth, width: finder.getBoundingClientRect().width, height: finder.getBoundingClientRect().height, advanced: finder.querySelector('details').open, color: style.color, background: getComputedStyle(finder).backgroundColor };
       });
       assert.equal(result.overflow, false);
       assert.ok(result.width <= 1280 && result.width < width);
       assert.ok(result.height < 410, 'Initial finder should stay compact');
       assert.equal(result.advanced, false);
       assert.notEqual(result.color, result.background);
-      assert.notEqual(result.background, 'rgb(255, 255, 255)');
       await live.locator('.destination-finder').scrollIntoViewIfNeeded();
       await live.screenshot({ path: fileURLToPath(new URL(`live-finder-${width}.png`, output)) });
       assert.equal(await live.locator('.travel-catalog').count(), 0);
     });
   }
-  await check('rounded selectors have a rounded popup and keyboard navigation', async () => {
+  await check('radix selectors have keyboard navigation and Escape focus return', async () => {
     await live.goto(`${base}/kham-pha`, { waitUntil: 'domcontentloaded' });
     await live.locator('#diem-den[aria-busy="false"]').waitFor();
     const combo = live.getByRole('combobox', { name: 'Tỉnh thành', exact: true });
-    await combo.press('ArrowDown');
-    await expect(live.getByRole('option').first()).toBeFocused();
-    const radius = await live.locator('.rounded-select-popover').evaluate(element => getComputedStyle(element).borderTopLeftRadius);
-    assert.ok(parseFloat(radius) >= 12, `Expected rounded popup corners, received ${radius}`);
+    await combo.press('Enter');
+    await expect(live.getByRole('option').first()).toBeVisible();
     await live.keyboard.press('Escape');
     await expect(combo).toHaveAttribute('aria-expanded', 'false');
     await expect(combo).toBeFocused();
-  });
-  await check('destinations remain on a horizontally scrollable row', async () => {
-    const track = live.locator('.journey-destinations').first();
-    const dimensions = await track.evaluate(element => ({ width: element.clientWidth, scrollWidth: element.scrollWidth, cards: element.children.length }));
-    assert.ok(dimensions.cards > 1, 'Expected multiple destination cards');
-    assert.ok(dimensions.scrollWidth > dimensions.width, 'Expected horizontal overflow for the carousel');
-    const before = await track.evaluate(element => element.scrollLeft);
-    await live.getByRole('button', { name: 'Cuộn sang phải', exact: true }).click();
-    await expect.poll(() => track.evaluate(element => element.scrollLeft)).toBeGreaterThan(before);
-  });
-  await check('destination spotlight bounds its images and thumbnail selection works', async () => {
-    const spotlight = live.locator('.cinematic-showcase');
-    await expect(spotlight).toBeVisible();
-    for (const width of [375, 768, 1440, 1920]) {
-      await live.setViewportSize({ width, height: 1000 });
-      await spotlight.scrollIntoViewIfNeeded();
-      const layout = await spotlight.evaluate(section => {
-        const bounds = section.getBoundingClientRect();
-        const background = section.querySelector('.showcase-images').getBoundingClientRect();
-        const options = section.querySelector('.showcase-options').getBoundingClientRect();
-        return {
-          height: bounds.height,
-          backgroundHeight: background.height,
-          optionsBottom: options.bottom - bounds.top,
-          overflow: document.documentElement.scrollWidth > innerWidth,
-          thumbnails: [...section.querySelectorAll('.showcase-options img')].map(img => ({ width: img.getBoundingClientRect().width, height: img.getBoundingClientRect().height })),
-        };
-      });
-      assert.ok(layout.height <= 900, `Spotlight grows beyond its intended frame at ${width}px: ${layout.height}px`);
-      assert.ok(Math.abs(layout.backgroundHeight - layout.height) < 2);
-      assert.ok(layout.optionsBottom <= layout.height, 'Thumbnail row escapes the spotlight');
-      assert.equal(layout.overflow, false);
-      assert.ok(layout.thumbnails.length > 1, 'Expected selectable destination thumbnails');
-      for (const image of layout.thumbnails) assert.ok(image.width <= 80 && image.height <= 80, `Unbounded thumbnail: ${JSON.stringify(image)}`);
-      if (width === 375 || width === 1440) await live.screenshot({ path: fileURLToPath(new URL(`live-spotlight-${width}.png`, output)), animations: 'disabled' });
-    }
-    const option = spotlight.locator('.showcase-options > button').nth(1);
-    const title = (await option.locator('span').innerText()).replace(/^\d+\s*·\s*/, '');
-    await option.click();
-    await expect(option).toHaveAttribute('aria-pressed', 'true');
-    await expect(spotlight.locator('.showcase-copy h2')).toHaveText(title);
-    await expect(spotlight.locator('.showcase-images img.is-active')).toHaveCount(1);
   });
   await check('real Gateway applies and resets filters read-only', async () => {
     await live.locator('.finder-advanced > summary').click();
@@ -229,57 +184,45 @@ try {
 
   await check('theme and locale toggles update the whole app shell', async () => {
     const html = page.locator('html');
-    assert.equal(await html.getAttribute('data-theme'), 'dark');
+    assert.equal(await html.getAttribute('data-theme'), 'light');
     assert.equal(await html.getAttribute('lang'), 'vi');
-    await page.getByRole('button', { name: 'Chuyển sang giao diện sáng', exact: true }).click();
-    await expect(html).toHaveAttribute('data-theme', 'light');
-    await expect.poll(() => page.locator('.journey-destinations .place-card').first().locator('.destination-detail').evaluate(button => getComputedStyle(button).backgroundColor)).toBe('rgb(243, 211, 77)');
     const cardStyle = await page.locator('.journey-destinations .place-card').first().evaluate(card => {
-      const detail = card.querySelector('.destination-detail');
-      const price = card.querySelector('.destination-price strong');
       const theme = getComputedStyle(document.documentElement);
       return {
         cardBackground: getComputedStyle(card).backgroundColor,
         cardRadius: getComputedStyle(card).borderTopLeftRadius,
-        landingBackground: getComputedStyle(document.querySelector('.travel-landing')).backgroundColor,
-        detailBackground: getComputedStyle(detail).backgroundColor,
-        detailRadius: getComputedStyle(detail).borderTopLeftRadius,
-        priceColor: getComputedStyle(price).color,
-        actionToken: theme.getPropertyValue('--color-action').trim(),
-        priceToken: theme.getPropertyValue('--color-price').trim(),
+        primaryToken: theme.getPropertyValue('--action-primary-bg').trim(),
+        navyToken: theme.getPropertyValue('--brand-navy').trim(),
       };
     });
     assert.equal(cardStyle.cardBackground, 'rgb(255, 255, 255)');
-    assert.equal(cardStyle.landingBackground, 'rgb(245, 247, 251)');
     assert.ok(parseFloat(cardStyle.cardRadius) >= 16, `Expected a rounded white place card, received ${cardStyle.cardRadius}`);
-    assert.equal(cardStyle.detailBackground, 'rgb(243, 211, 77)');
-    assert.ok(parseFloat(cardStyle.detailRadius) >= 10, `Expected a framed detail action, received ${cardStyle.detailRadius}`);
-    assert.notEqual(cardStyle.priceColor, cardStyle.detailBackground);
-    assert.equal(cardStyle.actionToken, '#f3d34d');
-    assert.equal(cardStyle.priceToken, '#214fc4');
+    assert.equal(cardStyle.primaryToken.toUpperCase(), '#F4813F');
+    assert.equal(cardStyle.navyToken.toUpperCase(), '#072B3B');
     await page.locator('.journey-destinations').first().scrollIntoViewIfNeeded();
-    await expect.poll(() => page.locator('.journey-destinations .place-card').first().evaluate(card => card.getAnimations().every(animation => animation.playState === 'finished'))).toBe(true);
     await page.screenshot({ path: fileURLToPath(new URL('light-theme-destinations.png', output)) });
+    await page.getByRole('button', { name: 'Chuyển sang giao diện tối', exact: true }).click();
+    await expect(html).toHaveAttribute('data-theme', 'dark');
     await page.getByRole('button', { name: 'Switch language to English', exact: true }).click();
     await expect(html).toHaveAttribute('lang', 'en');
     await expect(page.getByRole('button', { name: 'Search places', exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Switch to dark theme', exact: true }).click();
     await page.getByRole('button', { name: 'Chuyển ngôn ngữ sang Tiếng Việt', exact: true }).click();
-    await expect(html).toHaveAttribute('data-theme', 'dark');
+    await page.getByRole('button', { name: 'Chuyển sang giao diện sáng', exact: true }).click();
+    await expect(html).toHaveAttribute('data-theme', 'light');
     await expect(html).toHaveAttribute('lang', 'vi');
   });
 
   await check('plain-surface text stays readable in light and dark themes', async () => {
-    const selectors = '.brand-badge span:first-child, .journey-section-heading h2, .journey-section-heading h2 em, .journey-section-heading p, .journey-section-heading .journey-text-button, .editorial-lead-copy h3, .editorial-lead-copy p, .editorial-support-copy h3, .editorial-support-copy p, .editorial-location-label, .journey-data-note';
+    const selectors = '#destinations-title, .journey-destinations h3, .destination-finder label, footer h2, footer button, .journey-data-note';
     await page.locator('#diem-den').scrollIntoViewIfNeeded();
-    await expect(page.locator('.liquid-glass-header')).toHaveClass(/is-scrolled/);
+    await expect(page.locator('header')).toBeVisible();
     await assertTextContrast(page, selectors);
-    await page.locator('.preference-theme').click();
-    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-    await assertTextContrast(page, selectors);
-    await page.screenshot({ path: fileURLToPath(new URL('light-theme-contrast.png', output)), animations: 'disabled' });
     await page.locator('.preference-theme').click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await assertTextContrast(page, selectors);
+    await page.screenshot({ path: fileURLToPath(new URL('dark-theme-contrast.png', output)), animations: 'disabled' });
+    await page.locator('.preference-theme').click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   });
 
   await check('province selection gates smaller travel areas and clears stale children', async () => {

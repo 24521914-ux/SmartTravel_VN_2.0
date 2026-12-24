@@ -103,12 +103,21 @@ export function ShortId({
   }
 
   return (
-    <span className={`short-id-chip ${className}`.trim()} title={raw}>
-      <code className="short-id-code">{shortText}</code>
+    <span
+      className={`short-id-chip inline-flex items-center gap-1 rounded-[6px] border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-[7px] py-[2px] align-middle text-[12px] leading-[16px] ${className}`.trim()}
+      title={raw}
+    >
+      <code className="short-id-code whitespace-nowrap font-mono text-[12px] font-semibold text-[var(--color-text-secondary)] tabular-nums">
+        {shortText}
+      </code>
       {showCopy && (
         <button
           type="button"
-          className={`short-id-copy-btn ${copied ? 'is-copied' : ''}`.trim()}
+          className={`short-id-copy-btn inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-[4px] border-0 bg-transparent p-0 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-[var(--color-focus)] focus-visible:outline-offset-[2px] ${
+            copied
+              ? 'is-copied text-[var(--status-success-fg)]'
+              : 'text-[var(--color-text-secondary)] hover:bg-[var(--selection-bg)] hover:text-[var(--color-link)]'
+          }`.trim()}
           onClick={() => void handleCopy()}
           aria-label={
             copied

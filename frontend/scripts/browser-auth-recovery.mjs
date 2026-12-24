@@ -52,7 +52,7 @@ try {
   await page.getByLabel('Mật khẩu', { exact: true }).fill(password);
   await page.getByLabel('Xác nhận mật khẩu', { exact: true }).fill(`${password}-different`);
   await form.getByRole('button', { name: 'Đăng ký', exact: true }).click();
-  await page.getByRole('alert').filter({ hasText: 'Mật khẩu xác nhận chưa khớp' }).waitFor();
+  await page.getByRole('alert').filter({ hasText: 'Mật khẩu xác nhận chưa khớp' }).first().waitFor();
   assert.equal(registrations, 0);
   checks.push('password confirmation prevents request');
   await page.getByLabel('Xác nhận mật khẩu', { exact: true }).fill(password);
@@ -110,9 +110,9 @@ try {
   checks.push('valid code returns to login');
   await page.getByLabel('Mật khẩu', { exact: true }).fill(password);
   await submit('Đăng nhập', 'login', 200);
-  await page.getByRole('button', { name: 'Đăng xuất khỏi hệ thống' }).waitFor();
+  await page.getByTestId('header-avatar-menu').waitFor();
   checks.push('verified account signs in');
-  await page.getByRole('button', { name: 'Đăng xuất khỏi hệ thống' }).click();
+  { await page.getByTestId('header-avatar-menu').click(); await page.getByRole('menuitem', { name: 'Đăng xuất', exact: true }).click(); }
   await page.getByLabel('Email', { exact: true }).waitFor();
   checks.push('logout returns to login');
   assert.deepEqual(errors, []);

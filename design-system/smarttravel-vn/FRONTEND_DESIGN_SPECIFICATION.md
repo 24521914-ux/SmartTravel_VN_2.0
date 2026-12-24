@@ -1,3 +1,6 @@
+> [!WARNING]
+> **ĐÃ HẾT HIỆU LỰC (24/12/2026)** — Tài liệu này được thay thế bởi [DESIGN_SYSTEM_V1.md](DESIGN_SYSTEM_V1.md) và [REDESIGN_PLAN.md](REDESIGN_PLAN.md). Chỉ giữ lại để tra cứu lịch sử; không dùng làm chuẩn triển khai giao diện mới.
+
 # TÀI LIỆU THIẾT KẾ UI/UX TOÀN DIỆN — SMARTTRAVEL VN
 **Kiến trúc Giao diện, Hệ thống Điều hướng & Design System theo tiêu chuẩn UI/UX Pro Max**
 *Dự án: SmartTravel VN · Nền tảng: Web (React 19, TypeScript, Vite) · Múi giờ: Asia/Ho_Chi_Minh*

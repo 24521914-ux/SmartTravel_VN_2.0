@@ -21,7 +21,7 @@ async function login(alias) {
   await page.getByLabel('Email', { exact: true }).fill(account.email);
   await page.getByLabel('Mật khẩu', { exact: true }).fill(credentials.password);
   await page.locator('form').getByRole('button', { name: 'Đăng nhập', exact: true }).click();
-  await page.getByRole('button', { name: 'Đăng xuất khỏi hệ thống', exact: true }).waitFor();
+  await page.getByTestId('header-avatar-menu').waitFor();
   return page;
 }
 async function readAll(page, service, path) {

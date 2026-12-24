@@ -1,3 +1,6 @@
+> [!WARNING]
+> **ĐÃ HẾT HIỆU LỰC (24/12/2026)** — Tài liệu này được thay thế bởi [DESIGN_SYSTEM_V1.md](DESIGN_SYSTEM_V1.md) và [REDESIGN_PLAN.md](REDESIGN_PLAN.md). Chỉ giữ lại để tra cứu lịch sử; không dùng làm chuẩn triển khai giao diện mới.
+
 # Định hướng travel editorial
 
 Ngày: 22/10/2026. Phạm vi: nền tảng giao diện, navbar và landing page (Phase 1–2 của brief redesign).

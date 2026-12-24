@@ -412,3 +412,18 @@ test('mediaUrl resolves extensionless authenticated Cloudinary keys by trailing 
     '',
   );
 });
+
+test('routes resolve two-tier trip workspace /chuyen-di/:tripId and ?ngay=:dayId', () => {
+  assert.deepEqual(
+    resolveRoute({ pathname: '/chuyen-di/trip-abc', search: '', hash: '' }),
+    { section: 'Chuyến đi', canonicalUrl: '/chuyen-di/trip-abc', tripId: 'trip-abc', dayId: null },
+  );
+  assert.deepEqual(
+    resolveRoute({ pathname: '/chuyen-di/trip-abc/', search: '?ngay=day-2', hash: '#goi-y-lich-trinh' }),
+    { section: 'Chuyến đi', canonicalUrl: '/chuyen-di/trip-abc?ngay=day-2#goi-y-lich-trinh', tripId: 'trip-abc', dayId: 'day-2' },
+  );
+  assert.deepEqual(
+    resolveRoute({ pathname: '/chuyen-di/trip-abc/extra', search: '', hash: '' }),
+    { section: null, canonicalUrl: null },
+  );
+});

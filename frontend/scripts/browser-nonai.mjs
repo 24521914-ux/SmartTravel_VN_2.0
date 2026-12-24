@@ -45,20 +45,44 @@ const idle = async () => {
   assert.equal(await alert.count() ? await alert.first().textContent() : '', '');
 };
 async function navigate(name) {
-  // The current layout exposes the map entry in the footer.
+  // The current layout exposes the map entry in the footer and notifications on the bell icon.
   if (name === 'Bản đồ') {
     await page.getByRole('contentinfo').getByRole('button', { name: 'Bản đồ du lịch', exact: true }).click();
     await page.getByRole('heading', { name, exact: true, level: 1 }).waitFor();
     await idle();
     return;
   }
-  const button = page.getByRole('navigation').getByRole('button', { name, exact: true });
-  if (!await button.isVisible()) {
-    const mobile = page.getByRole('button', { name: 'Mở menu', exact: true });
-    if (await mobile.isVisible()) await mobile.click();
-    else await page.locator('.more-toggle').click();
+  if (name === 'Thông báo') {
+    await page.getByRole('banner').getByRole('button', { name: 'Thông báo', exact: true }).click();
+    await page.getByRole('heading', { name, exact: true, level: 1 }).waitFor();
+    await idle();
+    return;
   }
-  await button.click();
+  const primaryNames = new Set(['Khám phá', 'Gợi ý', 'Chuyến đi', 'Bộ sưu tập']);
+  if (primaryNames.has(name)) {
+    const button = page.locator('header nav').getByRole('button', { name, exact: true });
+    if (await button.isVisible()) {
+      await button.click();
+    } else {
+      await page.getByRole('button', { name: 'Mở menu', exact: true }).click();
+      await page.locator('#mobile-navigation-sheet').getByRole('button', { name, exact: true }).click();
+    }
+  } else {
+    const avatar = page.getByTestId('header-avatar-menu');
+    if (await avatar.isVisible()) {
+      await avatar.click();
+      await page.getByRole('menuitem', { name, exact: true }).click();
+    } else if (name === 'Tài khoản') {
+      const signIn = page.getByRole('banner').getByRole('button', { name: 'Đăng nhập tài khoản', exact: true });
+      if (await signIn.isVisible()) await signIn.click();
+      else {
+        await page.getByRole('button', { name: 'Mở menu', exact: true }).click();
+        await page.locator('#mobile-navigation-sheet').getByRole('button', { name: 'Đăng nhập', exact: true }).click();
+      }
+    } else {
+      await page.getByRole('contentinfo').getByRole('button', { name, exact: true }).click();
+    }
+  }
   if (name === 'Tài khoản') await page.locator('.account-panel-container').waitFor();
   else if (name !== 'Khám phá') await page.getByRole('heading', { name, exact: true, level: 1 }).waitFor();
   await idle();
@@ -80,12 +104,13 @@ async function login(alias) {
   await page.getByLabel('Mật khẩu', { exact: true }).fill(secrets.IDENTITY_FIXTURE_PASSWORD);
   await page.locator('form').getByRole('button', { name: 'Đăng nhập', exact: true }).focus();
   await page.keyboard.press('Enter');
-  await page.getByRole('button', { name: 'Đăng xuất khỏi hệ thống', exact: true }).waitFor();
+  await page.getByTestId('header-avatar-menu').waitFor();
   await idle();
   await navigate('Khám phá');
 }
 async function logout() {
-  await page.getByRole('button', { name: 'Đăng xuất khỏi hệ thống', exact: true }).click();
+  await page.getByTestId('header-avatar-menu').click();
+  await page.getByRole('menuitem', { name: 'Đăng xuất', exact: true }).click();
   await page.getByRole('banner').getByRole('button', { name: 'Đăng nhập tài khoản', exact: true }).waitFor();
   await idle();
 }
@@ -125,37 +150,53 @@ try {
   assert.equal(await unread.count(), beforeRead - 1, 'Only the confirmed notification may become read');
   mark('notifications', '503 retains unread state; real PATCH marks exactly one notification read');
   await navigate('Khám phá'); await idle();
+  await page.locator('.journey-destinations').first().waitFor();
   const fixtures = page.locator('.journey-data-note');
-  if (await fixtures.count()) await fixtures.locator('summary').click();
-  await page.getByRole('button', { name: 'Xem chi tiết', exact: true }).first().click(); await idle();
+  if (await fixtures.count()) {
+    await fixtures.locator('summary').click();
+    await fixtures.getByRole('button', { name: 'Xem chi tiết', exact: true }).first().click();
+  } else {
+    await page.getByRole('button', { name: 'Xem chi tiết', exact: true }).first().click();
+  }
+  await idle();
   await page.getByRole('heading', { name: 'Đánh giá', exact: true }).waitFor();
   await page.getByRole('button', { name: /^(Lưu yêu thích|Đã lưu yêu thích)$/ }).click(); await idle();
   await page.getByRole('button', { name: /^(Lưu yêu thích|Đã lưu yêu thích)$/ }).click(); await idle();
   await navigate('Bộ sưu tập');
   const name = 'P03 browser ' + Date.now();
-  await page.getByLabel('Tên bộ sưu tập', { exact: true }).fill(name);
-  await page.getByRole('button', { name: 'Tạo bộ sưu tập', exact: true }).click(); await idle();
+  await page.getByRole('button', { name: 'Tạo bộ sưu tập', exact: true }).click();
+  const createColDialog = page.getByRole('dialog');
+  await createColDialog.getByLabel('Tên bộ sưu tập', { exact: true }).fill(name);
+  await createColDialog.getByRole('button', { name: 'Tạo bộ sưu tập', exact: true }).click();
+  await createColDialog.waitFor({ state: 'hidden' });
+  await idle();
   await createdArticle(name);
   await navigate('Chuyến đi');
-  await page.getByRole('button', { name: '+ Chuyến đi mới', exact: true }).first().click();
-  await page.getByLabel('Tên chuyến đi', { exact: true }).fill(name);
-  await page.getByLabel('Ngày bắt đầu', { exact: true }).fill('2026-12-01');
-  await page.getByLabel('Ngày kết thúc', { exact: true }).fill('2026-12-02');
-  await page.getByLabel('Ngân sách dự kiến', { exact: true }).fill('2000000');
-  await page.getByRole('button', { name: 'Tạo chuyến đi', exact: true }).click(); await idle();
+  await page.getByRole('button', { name: 'Tạo chuyến đi', exact: true }).first().click();
+  const createTripDialog = page.getByRole('dialog');
+  await createTripDialog.getByLabel('Tên chuyến đi', { exact: true }).fill(name);
+  await createTripDialog.getByLabel('Ngày bắt đầu', { exact: true }).fill('2026-12-01');
+  await createTripDialog.getByLabel('Ngày kết thúc', { exact: true }).fill('2026-12-02');
+  await createTripDialog.getByLabel('Ngân sách cả chuyến (VND)', { exact: true }).fill('2000000');
+  await createTripDialog.getByRole('button', { name: 'Tạo chuyến đi', exact: true }).click();
+  await createTripDialog.waitFor({ state: 'hidden' });
+  await idle();
   await page.getByRole('heading', { name, exact: true }).waitFor();
-  await page.getByLabel('Ngày tham quan', { exact: true }).and(page.locator('input')).fill('2026-12-01');
-  await page.getByRole('button', { name: 'Thêm ngày', exact: true }).click(); await idle();
-  await page.getByRole('tab', { name: /01\/12\/2026/ }).click(); await idle();
-  await page.getByRole('heading', { name: 'Ngày 01/12/2026', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Tạo ngày đầu tiên', exact: true }).click(); await idle();
+  await page.getByRole('button', { name: /Ngày 1.*01\/12/ }).waitFor();
   assert.equal(await page.locator('input[name=recommendation]').count(), 0);
-  if (!await page.getByRole('button', { name: '+ Thêm vào ngày', exact: true }).count()) {
-    await page.getByRole('button', { name: 'Thêm địa điểm', exact: true }).click();
-  }
-  await page.getByRole('button', { name: '+ Thêm vào ngày', exact: true }).first().click(); await idle();
-  await page.getByTestId('trip-timeline-item').first().locator('summary').click();
-  await page.getByRole('button', { name: 'Khóa địa điểm', exact: true }).click(); await idle();
-  await page.getByRole('button', { name: 'Mở khóa địa điểm', exact: true }).click(); await idle();
+  await page.getByTestId('trip-add-place-cta').click();
+  const addPlaceSheet = page.getByRole('dialog');
+  await addPlaceSheet.getByRole('button', { name: 'Thêm', exact: true }).first().click(); await idle();
+  await page.keyboard.press('Escape');
+  await addPlaceSheet.waitFor({ state: 'hidden' });
+  await page.getByTestId('trip-timeline-item').first().waitFor();
+  await page.getByTestId('trip-timeline-item').first().getByRole('button', { name: /^Chi tiết / }).click();
+  const stopSheet = page.getByRole('dialog');
+  await stopSheet.getByRole('button', { name: 'Khóa điểm dừng', exact: true }).click(); await idle();
+  await stopSheet.getByRole('button', { name: 'Mở khóa điểm dừng', exact: true }).click(); await idle();
+  await page.keyboard.press('Escape');
+  await stopSheet.waitFor({ state: 'hidden' });
   await responsiveCheck('user', 'Chuyến đi');
   await responsiveCheck('user', 'Tài khoản');
   assert.equal(await page.locator('input[name=consent]').count(), 0, 'AI opt-in must be unavailable while AI is deferred');
@@ -178,6 +219,7 @@ try {
   await page.getByRole('button', { name: 'Tìm điểm đến', exact: true }).click(); await idle();
   mark('loading_error_empty', 'Empty query result, visible busy state, 503 error, successful recovery');
   await responsiveCheck('user', 'Bản đồ');
+  await page.setViewportSize({ width: 1280, height: 900 });
   await page.getByRole('button', { name: 'Xem vị trí', exact: true }).first().click(); await idle();
   assert.match(await page.getByRole('link', { name: /Mở OpenStreetMap/ }).getAttribute('href'), /^https:\/\/www.openstreetmap.org\//);
   const map = page.getByRole('region', { name: 'Bản đồ địa điểm tương tác', exact: true });

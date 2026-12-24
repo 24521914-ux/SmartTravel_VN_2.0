@@ -38,7 +38,7 @@ async function tokenFromMail(subject) {
 async function login(pass) {
   await page.locator('.auth-mode-pill-tabs').getByRole('button', { name: 'Đăng nhập', exact: true }).click();
   await page.getByLabel('Email', { exact: true }).fill(email); await page.getByLabel('Mật khẩu', { exact: true }).fill(pass);
-  await submit('Đăng nhập', '/auth/login'); await page.getByRole('button', { name: 'Đăng xuất khỏi hệ thống' }).waitFor();
+  await submit('Đăng nhập', '/auth/login'); await page.getByTestId('header-avatar-menu').waitFor();
   await page.getByRole('tab', { name: 'Hồ sơ cá nhân', exact: true }).click();
   await page.waitForFunction(() => { const button = [...document.querySelectorAll('button')].find(b => b.textContent === 'Lưu hồ sơ'); return button && !button.disabled; });
   await page.waitForTimeout(200);
@@ -49,8 +49,21 @@ try {
   await page.getByLabel('Email', { exact: true }).fill(email); await page.getByLabel('Tên hiển thị', { exact: true }).fill('Browser registration');
   await page.getByLabel('Mật khẩu', { exact: true }).fill(password);
   await page.getByLabel('Xác nhận mật khẩu', { exact: true }).fill(password);
-  await submit('Đăng ký', '/auth/register'); checks.push('register without verification');
-  await page.waitForFunction(() => !document.querySelector('[name=confirm_password]'));
+  const regRespPromise = page.waitForResponse(r => new URL(r.url()).pathname.endsWith('/auth/register') && r.request().method() === 'POST');
+  await page.locator('main form').getByRole('button', { name: 'Đăng ký', exact: true }).click();
+  const regResp = await regRespPromise;
+  assert.ok(regResp.ok(), `Đăng ký: HTTP ${regResp.status()}`);
+  await page.waitForTimeout(150);
+  assert.equal(await page.locator('main [role=alert]').count(), 0);
+  if (regResp.headers()['x-email-verification-required'] === 'true') {
+    const verifyToken = await tokenFromMail('verification|verify|xác minh|mã');
+    await page.getByLabel('Mã xác nhận trong email').fill(verifyToken);
+    await submit('Xác minh email', '/auth/verify-email');
+    checks.push('register with Mailpit email verification');
+  } else {
+    checks.push('register without verification');
+  }
+  await page.waitForFunction(() => !document.querySelector('[name=confirm_password]') && !document.querySelector('[name=token]'));
   assert.equal(await page.locator('[name=email]').inputValue(), email);
   assert.equal(await page.locator('[name=password]').inputValue(), '');
   await login(password);
@@ -59,15 +72,15 @@ try {
   await page.getByRole('tab', { name: 'Sở thích & Quyền riêng tư', exact: true }).click();
   await page.getByLabel('Ngân sách tối thiểu (VND)').fill('0'); await page.getByLabel('Ngân sách tối đa (VND)').fill('1000000');
   await page.getByLabel('Mức ngân sách').click();
-  await page.getByRole('listbox', { name: 'Mức ngân sách' }).locator('[role="option"][data-value="MID"]').click();
+  await page.getByRole('listbox').locator('[role="option"][data-value="MID"]').click();
   await submit('Lưu sở thích', '/me/preferences'); checks.push('preferences');
   await page.getByRole('tab', { name: 'Bảo mật tài khoản', exact: true }).click();
   await page.getByRole('button', { name: 'Tải lại phiên', exact: true }).click();
   await page.getByRole('button', { name: 'Thu hồi phiên', exact: true }).first().waitFor(); checks.push('sessions real');
   await page.getByLabel('Mật khẩu hiện tại').fill(password); await page.getByLabel('Mật khẩu mới', { exact: true }).fill(nextPassword);
   await submit('Lưu mật khẩu', '/me/password'); checks.push('password change');
-  if (await page.getByRole('button', { name: 'Đăng xuất khỏi hệ thống' }).count()) await page.getByRole('button', { name: 'Đăng xuất khỏi hệ thống' }).click();
-  await page.getByRole('button', { name: 'Quên mật khẩu', exact: true }).click(); await page.getByLabel('Email', { exact: true }).fill(email);
+  if (await page.getByTestId('header-avatar-menu').count()) { await page.getByTestId('header-avatar-menu').click(); await page.getByRole('menuitem', { name: 'Đăng xuất', exact: true }).click(); }
+  await page.getByRole('button', { name: 'Quên mật khẩu?', exact: true }).click(); await page.getByLabel('Email', { exact: true }).fill(email);
   await submit('Quên mật khẩu', '/auth/forgot-password');
   const reset = await tokenFromMail('reset|password|mật khẩu');
   await page.getByRole('heading', { name: 'Đặt lại mật khẩu', exact: true }).waitFor();
@@ -76,7 +89,15 @@ try {
   await page.getByRole('tab', { name: 'Sở thích & Quyền riêng tư', exact: true }).click();
   await page.getByText('Yêu cầu xóa dữ liệu cá nhân', { exact: true }).click();
   await page.getByLabel('Tôi xác nhận yêu cầu xóa dữ liệu của mình').check();
-  await submit('Gửi yêu cầu xóa dữ liệu', '/me/deletion-requests'); checks.push('deletion pending');
+  const deletionRespPromise = page.waitForResponse(r => new URL(r.url()).pathname.endsWith('/me/deletion-requests') && r.request().method() === 'POST');
+  await page.getByRole('button', { name: 'Gửi yêu cầu xóa dữ liệu', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Xác nhận xóa', exact: true }).click();
+  const deletionResp = await deletionRespPromise;
+  assert.ok(deletionResp.ok(), `Gửi yêu cầu xóa dữ liệu: HTTP ${deletionResp.status()}`);
+  await page.getByRole('dialog').waitFor({ state: 'hidden' });
+  await page.waitForTimeout(150);
+  assert.equal(await page.locator('main [role=alert]').count(), 0);
+  checks.push('deletion pending');
   assert.deepEqual(errors, []); assert.deepEqual(api.filter(r => r.status >= 400 && !(r.status === 401 && r.path.endsWith('/auth/logout'))), []);
   console.log(`PASS account browser: ${checks.length} checks; ${api.length} real Gateway requests; 0 unexpected API/page errors (revoked-session logout 401 allowed)`);
 } catch (error) { await page.screenshot({ path: output + 'failure.png', fullPage: true }); console.error('FAIL account browser: ' + error.message); process.exitCode = 1; }

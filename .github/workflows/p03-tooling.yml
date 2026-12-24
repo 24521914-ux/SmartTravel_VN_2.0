@@ -49,5 +49,6 @@ jobs:
           python backend/platform/validate_contracts.py
       - name: Validate frontend
         run: |
+          npm --prefix frontend run lint:design
           npm --prefix frontend run test:contracts
           npm --prefix frontend run build

@@ -69,7 +69,7 @@ export async function normalizeImageForUpload(file: File): Promise<File> {
     const exportPng = !isWebp && (mime === 'image/png' || /\.png$/i.test(file.name));
     const outMime = exportPng ? 'image/png' : 'image/jpeg';
     if (!exportPng) {
-      ctx.fillStyle = '#ffffff';
+      ctx.fillStyle = 'rgb(255, 255, 255)';
       ctx.fillRect(0, 0, outW, outH);
     }
     ctx.drawImage(source, 0, 0, outW, outH);

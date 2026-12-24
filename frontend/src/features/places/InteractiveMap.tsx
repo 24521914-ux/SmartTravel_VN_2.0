@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
-import 'leaflet/dist/leaflet.css';
-import './map-panel.css';
+import { MarkerClusterGroup } from 'leaflet.markercluster';
+import { useAppPreferences } from '../../app/providers/AppPreferences';
+import { cn } from '../../shared/lib/cn';
+import { Button } from '../../shared/ui';
 
 export interface MapPoint {
   id: string;
@@ -43,6 +45,8 @@ export function InteractiveMap({
   onMove,
   zoomPosition = 'topleft',
   markerStyle = 'dot',
+  enableClustering,
+  className,
 }: {
   points: MapPoint[];
   selectedId?: string;
@@ -50,13 +54,18 @@ export function InteractiveMap({
   onMove?: (latitude: number, longitude: number) => void;
   zoomPosition?: 'topleft' | 'topright';
   markerStyle?: 'dot' | 'pill';
+  enableClustering?: boolean;
+  className?: string;
 }) {
+  const { text } = useAppPreferences();
   const element = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map | null>(null);
   const tiles = useRef<L.TileLayer | null>(null);
   const callbacks = useRef({ onSelect, onMove });
   callbacks.current = { onSelect, onMove };
   const [tileError, setTileError] = useState(false);
+
+  const shouldCluster = enableClustering ?? (!onMove && points.length > 1);
 
   useEffect(() => {
     if (!element.current) return;
@@ -99,8 +108,30 @@ export function InteractiveMap({
   useEffect(() => {
     const instance = map.current;
     if (!instance) return;
-    const group = L.layerGroup().addTo(instance);
-    for (const point of points.filter(p => validCoordinates(p.latitude, p.longitude))) {
+
+    const validPoints = points.filter(p => validCoordinates(p.latitude, p.longitude));
+    const clusterGroup = shouldCluster
+      ? new MarkerClusterGroup({
+          showCoverageOnHover: false,
+          maxClusterRadius: 48,
+          spiderfyOnMaxZoom: true,
+          iconCreateFunction(cluster) {
+            return L.divIcon({
+              html: `<div class="st-marker-cluster">${cluster.getChildCount()}</div>`,
+              className: 'st-marker-cluster-wrapper',
+              iconSize: L.point(38, 38),
+            });
+          },
+        })
+      : null;
+
+    const layerGroup: L.LayerGroup = (clusterGroup ?? L.layerGroup()) as L.LayerGroup;
+    layerGroup.addTo(instance);
+
+    let selectedMarker: L.Marker | null = null;
+    let selectedLatLng: [number, number] | null = null;
+
+    for (const point of validPoints) {
       const selected = point.id === selectedId;
       const icon =
         markerStyle === 'pill'
@@ -117,7 +148,7 @@ export function InteractiveMap({
               iconSize: [30, 30],
               iconAnchor: [15, 15],
             });
-      const marker = L.marker([point.latitude, point.longitude], { icon, title: point.name, keyboard: true }).addTo(group);
+      const marker = L.marker([point.latitude, point.longitude], { icon, title: point.name, keyboard: true });
       const popup = document.createElement('div');
       const title = document.createElement('strong');
       title.textContent = point.name;
@@ -128,31 +159,61 @@ export function InteractiveMap({
         popup.append(address);
       }
       marker.bindPopup(popup).on('click', () => callbacks.current.onSelect?.(point.id));
+      layerGroup.addLayer(marker);
+
       if (selected) {
-        instance.setView([point.latitude, point.longitude], 16);
-        marker.openPopup();
+        selectedMarker = marker;
+        selectedLatLng = [point.latitude, point.longitude];
       }
     }
+
+    if (selectedMarker && selectedLatLng) {
+      if (clusterGroup) {
+        clusterGroup.zoomToShowLayer(selectedMarker, () => {
+          selectedMarker?.openPopup();
+        });
+      } else {
+        instance.setView(selectedLatLng, 16);
+        selectedMarker.openPopup();
+      }
+    } else if (validPoints.length > 1) {
+      const bounds = L.latLngBounds(validPoints.map(p => [p.latitude, p.longitude] as [number, number]));
+      if (bounds.isValid()) {
+        instance.fitBounds(bounds, { padding: [36, 36], maxZoom: 13 });
+      }
+    }
+
     return () => {
-      group.remove();
+      layerGroup.remove();
     };
-  }, [points, selectedId, markerStyle]);
+  }, [points, selectedId, markerStyle, shouldCluster]);
 
   return (
-    <div className="interactive-map-shell">
-      <div ref={element} className="interactive-map" role="region" aria-label="Bản đồ địa điểm tương tác" />
+    <div className={cn('interactive-map-shell', className)}>
+      <div
+        ref={element}
+        className="interactive-map"
+        role="region"
+        aria-label={text('Bản đồ địa điểm tương tác', 'Interactive destination map')}
+      />
       {tileError && (
         <div className="map-tile-error" role="status">
-          Không tải được nền bản đồ. Kiểm tra kết nối hoặc mở bản đồ ngoài.
-          <button
-            type="button"
+          <span>
+            {text(
+              'Không tải được nền bản đồ. Kiểm tra kết nối hoặc mở bản đồ ngoài.',
+              'Could not load map tiles. Check your connection or open the external map.',
+            )}
+          </span>
+          <Button
+            variant="link"
+            size="sm"
             onClick={() => {
               setTileError(false);
               tiles.current?.redraw();
             }}
           >
-            Thử lại
-          </button>
+            {text('Thử lại', 'Retry')}
+          </Button>
         </div>
       )}
     </div>

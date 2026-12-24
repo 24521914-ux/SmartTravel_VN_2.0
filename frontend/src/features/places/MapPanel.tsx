@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useAppPreferences } from '../../app/providers/AppPreferences';
-import { ErrorState, Icon } from '../../shared/ui';
+import { PlaceCard } from '../../shared/patterns/PlaceCard';
+import { Button, Card, EmptyState, ErrorState, Icon, Input, Skeleton } from '../../shared/ui';
+import { Pagination } from '../../shared/ui/Pagination';
 import type { Page, Resource, TravelClient } from '../../shared/api';
 import { InteractiveMap, validCoordinates, type MapPoint } from './InteractiveMap';
 import { searchAddress, type GeocodedPlace } from './geocoding';
-import { placeImageCandidates } from './media';
 import {
   filterPlacesLocally,
   hydratePlacesWithOpenData,
@@ -22,89 +23,24 @@ import {
   getCachedMergedCatalog,
   setCachedMergedCatalog,
 } from './catalogCache';
-import './map-panel.css';
 
 export interface MapPanelProps {
   travel: TravelClient;
   busy?: boolean;
 }
 
-const PAGE_SIZE = 9;
+const PAGE_SIZE = 10;
 const idOf = (place: Resource) => String(place.place_id ?? place.id);
-const addressOf = (place: Resource) =>
-  !place.address || place.address === place.name
-    ? 'Địa chỉ chi tiết chưa được cập nhật'
-    : String(place.address);
-
-function badgeLabelFor(place: Resource): string {
-  const rawPrice = place.price_min ?? place.price_max;
-  if (rawPrice !== null && rawPrice !== undefined && rawPrice !== '' && Number.isFinite(Number(rawPrice))) {
-    const price = Number(rawPrice);
-    if (price === 0) return 'Miễn phí';
-    if (price >= 1000) return `${Math.round(price / 1000)}k`;
-    return `${price}đ`;
-  }
-  const name = String(place.name ?? '').trim();
-  if (!name) return 'Điểm đến';
-  return name.length > 14 ? `${name.slice(0, 12).trimEnd()}…` : name;
-}
-
-function buildPaginationItems(current: number, total: number): Array<number | 'ellipsis'> {
-  if (total <= 7) {
-    return Array.from({ length: total }, (_, i) => i + 1);
-  }
-  const items: Array<number | 'ellipsis'> = [1];
-  const start = Math.max(2, current - 1);
-  const end = Math.min(total - 1, current + 1);
-  if (start > 2) items.push('ellipsis');
-  for (let p = start; p <= end; p++) items.push(p);
-  if (end < total - 1) items.push('ellipsis');
-  items.push(total);
-  return items;
-}
-
-function MapCardPhoto({ place, title }: { place: Resource; title: string }) {
-  const candidates = placeImageCandidates(place);
-  const key = candidates.join('|');
-  const [idx, setIdx] = useState(0);
-
-  useEffect(() => {
-    setIdx(0);
-  }, [key]);
-
-  const src = candidates[idx] ?? '';
-  if (!src) {
-    return (
-      <div className="map-card-fallback" aria-hidden="true">
-        <Icon name="compass" size={24} />
-      </div>
-    );
-  }
-
-  return (
-    <img
-      src={src}
-      alt={title}
-      width={360}
-      height={360}
-      loading="lazy"
-      decoding="async"
-      referrerPolicy="no-referrer"
-      className="map-card-img"
-      onError={() => setIdx(curr => (curr + 1 < candidates.length ? curr + 1 : candidates.length))}
-    />
-  );
-}
 
 export function MapPanel({ travel, busy = false }: MapPanelProps) {
-  const { text } = useAppPreferences();
+  const { locale, text } = useAppPreferences();
   const [places, setPlaces] = useState<Resource[]>([]);
   const [selectedId, setSelectedId] = useState('');
   const [query, setQuery] = useState('');
   const [appliedQuery, setAppliedQuery] = useState('');
   const [cursor, setCursor] = useState<string | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
-  const [isMapExpanded, setIsMapExpanded] = useState(false);
+  const [mobileView, setMobileView] = useState<'list' | 'map'>('list');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [candidates, setCandidates] = useState<GeocodedPlace[]>([]);
@@ -114,6 +50,24 @@ export function MapPanel({ travel, busy = false }: MapPanelProps) {
   const masterPlaces = useRef<Resource[] | null>(null);
   const generation = useRef(0);
   const lookupGeneration = useRef(0);
+
+  const addressOf = (place: Resource) =>
+    !place.address || place.address === place.name
+      ? text('Địa chỉ chi tiết chưa được cập nhật', 'Detailed address not updated')
+      : String(place.address);
+
+  const badgeLabelFor = (place: Resource): string => {
+    const rawPrice = place.price_min ?? place.price_max;
+    if (rawPrice !== null && rawPrice !== undefined && rawPrice !== '' && Number.isFinite(Number(rawPrice))) {
+      const price = Number(rawPrice);
+      if (price === 0) return text('Miễn phí', 'Free');
+      if (price >= 1000) return `${Math.round(price / 1000)}k`;
+      return `${price}đ`;
+    }
+    const name = String((locale === 'en' ? place.name_en ?? place.name : place.name_vi ?? place.name) ?? '').trim();
+    if (!name) return text('Điểm đến', 'Place');
+    return name.length > 14 ? `${name.slice(0, 12).trimEnd()}…` : name;
+  };
 
   async function loadPlaces(search = '', nextCursor?: string) {
     const request = ++generation.current;
@@ -128,7 +82,7 @@ export function MapPanel({ travel, busy = false }: MapPanelProps) {
       setCurrentPage(1);
     }
     try {
-      if (!nextCursor && masterPlaces.current) {
+      if (!nextCursor && !search && masterPlaces.current) {
         const filtered = filterPlacesLocally(masterPlaces.current, { query: search });
         if (request !== generation.current) return;
         setPlaces(filtered);
@@ -138,7 +92,7 @@ export function MapPanel({ travel, busy = false }: MapPanelProps) {
         return;
       }
 
-      if (!nextCursor) {
+      if (!nextCursor && !search) {
         const cached = getCachedMergedCatalog(travel);
         if (cached) {
           masterPlaces.current = cached.places;
@@ -183,7 +137,6 @@ export function MapPanel({ travel, busy = false }: MapPanelProps) {
         }
 
         if (initialHydrated.length > 0) {
-          // Render initial page of cards + markers right away, then hydrate full catalog in background
           setPlaces(initialHydrated);
           setSelectedId(prev => (prev && initialHydrated.some(p => idOf(p) === prev) ? prev : idOf(initialHydrated[0])));
           setCursor(null);
@@ -275,7 +228,14 @@ export function MapPanel({ travel, busy = false }: MapPanelProps) {
       const items = await searchAddress(query);
       if (request !== lookupGeneration.current) return;
       setCandidates(items);
-      if (!items.length) setLookupMessage('Không tìm thấy địa chỉ tại Việt Nam. Thử thêm tỉnh/thành.');
+      if (!items.length) {
+        setLookupMessage(
+          text(
+            'Không tìm thấy địa chỉ tại Việt Nam. Thử thêm tỉnh/thành.',
+            'No matching address found in Vietnam. Try adding the province/city.',
+          ),
+        );
+      }
     } catch (err) {
       if (request === lookupGeneration.current) setLookupMessage((err as Error).message);
     } finally {
@@ -289,13 +249,13 @@ export function MapPanel({ travel, busy = false }: MapPanelProps) {
         .filter(p => validCoordinates(p.latitude, p.longitude))
         .map(p => ({
           id: idOf(p),
-          name: String(p.name ?? 'Địa điểm'),
+          name: String((locale === 'en' ? p.name_en ?? p.name : p.name_vi ?? p.name) ?? text('Địa điểm', 'Place')),
           address: addressOf(p),
           latitude: Number(p.latitude),
           longitude: Number(p.longitude),
           badgeLabel: badgeLabelFor(p),
         })),
-    [places],
+    [places, locale],
   );
 
   const totalPages = Math.max(1, Math.ceil(places.length / PAGE_SIZE));
@@ -332,224 +292,289 @@ export function MapPanel({ travel, busy = false }: MapPanelProps) {
     }
   };
 
-  return (
-    <div className="map-view-layout">
-      {/* ── Centered Pill Search Bar (No Price / Time of Day Filter Row) ── */}
-      <header className="map-top-bar">
-        <div className="map-shell-wrap map-top-bar-inner">
-          <h1 className="map-dir-title">{text('Bản đồ', 'Map')}</h1>
+  const selectPlaceFromList = (pid: string, switchToMapOnMobile = false) => {
+    setExternal(null);
+    setSelectedId(pid);
+    if (switchToMapOnMobile) setMobileView('map');
+  };
 
-          <form className="map-search" onSubmit={submit}>
-            <input
-              type="search"
-              aria-label="Tìm tên địa điểm hoặc địa chỉ"
-              placeholder={text('Tên địa điểm hoặc địa chỉ, ví dụ: Cầu Rồng, Đà Nẵng', 'Place name or address, e.g. Dragon Bridge')}
-              value={query}
-              maxLength={1024}
-              onChange={e => {
-                setQuery(e.target.value);
-                lookupGeneration.current++;
-                setLookupBusy(false);
-                setCandidates([]);
-                setLookupMessage('');
-              }}
-            />
-            <span className="map-search-divider" aria-hidden="true" />
-            <button
-              className="map-lookup-btn"
-              disabled={lookupBusy || busy || loading || query.trim().length < 3}
+  return (
+    <div data-ui-v2 className="map-view-layout flex min-h-[calc(100dvh-64px)] flex-col bg-[var(--color-background)] lg:min-h-[calc(100dvh-80px)]">
+      {/* Compact Top Search Header */}
+      <header className="border-b border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-4 sm:px-6">
+        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <h1 className="m-0 text-[22px] leading-[30px] font-bold tracking-[-0.02em] text-[var(--color-heading)]">
+              {text('Bản đồ', 'Map')}
+            </h1>
+            <span className="text-[13px] font-medium tabular-nums text-[var(--color-text-secondary)]" aria-live="polite">
+              {places.length} {text('địa điểm', 'places')}
+            </span>
+          </div>
+
+          <form className="flex w-full flex-wrap items-center gap-2 lg:w-auto lg:flex-1 lg:max-w-[720px]" onSubmit={submit}>
+            <div className="min-w-[200px] flex-1">
+              <Input
+                type="search"
+                aria-label={text('Tìm tên địa điểm hoặc địa chỉ', 'Search place name or address')}
+                placeholder={text('Tên địa điểm hoặc địa chỉ, ví dụ: Cầu Rồng, Đà Nẵng', 'Place name or address, e.g. Dragon Bridge')}
+                value={query}
+                maxLength={1024}
+                onChange={e => {
+                  setQuery(e.target.value);
+                  lookupGeneration.current++;
+                  setLookupBusy(false);
+                  setCandidates([]);
+                  setLookupMessage('');
+                }}
+              />
+            </div>
+            <Button
+              variant="outline"
+              size="md"
               type="button"
+              disabled={lookupBusy || busy || loading || query.trim().length < 3}
               onClick={() => void lookup()}
             >
-              {text('Tra địa chỉ trên bản đồ', 'Tra địa chỉ trên bản đồ')}
-            </button>
-            <button
-              className="map-submit-btn"
-              disabled={loading || busy}
+              {text('Tra địa chỉ trên bản đồ', 'Lookup address')}
+            </Button>
+            <Button
+              variant="primary"
+              size="md"
               type="submit"
-              aria-label="Tìm"
+              icon="search"
+              disabled={loading || busy}
+              aria-label={text('Tìm', 'Search')}
             >
-              <Icon name="search" size={16} />
-              <span className="map-submit-label">{text('Tìm', 'Search')}</span>
-            </button>
+              {text('Tìm', 'Search')}
+            </Button>
           </form>
 
-          <div className="map-top-meta" aria-live="polite">
-            <span>{places.length} {text('địa điểm', 'places')}</span>
+          {/* Mobile view switcher */}
+          <div className="flex w-full items-center gap-2 lg:hidden" role="group" aria-label={text('Chế độ xem', 'View mode')}>
+            <Button
+              variant={mobileView === 'list' ? 'secondary' : 'outline'}
+              size="sm"
+              icon="layers"
+              aria-pressed={mobileView === 'list'}
+              onClick={() => setMobileView('list')}
+              className="flex-1"
+            >
+              {text('Danh sách', 'List')}
+            </Button>
+            <Button
+              variant={mobileView === 'map' ? 'secondary' : 'outline'}
+              size="sm"
+              icon="map"
+              aria-pressed={mobileView === 'map'}
+              onClick={() => setMobileView('map')}
+              className="flex-1"
+            >
+              {text('Bản đồ', 'Map')}
+            </Button>
           </div>
         </div>
       </header>
 
-      <div className="map-shell-wrap map-workspace-body">
-        {error && <ErrorState message={error} onRetry={() => void loadPlaces(appliedQuery)} />}
-        {lookupBusy && <p className="map-status-note" role="status">Đang tra địa chỉ…</p>}
-        {lookupMessage && <p className="map-status-note" role="status">{lookupMessage}</p>}
+      {/* Alerts & Photon opt-in results */}
+      {(error || lookupBusy || lookupMessage || candidates.length > 0) && (
+        <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-3 px-4 pt-4 sm:px-6">
+          {error && <ErrorState message={error} onRetry={() => void loadPlaces(appliedQuery)} />}
+          {lookupBusy && (
+            <p className="m-0 text-[14px] text-[var(--color-text-secondary)]" role="status">
+              {text('Đang tra địa chỉ…', 'Looking up address…')}
+            </p>
+          )}
+          {lookupMessage && (
+            <p className="m-0 text-[14px] text-[var(--color-text-secondary)]" role="status">
+              {lookupMessage}
+            </p>
+          )}
+          {candidates.length > 0 && (
+            <Card
+              kind="panel"
+              role="region"
+              aria-label={text('Kết quả tra cứu địa chỉ', 'Address lookup results')}
+              className="flex flex-col gap-3 p-4"
+            >
+              <div>
+                <strong className="text-[15px] text-[var(--color-heading)]">
+                  {text('Kết quả tra cứu trên bản đồ', 'Map lookup results')}
+                </strong>
+                <p className="m-0 text-[13px] text-[var(--color-text-secondary)]">
+                  {text(
+                    'Chọn kết quả để xem ghim. Các kết quả này chưa được lưu vào danh sách địa điểm.',
+                    'Choose a result to preview the pin. These results are not saved to the catalog.',
+                  )}
+                </p>
+              </div>
+              <div className="location-candidates flex max-h-[220px] flex-col gap-2 overflow-y-auto">
+                {candidates.map(item => (
+                  <Button
+                    key={item.id}
+                    variant="outline"
+                    size="md"
+                    className="h-auto justify-start py-2.5 text-left"
+                    onClick={() => {
+                      setExternal(item);
+                      setMobileView('map');
+                    }}
+                  >
+                    <div className="flex flex-col items-start">
+                      <strong className="text-[14px] font-semibold text-[var(--color-heading)]">{item.name}</strong>
+                      <span className="text-[13px] font-normal text-[var(--color-text-secondary)]">{item.address}</span>
+                    </div>
+                  </Button>
+                ))}
+              </div>
+              <p className="m-0 text-[12px] text-[var(--color-text-secondary)]">
+                {text('Dữ liệu', 'Data')} ©{' '}
+                <a className="text-[var(--color-link)] underline" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">
+                  OpenStreetMap
+                </a>{' '}
+                · {text('Tra cứu bởi', 'Geocoding by')}{' '}
+                <a className="text-[var(--color-link)] underline" href="https://photon.komoot.io" target="_blank" rel="noreferrer">
+                  Photon
+                </a>
+              </p>
+            </Card>
+          )}
+        </div>
+      )}
 
-        {candidates.length > 0 && (
-          <section className="location-editor" aria-label="Kết quả tra cứu địa chỉ">
-            <strong>Kết quả tra cứu trên bản đồ</strong>
-            <p>Chọn kết quả để xem ghim. Các kết quả này chưa được lưu vào danh sách địa điểm.</p>
-            <div className="location-candidates">
-              {candidates.map(item => (
-                <button type="button" key={item.id} onClick={() => setExternal(item)}>
-                  <strong>{item.name}</strong>
-                  <br />
-                  {item.address}
-                </button>
+      {/* Split Workspace: 1-col compact PlaceCard list + Sticky Full-Height Map */}
+      <div className="mx-auto grid w-full max-w-[1440px] flex-1 grid-cols-1 lg:grid-cols-[420px_minmax(0,1fr)] xl:grid-cols-[460px_minmax(0,1fr)] lg:items-start">
+        <div
+          className={`flex flex-col gap-3 px-4 py-4 sm:px-6 lg:px-5 ${mobileView === 'map' ? 'hidden lg:flex' : 'flex'}`}
+          aria-label={text('Danh sách địa điểm trên bản đồ', 'Map places list')}
+          aria-busy={loading}
+        >
+          {loading && places.length === 0 ? (
+            <div className="flex flex-col gap-3">
+              {[0, 1, 2, 3].map(n => (
+                <Skeleton key={n} className="h-[116px] w-full rounded-[20px]" />
               ))}
             </div>
-            <p>
-              Dữ liệu © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> · Tra cứu bởi{' '}
-              <a href="https://photon.komoot.io" target="_blank" rel="noreferrer">Photon</a>
-            </p>
-          </section>
-        )}
-
-        {/* ── 2-Column Split Directory (3×3 Square Photo Cards + Dark-Bordered Expandable Map) ── */}
-        <div className={`map-columns ${isMapExpanded ? 'is-map-expanded' : ''}`}>
-          <div className="map-results-panel">
-            <div className="map-results" aria-label="Danh sách địa điểm trên bản đồ" aria-busy={loading}>
-              {!places.length && !loading && !error && (
-                <p className="map-empty-note">Chưa tìm thấy địa điểm trong hệ thống. Bạn có thể tra địa chỉ trên bản đồ.</p>
+          ) : !places.length && !loading && !error ? (
+            <EmptyState
+              variant="compact"
+              icon="compass"
+              title={text('Chưa tìm thấy địa điểm', 'No places found')}
+              description={text(
+                'Bạn có thể thử từ khóa khác hoặc bấm “Tra địa chỉ trên bản đồ”.',
+                'Try another keyword or use “Lookup address”.',
               )}
+            />
+          ) : (
+            <div className="flex flex-col gap-3">
               {pagedPlaces.map(p => {
                 const pid = idOf(p);
                 const isSelected = !external && pid === selectedId;
-                const title = String(p.name ?? 'Địa điểm');
                 return (
-                  <article key={pid} className={`map-place ${isSelected ? 'is-selected' : ''}`}>
-                    <div
-                      className="map-card-media"
-                      onClick={() => {
-                        setExternal(null);
-                        setSelectedId(pid);
-                      }}
-                    >
-                      <MapCardPhoto place={p} title={title} />
-                    </div>
-                    <h3>{title}</h3>
-                    <p>{addressOf(p)}</p>
-                    <button
-                      type="button"
-                      className="map-locate-btn"
-                      onClick={() => {
-                        setExternal(null);
-                        setSelectedId(pid);
-                      }}
-                    >
-                      Xem vị trí
-                    </button>
-                  </article>
+                  <PlaceCard
+                    key={pid}
+                    place={p}
+                    variant="compact"
+                    selected={isSelected}
+                    className="map-place"
+                    onSelect={() => selectPlaceFromList(pid, true)}
+                    footerSlot={
+                      <Button
+                        variant="subtle"
+                        size="sm"
+                        icon="pin"
+                        onClick={e => {
+                          e.stopPropagation();
+                          selectPlaceFromList(pid, true);
+                        }}
+                      >
+                        {text('Xem vị trí', 'Locate')}
+                      </Button>
+                    }
+                  />
                 );
               })}
             </div>
+          )}
 
-            {totalPages > 1 && (
-              <nav className="map-pagination" aria-label={text('Phân trang bản đồ', 'Map pagination')}>
-                <button
-                  type="button"
-                  className="map-page-btn"
-                  disabled={safePage <= 1}
-                  onClick={() => setCurrentPage(curr => Math.max(1, curr - 1))}
-                  aria-label={text('Trang trước', 'Previous page')}
-                >
-                  <Icon name="arrowLeft" size={13} />
-                </button>
-                {buildPaginationItems(safePage, totalPages).map((entry, idx) =>
-                  entry === 'ellipsis' ? (
-                    <span key={`ell-${idx}`} className="map-page-ellipsis" aria-hidden="true">…</span>
-                  ) : (
-                    <button
-                      key={entry}
-                      type="button"
-                      className={`map-page-btn ${safePage === entry ? 'is-active' : ''}`}
-                      onClick={() => setCurrentPage(entry)}
-                      aria-current={safePage === entry ? 'page' : undefined}
-                    >
-                      {entry}
-                    </button>
-                  ),
-                )}
-                <button
-                  type="button"
-                  className="map-page-btn"
-                  disabled={safePage >= totalPages}
-                  onClick={() => setCurrentPage(curr => Math.min(totalPages, curr + 1))}
-                  aria-label={text('Trang sau', 'Next page')}
-                >
-                  <Icon name="arrow" size={13} />
-                </button>
-              </nav>
-            )}
+          <Pagination
+            currentPage={safePage}
+            totalPages={totalPages}
+            onPageChange={setCurrentPage}
+            ariaLabel={text('Phân trang bản đồ', 'Map pagination')}
+            className="pt-2"
+          />
 
-            {cursor && (
-              <div className="map-load-more">
-                <button
-                  type="button"
-                  className="btn-secondary"
-                  disabled={loading || busy}
-                  onClick={() => void loadPlaces(appliedQuery, cursor)}
-                >
-                  Xem thêm địa điểm
-                </button>
-              </div>
-            )}
+          {cursor && (
+            <div className="flex justify-center pt-1">
+              <Button
+                variant="outline"
+                size="md"
+                disabled={loading || busy}
+                onClick={() => void loadPlaces(appliedQuery, cursor)}
+              >
+                {text('Xem thêm địa điểm', 'Load more places')}
+              </Button>
+            </div>
+          )}
+        </div>
+
+        <section
+          className={`map-preview flex flex-col border-[var(--color-border)] bg-[var(--color-surface)] lg:sticky lg:top-[80px] lg:h-[calc(100vh-80px)] lg:border-l ${mobileView === 'list' ? 'hidden lg:flex' : 'flex'}`}
+          aria-label={text('Vị trí địa điểm', 'Place location')}
+        >
+          <div className="min-h-[440px] flex-1 lg:min-h-0">
+            <InteractiveMap
+              points={mapPoints}
+              selectedId={active?.id}
+              zoomPosition="topright"
+              markerStyle="pill"
+              enableClustering={true}
+              onSelect={handleMarkerSelect}
+              className="h-full rounded-none border-0"
+            />
           </div>
 
-          <section className="map-preview" aria-label="Vị trí địa điểm">
-            <div className="map-frame">
-              <button
-                type="button"
-                className="map-expand-btn"
-                aria-expanded={isMapExpanded}
-                onClick={() => setIsMapExpanded(prev => !prev)}
-                aria-label={isMapExpanded ? text('Thu gọn bản đồ', 'Collapse map') : text('Mở rộng bản đồ', 'Expand map')}
-              >
-                <Icon name={isMapExpanded ? 'arrow' : 'arrowLeft'} size={14} />
-                <span>{isMapExpanded ? text('Thu gọn bản đồ', 'Collapse map') : text('Mở rộng bản đồ', 'Expand map')}</span>
-              </button>
-
-              <InteractiveMap
-                points={mapPoints}
-                selectedId={active?.id}
-                zoomPosition="topright"
-                markerStyle="pill"
-                onSelect={handleMarkerSelect}
-              />
-            </div>
-
-            <div className="map-preview-header">
-              <div>
-                <h2>
-                  {active || selected
-                    ? `Vị trí: ${active?.name ?? String(selected?.name ?? '')}`
-                    : 'Bản đồ Việt Nam'}
-                </h2>
-                {active && (
-                  <>
-                    <p>{active.address}</p>
-                    <p>
-                      Vĩ độ {active.latitude.toFixed(6)} · Kinh độ {active.longitude.toFixed(6)}
-                    </p>
-                  </>
-                )}
-                {!active && selected && (
-                  <p>Địa điểm chưa có tọa độ hợp lệ. Quản trị viên cần cập nhật vị trí.</p>
-                )}
-              </div>
+          <div className="map-preview-header flex flex-wrap items-center justify-between gap-3 border-t border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3 sm:px-5">
+            <div className="min-w-0 flex-1">
+              <h2 className="m-0 truncate text-[16px] leading-[22px] font-bold text-[var(--color-heading)]">
+                {active || selected
+                  ? text(
+                      `Vị trí: ${active?.name ?? String(selected?.name ?? '')}`,
+                      `Location: ${active?.name ?? String(selected?.name ?? '')}`,
+                    )
+                  : text('Bản đồ Việt Nam', 'Vietnam Map')}
+              </h2>
               {active && (
-                <a
-                  className="map-osm-link"
-                  href={`https://www.openstreetmap.org/?mlat=${active.latitude}&mlon=${active.longitude}#map=16/${active.latitude}/${active.longitude}`}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  <Icon name="map" size={15} /> Mở OpenStreetMap ↗
-                </a>
+                <>
+                  <p className="m-0 truncate text-[13px] text-[var(--color-text-secondary)]">{active.address}</p>
+                  <p className="m-0 text-[12px] tabular-nums text-[var(--color-text-secondary)]">
+                    {text('Vĩ độ', 'Lat')} {active.latitude.toFixed(6)} · {text('Kinh độ', 'Lon')} {active.longitude.toFixed(6)}
+                  </p>
+                </>
+              )}
+              {!active && selected && (
+                <p className="m-0 text-[13px] text-[var(--color-text-secondary)]">
+                  {text(
+                    'Địa điểm chưa có tọa độ hợp lệ. Quản trị viên cần cập nhật vị trí.',
+                    'This place does not have valid coordinates yet.',
+                  )}
+                </p>
               )}
             </div>
-          </section>
-        </div>
+            {active && (
+              <a
+                className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-[12px] border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-3 text-[13px] font-semibold text-[var(--color-link)] no-underline transition-colors hover:bg-[var(--selection-bg)]"
+                href={`https://www.openstreetmap.org/?mlat=${active.latitude}&mlon=${active.longitude}#map=16/${active.latitude}/${active.longitude}`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                <Icon name="map" size={15} />
+                <span>{text('Mở OpenStreetMap ↗', 'OpenStreetMap ↗')}</span>
+              </a>
+            )}
+          </div>
+        </section>
       </div>
     </div>
   );
