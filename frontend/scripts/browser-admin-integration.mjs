@@ -39,6 +39,12 @@ async function complete(section) {
 async function findRecord(section, name) {
   const row = section.locator('tr').filter({ hasText: name });
   for (let i = 0; i < 100 && !await row.count(); i++) {
+    const next = section.getByRole('button', { name: 'Sau', exact: true });
+    if (await next.count() && await next.isEnabled()) {
+      await next.click();
+      await page.waitForTimeout(100);
+      continue;
+    }
     const more = section.getByRole('button', { name: 'Xem thêm', exact: true });
     assert.equal(await more.count(), 1, 'Created catalog record missing');
     await more.click(); await complete(section);
@@ -61,17 +67,31 @@ try {
   const businessRole = roleDialog.locator('label').filter({ hasText: 'BUSINESS' }).getByRole('checkbox');
   const originalRole = await businessRole.isChecked();
   await businessRole.click();
-  await roleDialog.getByRole('button', { name: 'Lưu vai trò', exact: true }).click(); await complete(users);
+  await roleDialog.getByRole('button', { name: 'Lưu vai trò', exact: true }).click();
+  await roleDialog.waitFor({ state: 'hidden' });
+  await complete(users);
   await userRow.getByRole('button', { name: 'Phân quyền', exact: true }).click();
   const businessRoleRestore = page.getByRole('dialog').locator('label').filter({ hasText: 'BUSINESS' }).getByRole('checkbox');
   if ((await businessRoleRestore.isChecked()) !== originalRole) await businessRoleRestore.click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Lưu vai trò', exact: true }).click(); await complete(users); checks.push('admin roles update/restore');
+  await page.getByRole('dialog').getByRole('button', { name: 'Lưu vai trò', exact: true }).click();
+  await page.getByRole('dialog').waitFor({ state: 'hidden' });
+  await complete(users); checks.push('admin roles update/restore');
+  if (await userRow.getByRole('button', { name: 'Mở khóa tài khoản', exact: true }).count()) {
+    await userRow.getByRole('button', { name: 'Mở khóa tài khoản', exact: true }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Mở khóa tài khoản', exact: true }).click();
+    await page.getByRole('dialog').waitFor({ state: 'hidden' });
+    await complete(users);
+  }
   await userRow.getByRole('button', { name: 'Khóa tài khoản', exact: true }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Khóa tài khoản', exact: true }).click(); await complete(users);
-  await userRow.getByText('DISABLED', { exact: false }).waitFor();
+  await page.getByRole('dialog').getByRole('button', { name: 'Khóa tài khoản', exact: true }).click();
+  await page.getByRole('dialog').waitFor({ state: 'hidden' });
+  await complete(users);
+  await userRow.getByText(/DISABLED|ĐÃ KHÓA/).waitFor();
   await userRow.getByRole('button', { name: 'Mở khóa tài khoản', exact: true }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Mở khóa tài khoản', exact: true }).click(); await complete(users);
-  await userRow.getByText('ACTIVE', { exact: false }).waitFor(); checks.push('admin user disable/enable');
+  await page.getByRole('dialog').getByRole('button', { name: 'Mở khóa tài khoản', exact: true }).click();
+  await page.getByRole('dialog').waitFor({ state: 'hidden' });
+  await complete(users);
+  await userRow.getByText(/ACTIVE|HOẠT ĐỘNG/).waitFor(); checks.push('admin user disable/enable');
   const ingestion = page.locator('.admin-ingestion-console');
   await ingestion.getByRole('button', { name: 'Tạo nguồn dữ liệu', exact: true }).click();
   const sourceName = `Integration source ${Date.now()}`;
@@ -81,12 +101,16 @@ try {
   await srcDialog.getByLabel(/^Tham chiếu bí mật/).fill('none');
   await srcDialog.getByLabel('Phiên bản giấy phép', { exact: true }).fill('synthetic-v1');
   await srcDialog.getByLabel('Cho phép lưu trữ', { exact: true }).click();
-  await srcDialog.getByRole('button', { name: 'Lưu nguồn dữ liệu', exact: true }).click(); await complete(ingestion);
+  await srcDialog.getByRole('button', { name: 'Lưu nguồn dữ liệu', exact: true }).click();
+  await srcDialog.waitFor({ state: 'hidden' });
+  await complete(ingestion);
   const srcRow = ingestion.locator('tr').filter({ hasText: sourceName });
   await srcRow.waitFor(); checks.push('source create/read');
   await srcRow.getByRole('button', { name: 'Sửa', exact: true }).click();
   await page.getByRole('dialog').getByLabel('Tên nguồn', { exact: true }).fill(sourceName + ' updated');
-  await page.getByRole('dialog').getByRole('button', { name: 'Lưu nguồn dữ liệu', exact: true }).click(); await complete(ingestion); checks.push('source update');
+  await page.getByRole('dialog').getByRole('button', { name: 'Lưu nguồn dữ liệu', exact: true }).click();
+  await page.getByRole('dialog').waitFor({ state: 'hidden' });
+  await complete(ingestion); checks.push('source update');
   await ingestion.locator('tr').filter({ hasText: sourceName + ' updated' }).getByRole('button', { name: 'Xem chi tiết', exact: true }).click();
   await ingestion.getByRole('button', { name: 'Thu hồi quyền sử dụng nguồn', exact: true }).click(); await complete(ingestion);
   await ingestion.getByRole('button', { name: 'Cho phép sử dụng nguồn', exact: true }).click(); await complete(ingestion); checks.push('source revoke/permit');
@@ -157,16 +181,22 @@ try {
       await page.getByRole('listbox').locator('[role="option"][data-value="SERVICE"]').click();
       await sheet.getByLabel('Giá (VND)', { exact: true }).fill('0');
     }
-    await sheet.getByRole('button', { name: 'Lưu danh mục', exact: true }).click(); await complete(catalog);
+    await sheet.getByRole('button', { name: 'Lưu danh mục', exact: true }).click();
+    await sheet.waitFor({ state: 'hidden' });
+    await complete(catalog);
     const original = `Integration ${kind} ${suffix}`, updated = `${original} updated`;
     let row = await findRecord(catalog, original);
     await row.getByRole('button', { name: 'Chi tiết / sửa', exact: true }).click();
     await page.getByRole('dialog').getByLabel(field, { exact: true }).fill(updated);
-    await page.getByRole('dialog').getByRole('button', { name: 'Lưu danh mục', exact: true }).click(); await complete(catalog);
+    await page.getByRole('dialog').getByRole('button', { name: 'Lưu danh mục', exact: true }).click();
+    await page.getByRole('dialog').waitFor({ state: 'hidden' });
+    await complete(catalog);
     row = await findRecord(catalog, updated);
     await row.getByRole('button', { name: 'Chi tiết / sửa', exact: true }).click();
     await page.getByRole('dialog').getByLabel(field, { exact: true }).fill(original);
-    await page.getByRole('dialog').getByRole('button', { name: 'Lưu danh mục', exact: true }).click(); await complete(catalog);
+    await page.getByRole('dialog').getByRole('button', { name: 'Lưu danh mục', exact: true }).click();
+    await page.getByRole('dialog').waitFor({ state: 'hidden' });
+    await complete(catalog);
     created.push([kind, original]); checks.push(`${kind}: create/read/update`);
   }
   for (const [kind, name] of created.reverse()) {
@@ -178,6 +208,7 @@ try {
     const removing = page.waitForResponse(r => r.request().method() === 'DELETE' && new URL(r.url()).pathname.includes(`/admin/${kind}/`));
     await row.getByRole('button', { name: 'Xóa', exact: true }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Xác nhận xóa', exact: true }).click();
+    await page.getByRole('dialog').waitFor({ state: 'hidden' });
     const previous = await (await beforeDeleting).json();
     const deleted = await removing; assert.equal(deleted.status(), 204); await complete(catalog);
     const detailPath = new URL(deleted.url()).pathname;
@@ -211,18 +242,22 @@ try {
   await page.goto(`${origin}/dong-gop`);
   const contribution = page.getByRole('region', { name: 'Đóng góp dữ liệu', exact: true });
   await contribution.waitFor(); await complete(contribution);
+  const legacyDetails = contribution.locator('details').filter({ hasText: 'Đề xuất chỉnh sửa thông tin địa điểm có sẵn' });
+  if (await legacyDetails.count() && await legacyDetails.getAttribute('open') === null) {
+    await legacyDetails.locator('summary').click();
+  }
   const name = `Integration contribution ${suffix}`;
   await contribution.getByLabel('Tên địa điểm đề xuất').fill(name);
   await contribution.getByLabel('Vĩ độ', { exact: true }).fill('10.7769');
   await contribution.getByLabel('Kinh độ', { exact: true }).fill('106.7009');
   await contribution.getByRole('button', { name: 'Gửi đóng góp', exact: true }).click(); await complete(contribution);
   const row = contribution.locator('article').filter({ has: page.getByRole('heading', { name, exact: true }) });
-  await row.getByText('Trạng thái: PENDING', { exact: true }).waitFor();
+  await row.getByText(/Trạng thái: (PENDING|CHỜ DUYỆT)/).waitFor();
   await row.getByRole('button', { name: 'Sửa đóng góp', exact: true }).click();
   await contribution.getByLabel('Vĩ độ', { exact: true }).fill('10.777');
   await contribution.getByRole('button', { name: 'Lưu đóng góp', exact: true }).click(); await complete(contribution); checks.push('contribution edit pending');
   await row.getByRole('button', { name: 'Rút đóng góp', exact: true }).click(); await complete(contribution);
-  await row.getByText('Trạng thái: WITHDRAWN', { exact: true }).waitFor(); checks.push('contribution ADD pending/withdraw');
+  await row.getByText(/Trạng thái: (WITHDRAWN|ĐÃ RÚT)/).waitFor(); checks.push('contribution ADD pending/withdraw');
   const appliedName = `P03 integration applied ${suffix}`;
   await contribution.getByLabel('Tên địa điểm đề xuất').fill(appliedName);
   // P02 provisions an actual geographic boundary around Da Nang only.
@@ -240,12 +275,16 @@ try {
   await pending.getByRole('button', { name: 'Duyệt', exact: true }).click(); await complete(moderation);
   await logout(); await login('u1');
   await page.goto(`${origin}/dong-gop`);
+  await contribution.waitFor(); await complete(contribution);
+  if (await legacyDetails.count() && await legacyDetails.getAttribute('open') === null) {
+    await legacyDetails.locator('summary').click();
+  }
   const applied = contribution.locator('article').filter({ has: page.getByRole('heading', { name: appliedName, exact: true }) });
-  for (let attempt = 0; attempt < 60 && !await applied.getByText('Trạng thái: APPLIED', { exact: true }).count(); attempt++) {
-    assert.equal(await applied.getByText('Trạng thái: APPLY_FAILED', { exact: true }).count(), 0, 'Catalog rejected the contribution');
+  for (let attempt = 0; attempt < 60 && !await applied.getByText(/Trạng thái: (APPLIED|ĐÃ ÁP DỤNG)/).count(); attempt++) {
+    assert.equal(await applied.getByText(/Trạng thái: APPLY_FAILED/).count(), 0, 'Catalog rejected the contribution');
     await page.waitForTimeout(500); await contribution.getByRole('button', { name: 'Cập nhật trạng thái đóng góp', exact: true }).click(); await complete(contribution);
   }
-  await applied.getByText('Trạng thái: APPLIED', { exact: true }).waitFor(); checks.push('admin contribution approve/async APPLIED');
+  await applied.getByText(/Trạng thái: (APPLIED|ĐÃ ÁP DỤNG)/).waitFor(); checks.push('admin contribution approve/async APPLIED');
   assert.deepEqual(failures, []);
   assert.deepEqual(requests.filter(r => r.status >= 400), [], 'Gateway API errors');
   console.log(`PASS admin/contribution browser: ${checks.length} checks; ${requests.length} real Gateway requests; 0 API errors; 0 page errors`);

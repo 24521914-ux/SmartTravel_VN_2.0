@@ -19,14 +19,17 @@ const cardVariants = cva(
 );
 
 export interface CardProps
-  extends HTMLAttributes<HTMLDivElement>,
-    VariantProps<typeof cardVariants> {}
+  extends HTMLAttributes<HTMLElement>,
+    VariantProps<typeof cardVariants> {
+  as?: 'div' | 'article';
+}
 
-export const Card = forwardRef<HTMLDivElement, CardProps>(function Card(
-  { kind = 'panel', className, ...props },
+export const Card = forwardRef<HTMLElement, CardProps>(function Card(
+  { as = 'div', kind = 'panel', className, ...props },
   ref,
 ) {
-  return <div ref={ref} className={cn(cardVariants({ kind }), className)} {...props} />;
+  const Component = as;
+  return <Component ref={ref as any} className={cn(cardVariants({ kind }), className)} {...props} />;
 });
 
 export function CardHeader({ className, ...props }: HTMLAttributes<HTMLDivElement>) {

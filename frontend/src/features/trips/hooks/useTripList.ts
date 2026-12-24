@@ -117,7 +117,13 @@ export function useTripList(travel: TravelClient, locale: 'vi' | 'en') {
   const clearPendingTemplate = useCallback(() => setPendingTemplate(null), []);
 
   const createTrip = useCallback(async (payload: TripCreatePayload): Promise<Resource> => {
-    const { initialDestination, ...body } = payload;
+    const { initialDestination, budget, ...rest } = payload;
+    const body: Resource = {
+      ...rest,
+      timezone: 'Asia/Ho_Chi_Minh',
+      currency: 'VND',
+      ...(budget !== null && Number.isFinite(budget) ? { budget } : {}),
+    };
     const created = await travel.mutate<Resource>('trip', '/me/trips', body, 'POST');
     const createdId = String(created.trip_id ?? created.id ?? '');
     if (createdId && initialDestination) {

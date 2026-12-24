@@ -150,9 +150,15 @@ try {
   assert.equal(await unread.count(), beforeRead - 1, 'Only the confirmed notification may become read');
   mark('notifications', '503 retains unread state; real PATCH marks exactly one notification read');
   await navigate('Khám phá'); await idle();
+  await page.locator('.journey-destinations').first().waitFor();
   const fixtures = page.locator('.journey-data-note');
-  if (await fixtures.count()) await fixtures.locator('summary').click();
-  await page.getByRole('button', { name: 'Xem chi tiết', exact: true }).first().click(); await idle();
+  if (await fixtures.count()) {
+    await fixtures.locator('summary').click();
+    await fixtures.getByRole('button', { name: 'Xem chi tiết', exact: true }).first().click();
+  } else {
+    await page.getByRole('button', { name: 'Xem chi tiết', exact: true }).first().click();
+  }
+  await idle();
   await page.getByRole('heading', { name: 'Đánh giá', exact: true }).waitFor();
   await page.getByRole('button', { name: /^(Lưu yêu thích|Đã lưu yêu thích)$/ }).click(); await idle();
   await page.getByRole('button', { name: /^(Lưu yêu thích|Đã lưu yêu thích)$/ }).click(); await idle();
@@ -161,31 +167,36 @@ try {
   await page.getByRole('button', { name: 'Tạo bộ sưu tập', exact: true }).click();
   const createColDialog = page.getByRole('dialog');
   await createColDialog.getByLabel('Tên bộ sưu tập', { exact: true }).fill(name);
-  await createColDialog.getByRole('button', { name: 'Tạo bộ sưu tập', exact: true }).click(); await idle();
+  await createColDialog.getByRole('button', { name: 'Tạo bộ sưu tập', exact: true }).click();
+  await createColDialog.waitFor({ state: 'hidden' });
+  await idle();
   await createdArticle(name);
   await navigate('Chuyến đi');
-  await page.getByRole('button', { name: '+ Chuyến đi mới', exact: true }).first().click();
-  await page.getByLabel('Tên chuyến đi', { exact: true }).fill(name);
-  await page.getByLabel('Ngày bắt đầu', { exact: true }).fill('2026-12-01');
-  await page.getByLabel('Ngày kết thúc', { exact: true }).fill('2026-12-02');
-  await page.getByLabel('Ngân sách dự kiến', { exact: true }).fill('2000000');
-  await page.getByRole('button', { name: 'Tạo chuyến đi', exact: true }).click(); await idle();
+  await page.getByRole('button', { name: 'Tạo chuyến đi', exact: true }).first().click();
+  const createTripDialog = page.getByRole('dialog');
+  await createTripDialog.getByLabel('Tên chuyến đi', { exact: true }).fill(name);
+  await createTripDialog.getByLabel('Ngày bắt đầu', { exact: true }).fill('2026-12-01');
+  await createTripDialog.getByLabel('Ngày kết thúc', { exact: true }).fill('2026-12-02');
+  await createTripDialog.getByLabel('Ngân sách cả chuyến (VND)', { exact: true }).fill('2000000');
+  await createTripDialog.getByRole('button', { name: 'Tạo chuyến đi', exact: true }).click();
+  await createTripDialog.waitFor({ state: 'hidden' });
+  await idle();
   await page.getByRole('heading', { name, exact: true }).waitFor();
-  await page.getByLabel('Ngày tham quan', { exact: true }).and(page.locator('input')).fill('2026-12-01');
-  await page.getByRole('button', { name: 'Thêm ngày', exact: true }).click(); await idle();
-  await page.getByRole('tab', { name: /01\/12\/2026/ }).click(); await idle();
-  await page.getByRole('heading', { name: 'Ngày 01/12/2026', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Tạo ngày đầu tiên', exact: true }).click(); await idle();
+  await page.getByRole('button', { name: /N1.*01\/12/ }).waitFor();
   assert.equal(await page.locator('input[name=recommendation]').count(), 0);
-  if (!await page.getByRole('button', { name: '+ Thêm vào ngày', exact: true }).count()) {
-    await page.getByRole('button', { name: 'Thêm địa điểm', exact: true }).first().click();
-  }
-  await page.getByRole('button', { name: '+ Thêm vào ngày', exact: true }).first().click(); await idle();
-  if (!await page.getByTestId('trip-timeline-item').count()) {
-    await page.getByRole('button', { name: 'Lịch trình', exact: true }).first().click();
-  }
-  await page.getByTestId('trip-timeline-item').first().locator('summary').click();
-  await page.getByRole('button', { name: 'Khóa địa điểm', exact: true }).click(); await idle();
-  await page.getByRole('button', { name: 'Mở khóa địa điểm', exact: true }).click(); await idle();
+  await page.getByTestId('trip-add-place-cta').click();
+  const addPlaceSheet = page.getByRole('dialog');
+  await addPlaceSheet.getByRole('button', { name: 'Thêm', exact: true }).first().click(); await idle();
+  await page.keyboard.press('Escape');
+  await addPlaceSheet.waitFor({ state: 'hidden' });
+  await page.getByTestId('trip-timeline-item').first().waitFor();
+  await page.getByTestId('trip-timeline-item').first().getByRole('button', { name: /^Chi tiết / }).click();
+  const stopSheet = page.getByRole('dialog');
+  await stopSheet.getByRole('button', { name: 'Khóa điểm dừng', exact: true }).click(); await idle();
+  await stopSheet.getByRole('button', { name: 'Mở khóa điểm dừng', exact: true }).click(); await idle();
+  await page.keyboard.press('Escape');
+  await stopSheet.waitFor({ state: 'hidden' });
   await responsiveCheck('user', 'Chuyến đi');
   await responsiveCheck('user', 'Tài khoản');
   assert.equal(await page.locator('input[name=consent]').count(), 0, 'AI opt-in must be unavailable while AI is deferred');

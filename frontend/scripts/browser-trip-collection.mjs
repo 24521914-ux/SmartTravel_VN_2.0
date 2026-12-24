@@ -167,6 +167,8 @@ try {
   await sharedDialog.getByLabel('Mã bộ sưu tập', { exact: true }).fill(collectionId);
   const shared = await action('GET', communityPath(`/collections/${collectionId}`), () => button('Mở bộ sưu tập chia sẻ', sharedDialog).click());
   assert.equal(shared.data.visibility, 'PUBLIC');
+  await page.keyboard.press('Escape');
+  await sharedDialog.waitFor({ state: 'hidden' });
   mark('collection_crud_items_order_share', 'Public collection create/read/rename, actual catalog items add/read/edit/reorder, shared read returns persisted data');
 
   // Same browser UI with a different account proves ownership/privacy, without replacing HTTP or injecting a token.
@@ -176,6 +178,8 @@ try {
   await otherSharedDialog.getByLabel('Mã bộ sưu tập', { exact: true }).fill(collectionId);
   const otherShared = await action('GET', communityPath(`/collections/${collectionId}`), () => button('Mở bộ sưu tập chia sẻ', otherSharedDialog).click());
   assert.equal(otherShared.data.name, `${collectionName} edited`);
+  await page.keyboard.press('Escape');
+  await otherSharedDialog.waitFor({ state: 'hidden' });
   await logout(); await login('u1'); await navigate('Bộ sưu tập');
   await button('Xem chi tiết', article(`${collectionName} edited`)).click(); await idle();
   await detail.getByLabel(/^Chế độ hiển thị/).click();
@@ -187,12 +191,18 @@ try {
   await privateSharedDialog.getByLabel('Mã bộ sưu tập', { exact: true }).fill(collectionId);
   await action('GET', communityPath(`/collections/${collectionId}`), () => button('Mở bộ sưu tập chia sẻ', privateSharedDialog).click(), 404);
   assert.equal(await page.getByRole('heading', { name: `${collectionName} edited`, exact: true }).count(), 0);
+  await page.keyboard.press('Escape');
+  await privateSharedDialog.waitFor({ state: 'hidden' });
   mark('collection_private_access', 'Second authenticated user can read PUBLIC, then receives 404 after owner changes PRIVATE; no false shared content displayed');
   await logout(); await login('u1'); await navigate('Bộ sưu tập');
   await button('Xem chi tiết', article(`${collectionName} edited`)).click(); await idle();
   await action('DELETE', `${collectionItemsPath}/${collectionItemIds[1]}`, () => button('Xóa khỏi bộ sưu tập', detail).nth(0).click(), 204);
   await action('DELETE', `${collectionItemsPath}/${collectionItemIds[0]}`, () => button('Xóa khỏi bộ sưu tập', detail).nth(0).click(), 204);
-  await action('DELETE', communityPath(`/me/collections/${collectionId}`), () => button('Xóa bộ sưu tập', article(`${collectionName} edited`)).click(), 204);
+  await action('DELETE', communityPath(`/me/collections/${collectionId}`), async () => {
+    await button('Xóa bộ sưu tập', article(`${collectionName} edited`)).click();
+    await button('Xóa bộ sưu tập', page.getByRole('dialog')).click();
+  }, 204);
+  await page.getByRole('dialog').waitFor({ state: 'hidden' });
   assert.equal(await article(`${collectionName} edited`).count(), 0);
   mark('collection_delete', 'Delete both real items with current parent version then delete collection; lists no longer contain either');
 
@@ -209,7 +219,7 @@ try {
   await logout(); await login('u1');
   await openPlace(detailData.place_id, detailData.name);
   await button('Viết đánh giá').click();
-  await page.getByLabel('Nội dung chia sẻ:', { exact: true }).fill('Synthetic browser pending review, not a real tourist statement.');
+  await page.getByLabel('Nội dung chia sẻ', { exact: true }).fill('Synthetic browser pending review, not a real tourist statement.');
   const review = await action('POST', communityPath(`/places/${detailData.place_id ?? detailData.id}/reviews`), () => button('Gửi đánh giá').click(), 201);
   assert.equal(review.data.status, 'PENDING');
   const pendingReview = page.getByRole('region', { name: 'Đánh giá đang chờ kiểm duyệt', exact: true });

@@ -589,6 +589,8 @@
   @media (prefers-reduced-motion: reduce) {
     .animate-in,
     .animate-out,
+    [data-state="open"].animate-in,
+    [data-state="closed"].animate-out,
     .st-toast-enter,
     .st-toast-exit,
     .st-skeleton,
@@ -597,6 +599,7 @@
     [data-slot="accordion-content"],
     .ev-line-rise {
       animation: none;
+      animation-duration: 0ms;
     }
     .st-nav-item-underline::after {
       transition: none;

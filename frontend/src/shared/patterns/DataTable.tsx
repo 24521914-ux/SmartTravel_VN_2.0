@@ -194,7 +194,7 @@ export function DataTable<T>({
         <div
           role="region"
           aria-label={text('Thao tác hàng loạt', 'Bulk actions')}
-          className="flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-[var(--selection-border)] bg-[var(--selection-bg)] px-4 py-2.5 text-[14px] leading-[20px] text-[var(--selection-fg)]"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-[var(--selection-fg)] bg-[var(--selection-bg)] px-4 py-2.5 text-[14px] leading-[20px] text-[var(--selection-fg)]"
         >
           <span className="font-semibold tabular-nums">
             {text(`Đã chọn ${selectedRows.length} dòng`, `${selectedRows.length} selected`)}

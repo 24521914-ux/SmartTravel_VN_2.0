@@ -47,12 +47,13 @@ try {
   const memberId = membership.member_id ?? membership.id;
   await responseFor(`/businesses/${id}/members/${memberId}`, 'PATCH', async () => {
     await portal.getByRole('combobox', { name: /^Vai trò / }).click();
-    await page.getByRole('listbox').locator('[role="option"][data-value="OWNER"]').click();
-  });
+    await page.getByRole('listbox').locator('[role="option"][data-value="EDITOR"]').click();
+  }, 422);
   await responseFor(`/businesses/${id}/members/${memberId}`, 'DELETE', async () => {
     await portal.getByRole('button', { name: 'Xóa membership', exact: true }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Xóa membership', exact: true }).click();
   }, 422);
+  await page.getByRole('dialog').waitFor({ state: 'hidden' });
   assert.equal(await portal.getByRole('button', { name: 'Tải lại thành viên', exact: true }).count(), 1, 'Owner membership must survive rejected deletion'); checks.push('owner membership confirm/update/delete forbidden');
   await portal.getByRole('tab', { name: /Xác minh/ }).click();
   await portal.locator('#kyc-doc-url').fill('private/integration-business-evidence.png');
@@ -123,7 +124,7 @@ try {
     await ingestion.getByRole('button', { name: 'Xóa nguồn dữ liệu', exact: true }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Xóa nguồn dữ liệu', exact: true }).click();
   }); checks.push('ingestion source delete');
-  assert.deepEqual(pageErrors, []); assert.deepEqual(requests.filter(request => request.status >= 400 && !(request.status === 422 && request.method === 'DELETE' && request.path.includes('/members/'))), []);
+  assert.deepEqual(pageErrors, []); assert.deepEqual(requests.filter(request => request.status >= 400 && !(request.status === 422 && (request.method === 'DELETE' || request.method === 'PATCH') && request.path.includes('/members/'))), []);
   console.log(`PASS business/ingestion browser: ${checks.length} checks; ${requests.length} real Gateway requests; 0 page/API errors`);
 } catch (error) { await page.screenshot({ path: output + '/failure.png', fullPage: true }); console.error(`FAIL business/ingestion browser: ${error.message}`); process.exitCode = 1; }
 finally { writeFileSync(output + '/report.json', JSON.stringify({ timestamp: new Date().toISOString(), checks, pageErrors, api_request_count: requests.length, api_results: [...new Map(requests.map(request => [JSON.stringify(request), request])).values()], passed: !process.exitCode }, null, 2)); await browser.close(); }

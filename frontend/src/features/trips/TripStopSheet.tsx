@@ -82,24 +82,37 @@ export function TripStopSheet({
     if (touchedDur) {
       const trimmed = duration.trim();
       if (trimmed === '') {
-        body.duration_minutes = null;
-      } else {
-        const num = Number(trimmed);
-        if (!Number.isInteger(num) || num < 0 || num > 1440) {
-          setDurationError(
-            text(
-              'Thời lượng phải là số nguyên từ 0 đến 1440 phút.',
-              'Duration must be an integer between 0 and 1440 minutes.',
-            ),
-          );
-          onMarkDirty(itemId, true);
-          return;
-        }
-        body.duration_minutes = num;
+        setDurationError(
+          text(
+            'Thời lượng phải là số nguyên từ 0 đến 1440 phút.',
+            'Duration must be an integer between 0 and 1440 minutes.',
+          ),
+        );
+        onMarkDirty(itemId, true);
+        return;
       }
+      const num = Number(trimmed);
+      if (!Number.isInteger(num) || num < 0 || num > 1440) {
+        setDurationError(
+          text(
+            'Thời lượng phải là số nguyên từ 0 đến 1440 phút.',
+            'Duration must be an integer between 0 and 1440 minutes.',
+          ),
+        );
+        onMarkDirty(itemId, true);
+        return;
+      }
+      body.duration_minutes = num;
     }
     if (touchedNote) {
-      body.note = note;
+      const trimmedNote = note.trim();
+      if (trimmedNote) {
+        body.note = trimmedNote;
+      }
+    }
+    if (Object.keys(body).length === 0) {
+      touched.current.clear();
+      return;
     }
     setDurationError('');
     touched.current.clear();

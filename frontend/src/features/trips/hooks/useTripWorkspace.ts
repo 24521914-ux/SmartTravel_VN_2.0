@@ -749,18 +749,33 @@ export function useTripWorkspace(
       return mutate({ tripId, dayId, path: `${dayBase}/items/${id}`, body: { locked: !item.locked } });
     },
     refreshSnapshots: () =>
-      mutate({ tripId, dayId, path: `${base}/snapshots/refresh`, method: 'POST', body: {} }),
+      mutate({
+        tripId,
+        dayId,
+        path: `${base}/snapshots/refresh`,
+        method: 'POST',
+        body: {
+          item_ids: items.filter(i => !i.locked).map(rowId).slice(0, 100),
+        },
+      }),
     removeItem: (itemId: string) =>
       mutate({ tripId, dayId, path: `${dayBase}/items/${itemId}`, method: 'DELETE' }),
     addPlaceToActiveDay: (place: Resource) => {
       const placeId = String(place.place_id ?? place.id ?? '');
       if (!placeId || !dayBase) return Promise.resolve();
+      const label = String(place.name_vi ?? place.name ?? '').trim() || 'Ghé thăm điểm đến';
       return mutate({
         tripId,
         dayId,
         path: `${dayBase}/items`,
         method: 'POST',
-        body: { place_id: placeId },
+        body: {
+          place_id: placeId,
+          note: label.slice(0, 1024),
+          duration_minutes: 60,
+          locked: false,
+          recommendation_request_id: null,
+        },
       });
     },
     updateLegMode: (legId: string, mode: string) =>
@@ -775,8 +790,12 @@ export function useTripWorkspace(
       mutate({ tripId, dayId: targetDayId, path: `${base}/days/${targetDayId}`, method: 'PATCH', body: { date } }),
     deleteDay: (targetDayId: string) =>
       mutate({ tripId, dayId: targetDayId, path: `${base}/days/${targetDayId}`, method: 'DELETE' }),
-    updateTripSettings: (body: Resource) =>
-      mutate({ tripId, path: base, method: 'PATCH', body }),
+    updateTripSettings: async (body: Resource, nextState?: string) => {
+      await mutate({ tripId, path: base, method: 'PATCH', body });
+      if (nextState) {
+        await mutate({ tripId, path: `${base}/state`, method: 'PUT', body: { state: nextState } });
+      }
+    },
     deleteTrip: (onDeleted: () => void) =>
       mutate({ tripId, path: base, method: 'DELETE', after: onDeleted }),
   };

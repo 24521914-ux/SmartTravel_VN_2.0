@@ -117,7 +117,7 @@ export function PlaceLocationEditor({
       )}
 
       {candidates.length > 0 && (
-        <div className="flex flex-col gap-2">
+        <div className="location-candidates flex flex-col gap-2">
           {candidates.map(item => (
             <Button
               key={item.id}

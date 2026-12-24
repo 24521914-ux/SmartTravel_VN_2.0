@@ -406,14 +406,16 @@ export function CollectionsPanel({ travel, busy = false }: CollectionsPanelProps
             >
               {text('Mở bộ sưu tập chia sẻ', 'Open shared collection')}
             </Button>
-            <Button
-              type="button"
-              variant="primary"
-              icon="plus"
-              onClick={() => setCreateOpen(true)}
-            >
-              {text('Tạo bộ sưu tập', 'Create collection')}
-            </Button>
+            {(loading || collections.length > 0) && (
+              <Button
+                type="button"
+                variant="primary"
+                icon="plus"
+                onClick={() => setCreateOpen(true)}
+              >
+                {text('Tạo bộ sưu tập', 'Create collection')}
+              </Button>
+            )}
           </div>
         }
       />
@@ -448,7 +450,7 @@ export function CollectionsPanel({ travel, busy = false }: CollectionsPanelProps
                 className={cn(
                   'rounded-full tabular-nums',
                   active &&
-                    'border-[var(--selection-border)] bg-[var(--selection-bg)] text-[var(--selection-fg)] hover:bg-[var(--selection-bg)]',
+                    'border-[var(--selection-fg)] bg-[var(--selection-bg)] text-[var(--selection-fg)] hover:bg-[var(--selection-bg)]',
                 )}
                 onClick={() => setVisibilityFilter(tab.value)}
               >
@@ -473,6 +475,7 @@ export function CollectionsPanel({ travel, busy = false }: CollectionsPanelProps
               return (
                 <Card
                   key={colId}
+                  as="article"
                   kind="place"
                   className={cn(
                     'collection-card flex h-full flex-col overflow-hidden transition-colors',

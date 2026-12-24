@@ -888,7 +888,7 @@ export function ContributionsPanel({ travel }: { travel: TravelClient }) {
                             className={cn(
                               'rounded-full',
                               active &&
-                                'border-[var(--selection-border)] bg-[var(--selection-bg)] text-[var(--selection-fg)] hover:bg-[var(--selection-bg)]',
+                                'border-[var(--selection-fg)] bg-[var(--selection-bg)] text-[var(--selection-fg)] hover:bg-[var(--selection-bg)]',
                             )}
                           >
                             {srv}
@@ -906,7 +906,7 @@ export function ContributionsPanel({ travel }: { travel: TravelClient }) {
                             aria-pressed="true"
                             icon="tag"
                             onClick={() => toggleService(custom)}
-                            className="rounded-full border-[var(--selection-border)] bg-[var(--selection-bg)] text-[var(--selection-fg)] hover:bg-[var(--selection-bg)]"
+                            className="rounded-full border-[var(--selection-fg)] bg-[var(--selection-bg)] text-[var(--selection-fg)] hover:bg-[var(--selection-bg)]"
                           >
                             {custom} ×
                           </Button>

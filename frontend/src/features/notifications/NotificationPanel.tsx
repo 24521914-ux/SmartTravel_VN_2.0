@@ -169,7 +169,7 @@ export function NotificationPanel({ travel, busy = false }: NotificationPanelPro
                       'inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full',
                       isRead
                         ? 'bg-[var(--color-surface-subtle)] text-[var(--color-text-secondary)]'
-                        : 'bg-[var(--color-link)] text-[var(--color-text-inverse)]',
+                        : 'bg-[var(--selection-bg)] text-[var(--selection-fg)]',
                     )}
                   >
                     <Icon name={cat === 'KYC' ? 'building' : cat === 'CONTRIBUTE' ? 'pin' : 'bell'} size={18} />

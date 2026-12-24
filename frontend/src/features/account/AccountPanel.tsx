@@ -494,7 +494,7 @@ export function AccountPanel() {
           {/* Left Sticky Editorial Photo Column (Desktop) */}
           <section
             aria-label={text('Giới thiệu SmartTravel', 'About SmartTravel')}
-            className="auth-hero-side relative hidden overflow-hidden bg-[var(--brand-navy)] text-[var(--color-text-inverse)] lg:sticky lg:top-[80px] lg:flex lg:h-[calc(100vh-80px)] lg:flex-col lg:justify-between lg:p-10"
+            className="auth-hero-side relative hidden overflow-hidden bg-[var(--brand-navy)] text-[var(--image-fg)] lg:sticky lg:top-[80px] lg:flex lg:h-[calc(100vh-80px)] lg:flex-col lg:justify-between lg:p-10"
           >
             <img
               src="/images/editorial/ha-long.webp"
@@ -504,18 +504,18 @@ export function AccountPanel() {
             />
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-0 bg-[var(--color-ink)]/55"
+              className="pointer-events-none absolute inset-0 bg-[var(--image-scrim)]"
             />
 
             <div className="relative z-10 flex flex-col gap-4">
-              <Badge variant="neutral" className="w-fit bg-[var(--color-surface)]/90 text-[var(--brand-navy)]">
+              <Badge variant="neutral" className="w-fit bg-[var(--image-fg)]/90 text-[var(--brand-navy)]">
                 <Icon name="compass" size={14} />
                 <span>{text('Khám phá Việt Nam', 'Discover Vietnam')}</span>
               </Badge>
-              <div className="auth-hero-title text-[32px] leading-[40px] font-bold tracking-[-0.02em] text-[var(--color-text-inverse)]">
+              <div className="auth-hero-title text-[32px] leading-[40px] font-bold tracking-[-0.02em] text-[var(--image-fg)]">
                 {text('Bắt đầu hành trình cùng SmartTravel!', 'Start your journey with SmartTravel!')}
               </div>
-              <p className="m-0 max-w-[42ch] text-[15px] leading-[24px] text-[var(--color-text-inverse)]/90">
+              <p className="m-0 max-w-[42ch] text-[15px] leading-[24px] text-[var(--image-fg)]/90">
                 {text(
                   'Khám phá hàng ngàn điểm đến độc đáo, tạo lịch trình cá nhân hóa thông minh và kết nối cùng cộng đồng du lịch xê dịch.',
                   'Explore thousands of unique places, build a smart personalized itinerary, and connect with a community of travelers.',
@@ -523,15 +523,15 @@ export function AccountPanel() {
               </p>
             </div>
 
-            <div className="relative z-10 flex items-center gap-3 rounded-[16px] border border-[var(--color-text-inverse)]/20 bg-[var(--brand-navy)]/85 px-4 py-3">
-              <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--color-surface)]/15 text-[var(--color-text-inverse)]">
+            <div className="relative z-10 flex items-center gap-3 rounded-[16px] border border-[var(--image-fg)]/20 bg-[var(--brand-navy)]/85 px-4 py-3">
+              <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--image-fg)]/15 text-[var(--image-fg)]">
                 <Icon name="user" size={18} />
               </span>
               <div className="min-w-0">
-                <p className="m-0 text-[14px] leading-[20px] font-semibold text-[var(--color-text-inverse)]">
+                <p className="m-0 text-[14px] leading-[20px] font-semibold text-[var(--image-fg)]">
                   {text('Minh Tuấn từ Hà Nội', 'Minh Tuan from Hanoi')}
                 </p>
-                <p className="m-0 text-[12px] leading-[18px] text-[var(--color-text-inverse)]/85">
+                <p className="m-0 text-[12px] leading-[18px] text-[var(--image-fg)]/85">
                   {text('Vừa lên lịch trình Đà Nẵng 3N2Đ ✓', 'Just planned a 3-day Da Nang trip ✓')}
                 </p>
               </div>
@@ -948,7 +948,7 @@ export function AccountPanel() {
                           className={cn(
                             'flex min-h-11 cursor-pointer items-start gap-3 rounded-[12px] border p-3.5 transition-colors',
                             active
-                              ? 'border-[var(--selection-border)] bg-[var(--selection-bg)] text-[var(--selection-fg)]'
+                              ? 'border-[var(--selection-fg)] bg-[var(--selection-bg)] text-[var(--selection-fg)]'
                               : 'border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-primary)] hover:bg-[var(--color-surface-subtle)]',
                           )}
                         >
@@ -1926,7 +1926,7 @@ export function AccountPanel() {
                                   className={cn(
                                     'inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-full border px-3.5 py-1.5 text-[14px] transition-colors',
                                     checked
-                                      ? 'border-[var(--selection-border)] bg-[var(--selection-bg)] text-[var(--selection-fg)] font-semibold'
+                                      ? 'border-[var(--selection-fg)] bg-[var(--selection-bg)] text-[var(--selection-fg)] font-semibold'
                                       : 'border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-primary)] hover:bg-[var(--color-surface-subtle)]',
                                   )}
                                 >
@@ -1970,7 +1970,7 @@ export function AccountPanel() {
                                         className={cn(
                                           'inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-full border px-3.5 py-1.5 text-[14px] transition-colors',
                                           checked
-                                            ? 'border-[var(--selection-border)] bg-[var(--selection-bg)] text-[var(--selection-fg)] font-semibold'
+                                            ? 'border-[var(--selection-fg)] bg-[var(--selection-bg)] text-[var(--selection-fg)] font-semibold'
                                             : 'border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-primary)] hover:bg-[var(--color-surface-subtle)]',
                                         )}
                                       >

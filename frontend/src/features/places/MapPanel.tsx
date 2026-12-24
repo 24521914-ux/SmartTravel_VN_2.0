@@ -82,7 +82,7 @@ export function MapPanel({ travel, busy = false }: MapPanelProps) {
       setCurrentPage(1);
     }
     try {
-      if (!nextCursor && masterPlaces.current) {
+      if (!nextCursor && !search && masterPlaces.current) {
         const filtered = filterPlacesLocally(masterPlaces.current, { query: search });
         if (request !== generation.current) return;
         setPlaces(filtered);
@@ -92,7 +92,7 @@ export function MapPanel({ travel, busy = false }: MapPanelProps) {
         return;
       }
 
-      if (!nextCursor) {
+      if (!nextCursor && !search) {
         const cached = getCachedMergedCatalog(travel);
         if (cached) {
           masterPlaces.current = cached.places;

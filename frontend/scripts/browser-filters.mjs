@@ -184,10 +184,8 @@ try {
 
   await check('theme and locale toggles update the whole app shell', async () => {
     const html = page.locator('html');
-    assert.equal(await html.getAttribute('data-theme'), 'dark');
+    assert.equal(await html.getAttribute('data-theme'), 'light');
     assert.equal(await html.getAttribute('lang'), 'vi');
-    await page.getByRole('button', { name: 'Chuyển sang giao diện sáng', exact: true }).click();
-    await expect(html).toHaveAttribute('data-theme', 'light');
     const cardStyle = await page.locator('.journey-destinations .place-card').first().evaluate(card => {
       const theme = getComputedStyle(document.documentElement);
       return {
@@ -203,26 +201,28 @@ try {
     assert.equal(cardStyle.navyToken.toUpperCase(), '#072B3B');
     await page.locator('.journey-destinations').first().scrollIntoViewIfNeeded();
     await page.screenshot({ path: fileURLToPath(new URL('light-theme-destinations.png', output)) });
+    await page.getByRole('button', { name: 'Chuyển sang giao diện tối', exact: true }).click();
+    await expect(html).toHaveAttribute('data-theme', 'dark');
     await page.getByRole('button', { name: 'Switch language to English', exact: true }).click();
     await expect(html).toHaveAttribute('lang', 'en');
     await expect(page.getByRole('button', { name: 'Search places', exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Switch to dark theme', exact: true }).click();
     await page.getByRole('button', { name: 'Chuyển ngôn ngữ sang Tiếng Việt', exact: true }).click();
-    await expect(html).toHaveAttribute('data-theme', 'dark');
+    await page.getByRole('button', { name: 'Chuyển sang giao diện sáng', exact: true }).click();
+    await expect(html).toHaveAttribute('data-theme', 'light');
     await expect(html).toHaveAttribute('lang', 'vi');
   });
 
   await check('plain-surface text stays readable in light and dark themes', async () => {
-    const selectors = '#destinations-title, .explore-voyage h2, .journey-destinations h3, .journey-data-note';
+    const selectors = '#destinations-title, .journey-destinations h3, .destination-finder label, footer h2, footer button, .journey-data-note';
     await page.locator('#diem-den').scrollIntoViewIfNeeded();
     await expect(page.locator('header')).toBeVisible();
     await assertTextContrast(page, selectors);
     await page.locator('.preference-theme').click();
-    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-    await assertTextContrast(page, selectors);
-    await page.screenshot({ path: fileURLToPath(new URL('light-theme-contrast.png', output)), animations: 'disabled' });
-    await page.locator('.preference-theme').click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await assertTextContrast(page, selectors);
+    await page.screenshot({ path: fileURLToPath(new URL('dark-theme-contrast.png', output)), animations: 'disabled' });
+    await page.locator('.preference-theme').click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   });
 
   await check('province selection gates smaller travel areas and clears stale children', async () => {

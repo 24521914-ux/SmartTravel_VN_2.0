@@ -252,6 +252,16 @@ export function PlaceDetailPage({ place, travel, onBack, onAddToTrip, busy = fal
 
   async function handleToggleFavorite() {
     if (favoriteBusy || isSaved === null) return;
+    if (place.source === 'geofabrik-osm') {
+      showToast(
+        text(
+          'Điểm dữ liệu mở OSM chưa được đồng bộ vào Catalog nên chưa thể lưu yêu thích.',
+          'This open-data OSM place is not yet synced to Catalog and cannot be saved to favorites.',
+        ),
+        'info',
+      );
+      return;
+    }
     setFavoriteBusy(true);
     try {
       if (isSaved) {

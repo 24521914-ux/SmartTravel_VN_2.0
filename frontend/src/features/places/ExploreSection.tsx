@@ -313,9 +313,11 @@ export function ExploreSection({
           { query: searchQuery, categoryId, filters: appliedFilters.current },
           masterCatalog.current.geographicUnits,
         );
-        setPlaces(filtered);
-        setCursor(null);
-        return;
+        if (filtered.length > 0 || data.items.length === 0) {
+          setPlaces(filtered);
+          setCursor(null);
+          return;
+        }
       }
       const cachedOpenData = openDataRef.current.length ? openDataRef.current : await loadOpenDataPlaces();
       if (id !== requestId.current) return;

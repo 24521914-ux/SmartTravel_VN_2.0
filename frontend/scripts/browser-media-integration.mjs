@@ -34,12 +34,20 @@ try {
   const publicImage = await page.request.get(`${origin}/api/catalog/api/v1/media/${id}`); assert.equal(publicImage.status(), 404); checks.push('quarantine public image hidden');
   api.push({ method: 'GET', path: '/api/catalog/api/v1/media/{id}', status: publicImage.status() });
   await media.getByLabel('Mã ảnh', { exact: true }).fill(id); await media.getByLabel('Lý do xử lý ảnh').fill('Synthetic media integration');
-  await call(`/admin/media/${id}/review`, 'POST', 503, () => media.getByRole('button', { name: 'Lưu quyết định ảnh', exact: true }).click());
-  await media.getByRole('alert').waitFor(); checks.push('approval fails closed without scanner');
+  await call(`/admin/media/${id}/review`, 'POST', 202, () => media.getByRole('button', { name: 'Lưu quyết định ảnh', exact: true }).click());
+  await media.getByText(/APPROVED|ĐÃ DUYỆT/).waitFor();
+  const approvedPublicImage = await page.request.get(`${origin}/api/catalog/api/v1/media/${id}`);
+  assert.equal(approvedPublicImage.status(), 200);
+  api.push({ method: 'GET', path: '/api/catalog/api/v1/media/{id}', status: approvedPublicImage.status() });
+  checks.push('admin approves sanitized media and public image becomes available');
   await media.getByLabel('Quyết định ảnh').click();
   await page.getByRole('listbox').locator('[role="option"][data-value="REJECT"]').click();
   await call(`/admin/media/${id}/review`, 'POST', 202, () => media.getByRole('button', { name: 'Lưu quyết định ảnh', exact: true }).click());
-  await media.getByText(/REJECTED/).waitFor(); checks.push('admin rejects quarantined media');
+  await media.getByText(/REJECTED|TỪ CHỐI/).waitFor();
+  const rejectedPublicImage = await page.request.get(`${origin}/api/catalog/api/v1/media/${id}`);
+  assert.equal(rejectedPublicImage.status(), 404);
+  api.push({ method: 'GET', path: '/api/catalog/api/v1/media/{id}', status: rejectedPublicImage.status() });
+  checks.push('admin rejects media and hides public image');
   await page.getByTestId('header-avatar-menu').click();
   await page.getByRole('menuitem', { name: 'Đăng xuất', exact: true }).click();
   await page.getByRole('banner').getByRole('button', { name: 'Đăng nhập tài khoản', exact: true }).waitFor();
@@ -48,22 +56,40 @@ try {
   await page.getByLabel('Mật khẩu', { exact: true }).fill(secrets.IDENTITY_FIXTURE_PASSWORD);
   await page.locator('form').getByRole('button', { name: 'Đăng nhập', exact: true }).click();
   await page.getByTestId('header-avatar-menu').waitFor();
+  const catalogPlacesResp = await page.request.get(`${origin}/api/catalog/api/v1/places?limit=20`);
+  const catalogPlaces = (await catalogPlacesResp.json()).items ?? [];
+  const targetPlace = catalogPlaces.find(p => /P03 business claim/i.test(String(p.name ?? '')))
+    ?? catalogPlaces.find(p => p.status === 'PUBLISHED');
+  assert.ok(targetPlace, 'At least one PUBLISHED Catalog place required for review media test');
   await page.goto(`${origin}/kham-pha`);
-  await page.locator('#diem-den article').first().waitFor({ state: 'attached' });
+  await page.locator('#destination-search').fill(String(targetPlace.name));
+  await page.getByRole('button', { name: 'Tìm điểm đến', exact: true }).click();
   const fixtures = page.locator('.journey-data-note');
-  if (await fixtures.count()) await fixtures.locator('summary').click();
-  await page.getByRole('button', { name: 'Xem chi tiết', exact: true }).first().click();
+  await fixtures.waitFor({ state: 'visible', timeout: 5000 }).catch(() => {});
+  if (await fixtures.count()) {
+    await fixtures.locator('summary').click();
+    await fixtures.getByRole('button', { name: 'Xem chi tiết', exact: true }).first().click();
+  } else {
+    await page.locator('.journey-destinations').first().waitFor();
+    await page.getByRole('button', { name: 'Xem chi tiết', exact: true }).first().click();
+  }
   await page.getByRole('button', { name: 'Viết đánh giá', exact: true }).click();
-  const userMedia = await call('/api/v1/media', 'POST', 201, () => page.locator('#review-image').setInputFiles({ name: 'synthetic-review.png', mimeType: 'image/png', buffer: png }));
-  assert.equal(userMedia.moderation_status, 'PENDING');
-  await page.getByText(`Ảnh ${userMedia.media_id}`, { exact: false }).waitFor();
-  checks.push('user review image uploaded to quarantine through real form');
+  await page.locator('textarea').first().fill(`Synthetic review media check ${Date.now()}`);
+  await page.locator('#review-image').setInputFiles({ name: 'synthetic-review.png', mimeType: 'image/png', buffer: png });
+  await page.getByText('synthetic-review.png', { exact: false }).waitFor();
+  const reviewMediaPromise = page.waitForResponse(r => /\/api\/v1\/reviews\/[^/]+\/media$/.test(new URL(r.url()).pathname) && r.request().method() === 'POST');
+  await page.getByRole('button', { name: 'Gửi đánh giá', exact: true }).click();
+  const reviewMediaResp = await reviewMediaPromise;
+  assert.equal(reviewMediaResp.status(), 201, `POST /reviews/{id}/media returned ${reviewMediaResp.status()}`);
+  const userMedia = await reviewMediaResp.json();
+  assert.equal(userMedia.moderation_status ?? userMedia.status, 'PENDING');
+  checks.push('user review image uploaded to quarantine on submit through real form');
   const anonymous = await page.request.post(`${origin}/api/catalog/api/v1/media`, { multipart: { file: { name: 'anonymous.png', mimeType: 'image/png', buffer: png } } });
   assert.equal(anonymous.status(), 401); api.push({ method: 'POST', path: '/api/catalog/api/v1/media', status: 401 });
   checks.push('anonymous upload denied');
   assert.deepEqual(errors, []);
-  const unexpected = api.filter(r => r.status >= 400 && !(r.status === 400 && r.path.endsWith('/admin/media')) && !(r.status === 503 && r.path.endsWith('/review')) && !(r.status === 404 && r.path === '/api/catalog/api/v1/media/{id}') && !(r.status === 401 && r.method === 'POST' && r.path === '/api/catalog/api/v1/media'));
+  const unexpected = api.filter(r => r.status >= 400 && !(r.status === 400 && r.path.endsWith('/admin/media')) && !(r.status === 404 && r.path === '/api/catalog/api/v1/media/{id}') && !(r.status === 401 && r.method === 'POST' && r.path === '/api/catalog/api/v1/media'));
   assert.deepEqual(unexpected, []);
-  console.log(`PASS media browser: ${checks.length} checks; ${api.length} real Gateway requests; 0 unexpected API/page errors; scanner unavailable expected`);
+  console.log(`PASS media browser: ${checks.length} checks; ${api.length} real Gateway requests; 0 unexpected API/page errors; QD-1 sanitize approval/rejection verified`);
 } catch (error) { console.error('FAIL media browser: ' + error.message); await page.screenshot({ path: output + 'failure.png', fullPage: true }); process.exitCode = 1; }
 finally { writeFileSync(output + 'report.json', JSON.stringify({ timestamp: new Date().toISOString(), checks, errors, api_request_count: api.length, api_results: [...new Map(api.map(r => [JSON.stringify(r), r])).values()], passed: !process.exitCode }, null, 2)); await browser.close(); }

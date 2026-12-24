@@ -6,7 +6,7 @@ export interface LabelProps extends LabelHTMLAttributes<HTMLLabelElement> {
 }
 
 export const Label = forwardRef<HTMLLabelElement, LabelProps>(function Label(
-  { className, required = false, children, ...props },
+  { className, required: _required = false, children, ...props },
   ref,
 ) {
   return (
@@ -19,11 +19,6 @@ export const Label = forwardRef<HTMLLabelElement, LabelProps>(function Label(
       {...props}
     >
       {children}
-      {required && (
-        <span aria-hidden="true" className="text-[var(--status-error-fg)]">
-          *
-        </span>
-      )}
     </label>
   );
 });

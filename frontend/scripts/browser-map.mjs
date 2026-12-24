@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { readFileSync, mkdirSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
+import { loadP02Secrets } from './p02-secrets.mjs';
 import { fileURLToPath } from 'node:url';
 import { chromium, expect as baseExpect } from '@playwright/test';
 
@@ -78,12 +79,12 @@ try {
   pass('provider errors empty results and stale lookup responses are handled');
   mode = 'normal';
 
-  const credentials = JSON.parse(readFileSync(new URL('../../backend/infra/.local/p02/secrets.json', import.meta.url), 'utf8'));
+  const credentials = loadP02Secrets();
   await page.goto(`${base}/tai-khoan`);
   await page.getByLabel('Email', { exact: true }).fill('fixture-admin@example.invalid');
   await page.getByLabel('Mật khẩu', { exact: true }).fill(credentials.IDENTITY_FIXTURE_PASSWORD);
   await page.locator('form').getByRole('button', { name: 'Đăng nhập', exact: true }).click();
-  await page.getByRole('button', { name: 'Đăng xuất khỏi hệ thống', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Đăng xuất', exact: true }).waitFor();
   const units = await api('GET', '/geographic-units?limit=100');
   const geo = units.items.find(row => row.name === 'Đà Nẵng') ?? units.items[0];
   assert.ok(geo);
@@ -93,24 +94,37 @@ try {
   await page.goto(`${base}/quan-tri?tab=catalog`);
   const catalog = page.getByRole('region', { name: 'Quản lý danh mục du lịch', exact: true });
   await catalog.getByLabel('Nhóm dữ liệu').click();
-  await catalog.getByRole('listbox').locator('[role="option"][data-value="places"]').click();
+  await page.getByRole('listbox').locator('[role="option"][data-value="places"]').click();
   await expect(catalog.getByRole('button', { name: 'Tải lại danh mục', exact: true })).toBeEnabled();
-  const editButton = catalog.getByRole('button', { name: `Chi tiết / sửa ${name}`, exact: true });
+  const editButton = catalog.locator('tr').filter({ hasText: name }).getByRole('button', { name: 'Chi tiết / sửa', exact: true });
   for (let i = 0; i < 100 && !await editButton.count(); i++) {
-    await catalog.getByRole('button', { name: 'Xem thêm danh mục', exact: true }).click();
-    await expect(catalog.getByRole('button', { name: 'Tải lại danh mục', exact: true })).toBeEnabled();
+    const nextBtn = catalog.getByRole('button', { name: 'Sau', exact: true });
+    if (await nextBtn.count() && await nextBtn.isEnabled()) {
+      await nextBtn.click();
+      await page.waitForTimeout(100);
+      continue;
+    }
+    const moreBtn = catalog.getByRole('button', { name: 'Xem thêm', exact: true });
+    if (await moreBtn.count()) {
+      await moreBtn.click();
+      await expect(catalog.getByRole('button', { name: 'Tải lại danh mục', exact: true })).toBeEnabled();
+      continue;
+    }
+    break;
   }
   await editButton.click();
-  await catalog.getByLabel('Tên hoặc địa chỉ cần tra cứu', { exact: true }).fill('Cầu Rồng Đà Nẵng quản trị');
-  await catalog.getByRole('button', { name: 'Tra địa chỉ', exact: true }).click();
-  await catalog.locator('.location-candidates button').click();
-  await expect(catalog.getByLabel('Địa chỉ đầy đủ', { exact: true })).toHaveValue('Cầu Rồng, Đường Võ Văn Kiệt, Đà Nẵng, Việt Nam');
-  const map = catalog.locator('.interactive-map');
+  const sheet = page.getByRole('dialog');
+  await sheet.getByLabel('Tên hoặc địa chỉ cần tra cứu', { exact: true }).fill('Cầu Rồng Đà Nẵng quản trị');
+  await sheet.getByRole('button', { name: 'Tra địa chỉ', exact: true }).click();
+  await sheet.locator('.location-candidates button').click();
+  await expect(sheet.getByLabel('Địa chỉ đầy đủ', { exact: true })).toHaveValue('Cầu Rồng, Đường Võ Văn Kiệt, Đà Nẵng, Việt Nam');
+  const map = sheet.locator('.interactive-map');
   await map.click({ position: { x: 100, y: 100 } });
-  const expectedLatitude = Number(await catalog.getByLabel('Vĩ độ', { exact: true }).inputValue());
-  const expectedLongitude = Number(await catalog.getByLabel('Kinh độ', { exact: true }).inputValue());
+  const expectedLatitude = Number(await sheet.getByLabel('Vĩ độ', { exact: true }).inputValue());
+  const expectedLongitude = Number(await sheet.getByLabel('Kinh độ', { exact: true }).inputValue());
   assert.notEqual(expectedLatitude, feature.geometry.coordinates[1]);
-  await catalog.getByRole('button', { name: 'Lưu danh mục', exact: true }).click();
+  await sheet.getByRole('button', { name: 'Lưu danh mục', exact: true }).click();
+  await sheet.waitFor({ state: 'hidden' });
   await expect(catalog.getByText('Đã lưu dữ liệu.', { exact: true })).toBeVisible();
   let saved = await api('GET', `/admin/places/${createdId}`);
   assert.equal(saved.address, 'Cầu Rồng, Đường Võ Văn Kiệt, Đà Nẵng, Việt Nam');

@@ -26,9 +26,14 @@ export function FormField({
   return (
     <div className={cn('flex flex-col gap-1.5 w-full', className)}>
       <div className="flex items-baseline justify-between gap-2">
-        <Label htmlFor={id} required={required}>
-          {label}
-        </Label>
+        <span className="inline-flex items-center gap-1">
+          <Label htmlFor={id}>{label}</Label>
+          {required && (
+            <span aria-hidden="true" className="text-[14px] leading-[20px] font-semibold text-[var(--status-error-fg)]">
+              *
+            </span>
+          )}
+        </span>
         {unit && (
           <span className="text-[12px] leading-[18px] text-[var(--color-text-secondary)]">
             {unit}

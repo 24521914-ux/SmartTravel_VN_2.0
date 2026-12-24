@@ -14,7 +14,7 @@ import { ConfirmDialog } from '../../shared/patterns/ConfirmDialog';
 export interface TripSettingsSheetProps {
   trip: Resource;
   disabled: boolean;
-  onSaveSettings: (body: Resource) => Promise<void>;
+  onSaveSettings: (body: Resource, nextState?: string) => Promise<void>;
   onDeleteTrip: () => void;
 }
 
@@ -46,14 +46,16 @@ export function TripSettingsSheet({
     if (!trimmed) return;
     const cleanBudget = budget.replace(/[.,\s]/g, '');
     const parsedBudget = cleanBudget ? Number(cleanBudget) : null;
-    void onSaveSettings({
+    const body: Resource = {
       name: trimmed,
       start_date: startDate,
       end_date: endDate,
-      budget: parsedBudget !== null && Number.isFinite(parsedBudget) ? parsedBudget : null,
       currency: 'VND',
-      state,
-    });
+      timezone: 'Asia/Ho_Chi_Minh',
+      ...(parsedBudget !== null && Number.isFinite(parsedBudget) ? { budget: parsedBudget } : {}),
+    };
+    const nextState = state !== String(trip.state ?? 'DRAFT') ? state : undefined;
+    void onSaveSettings(body, nextState);
   }
 
   return (

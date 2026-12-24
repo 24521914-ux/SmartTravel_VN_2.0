@@ -782,8 +782,8 @@ export function TripWorkspacePage({
                                       <SelectContent>
                                         <SelectItem value="DRIVE">{text('Ô tô', 'Drive')}</SelectItem>
                                         <SelectItem value="WALK">{text('Đi bộ', 'Walk')}</SelectItem>
-                                        <SelectItem value="TRANSIT">{text('Công cộng', 'Transit')}</SelectItem>
                                         <SelectItem value="BICYCLE">{text('Xe đạp', 'Bicycle')}</SelectItem>
+                                        <SelectItem value="SELF_MANAGED">{text('Tự túc', 'Self-managed')}</SelectItem>
                                       </SelectContent>
                                     </Select>
                                   </div>
@@ -1019,8 +1019,8 @@ export function TripWorkspacePage({
               <TripSettingsSheet
                 trip={trip}
                 disabled={ws.disabled}
-                onSaveSettings={async body => {
-                  await ws.updateTripSettings(body);
+                onSaveSettings={async (body, nextState) => {
+                  await ws.updateTripSettings(body, nextState);
                   setActiveSheet(null);
                 }}
                 onDeleteTrip={() => {

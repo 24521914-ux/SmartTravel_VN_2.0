@@ -20,14 +20,33 @@ const waitIdle = async () => {
   assert.equal(error, '', error);
 };
 async function navigate(name) {
-  const button = page.getByRole('navigation').getByRole('button', { name, exact: true });
-  if (!await button.isVisible()) {
-    const mobile = page.getByRole('button', { name: 'Mở menu', exact: true });
-    if (await mobile.isVisible()) await mobile.click();
-    else await page.locator('.more-toggle').click();
+  if (name === 'Thông báo') {
+    await page.getByRole('banner').getByRole('button', { name: 'Thông báo', exact: true }).click();
+    await page.getByRole('heading', { name, exact: true, level: 1 }).waitFor();
+    await waitIdle();
+    return;
   }
-  await button.click();
-  await page.getByRole('heading', { name, exact: true, level: 1 }).waitFor();
+  const primaryNames = new Set(['Khám phá', 'Gợi ý', 'Chuyến đi', 'Bộ sưu tập']);
+  if (primaryNames.has(name)) {
+    const button = page.locator('header nav').getByRole('button', { name, exact: true });
+    if (await button.isVisible()) await button.click();
+    else {
+      await page.getByRole('button', { name: 'Mở menu', exact: true }).click();
+      await page.locator('#mobile-navigation-sheet').getByRole('button', { name, exact: true }).click();
+    }
+  } else {
+    const avatar = page.getByTestId('header-avatar-menu');
+    if (await avatar.isVisible()) {
+      await avatar.click();
+      await page.getByRole('menuitem', { name, exact: true }).click();
+    } else if (name === 'Tài khoản') {
+      await page.getByRole('banner').getByRole('button', { name: 'Đăng nhập tài khoản', exact: true }).click();
+    } else {
+      await page.getByRole('contentinfo').getByRole('button', { name, exact: true }).click();
+    }
+  }
+  if (name === 'Tài khoản') await page.locator('.account-panel-container').waitFor();
+  else if (name !== 'Khám phá') await page.getByRole('heading', { name, exact: true, level: 1 }).waitFor();
   await waitIdle();
 }
 try {
@@ -37,50 +56,63 @@ try {
   await page.getByLabel('Email', { exact: true }).first().fill(process.env.P02_USER_EMAIL ?? 'fixture-u1@example.invalid');
   await page.getByLabel('Mật khẩu', { exact: true }).fill(process.env.P02_USER_PASSWORD ?? secrets.IDENTITY_FIXTURE_PASSWORD);
   await page.locator('form').getByRole('button', { name: 'Đăng nhập', exact: true }).click();
-  await page.getByRole('button', { name: 'Đăng xuất', exact: true }).waitFor();
+  await page.getByTestId('header-avatar-menu').waitFor();
   await waitIdle();
   await navigate('Khám phá');
   await page.getByRole('button', { name: 'Xem chi tiết', exact: true }).first().click();
   await waitIdle();
   await page.getByRole('heading', { name: 'Đánh giá', exact: true }).waitFor();
-  await page.getByRole('button', { name: 'Lưu yêu thích', exact: true }).click(); await waitIdle();
+  await page.getByRole('button', { name: /^(Lưu yêu thích|Đã lưu yêu thích)$/ }).click(); await waitIdle();
   await navigate('Gợi ý');
-  await page.getByRole('button', { name: 'Xem chi tiết', exact: true }).first().click(); await waitIdle();
-  await page.getByRole('button', { name: 'Dùng gợi ý trong lịch trình', exact: true }).click(); await waitIdle();
+  await page.locator('#rec-results [data-place-id]').first().waitFor({ timeout: 20_000 });
   await navigate('Bộ sưu tập');
   const suffix = Date.now();
-  await page.getByRole('button', { name: 'Tạo bộ sưu tập', exact: true }).click();
+  await page.getByRole('button', { name: 'Tạo bộ sưu tập', exact: true }).first().click();
   const createColDialog = page.getByRole('dialog');
   await createColDialog.getByLabel('Tên bộ sưu tập', { exact: true }).fill(`Browser smoke ${suffix}`);
-  await createColDialog.getByRole('button', { name: 'Tạo bộ sưu tập', exact: true }).click(); await waitIdle();
+  await createColDialog.getByRole('button', { name: 'Tạo bộ sưu tập', exact: true }).click();
+  await createColDialog.waitFor({ state: 'hidden' });
+  await waitIdle();
   await page.getByRole('heading', { name: `Browser smoke ${suffix}`, exact: true }).waitFor();
   await navigate('Chuyến đi');
-  await page.getByLabel('Tên chuyến đi', { exact: true }).fill(`Browser journey ${suffix}`);
-  await page.getByLabel('Ngày bắt đầu', { exact: true }).fill('2026-12-01');
-  await page.getByLabel('Ngày kết thúc', { exact: true }).fill('2026-12-02');
-  await page.getByLabel('Ngân sách (VND)', { exact: true }).fill('2000000');
-  await page.getByRole('button', { name: 'Tạo chuyến đi', exact: true }).click(); await waitIdle();
-  const card = page.locator('article').filter({ has: page.getByRole('heading', { name: `Browser journey ${suffix}`, exact: true }) });
-  await card.getByRole('button', { name: 'Xem chi tiết' }).click(); await waitIdle();
-  await page.getByLabel('Ngày tham quan', { exact: true }).fill('2026-12-01');
-  await page.getByRole('button', { name: 'Thêm ngày', exact: true }).click(); await waitIdle();
-  await page.getByRole('button', { name: '2026-12-01', exact: true }).click(); await waitIdle();
-  await page.getByRole('heading', { name: 'Địa điểm ngày 2026-12-01', exact: true }).waitFor();
-  await page.getByLabel('Ghi chú', { exact: true }).fill('Recommended browser visit');
-  await page.getByRole('button', { name: 'Thêm địa điểm vào ngày', exact: true }).click(); await waitIdle();
-  await page.getByRole('button', { name: 'Khóa địa điểm', exact: true }).click(); await waitIdle();
-  await page.getByRole('button', { name: 'Mở khóa địa điểm', exact: true }).click(); await waitIdle();
+  await page.getByRole('button', { name: 'Tạo chuyến đi', exact: true }).first().click();
+  const createTripDialog = page.getByRole('dialog');
+  await createTripDialog.getByLabel('Tên chuyến đi', { exact: true }).fill(`Browser journey ${suffix}`);
+  await createTripDialog.getByLabel('Ngày bắt đầu', { exact: true }).fill('2026-12-01');
+  await createTripDialog.getByLabel('Ngày kết thúc', { exact: true }).fill('2026-12-02');
+  await createTripDialog.getByLabel('Ngân sách cả chuyến (VND)', { exact: true }).fill('2000000');
+  await createTripDialog.getByRole('button', { name: 'Tạo chuyến đi', exact: true }).click();
+  await createTripDialog.waitFor({ state: 'hidden' });
+  await waitIdle();
+  await page.getByRole('heading', { name: `Browser journey ${suffix}`, exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Tạo ngày đầu tiên', exact: true }).click(); await waitIdle();
+  await page.getByRole('button', { name: /N1.*01\/12/ }).waitFor();
+  await page.getByTestId('trip-add-place-cta').click();
+  const addPlaceSheet = page.getByRole('dialog');
+  await addPlaceSheet.getByRole('button', { name: 'Thêm', exact: true }).first().click(); await waitIdle();
+  await page.keyboard.press('Escape');
+  await addPlaceSheet.waitFor({ state: 'hidden' });
+  await page.getByTestId('trip-timeline-item').first().waitFor();
+  await page.getByTestId('trip-timeline-item').first().getByRole('button', { name: /^Chi tiết / }).click();
+  const stopSheet = page.getByRole('dialog');
+  await stopSheet.getByRole('button', { name: 'Khóa điểm dừng', exact: true }).click(); await waitIdle();
+  await stopSheet.getByRole('button', { name: 'Mở khóa điểm dừng', exact: true }).click(); await waitIdle();
+  await page.keyboard.press('Escape');
+  await stopSheet.waitFor({ state: 'hidden' });
   await navigate('Thông báo'); await navigate('Tài khoản');
-  await page.getByLabel('Tên hiển thị mới', { exact: true }).fill('Integration browser traveler');
+  await page.getByRole('tab', { name: 'Hồ sơ cá nhân', exact: true }).click();
+  await page.getByLabel('Tên hiển thị', { exact: true }).fill('Integration browser traveler');
   await page.getByRole('button', { name: 'Lưu hồ sơ', exact: true }).click(); await waitIdle();
-  await page.getByRole('button', { name: 'Lưu quyền riêng tư', exact: true }).click(); await waitIdle();
+  await page.getByRole('tab', { name: 'Sở thích & Quyền riêng tư', exact: true }).click();
+  await page.getByRole('button', { name: 'Lưu sở thích', exact: true }).click(); await waitIdle();
   await page.setViewportSize({ width: 390, height: 844 });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'Mobile viewport must not overflow');
   const output = resolve(root, '../backend/infra/.local/p02/frontend-browser'); mkdirSync(output, { recursive: true });
   await page.screenshot({ path: resolve(output, 'mobile-account.png'), fullPage: true });
   await page.getByRole('button', { name: 'Đăng xuất', exact: true }).click();
-  await page.getByRole('button', { name: 'Đăng nhập', exact: true }).waitFor();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.getByRole('banner').getByRole('button', { name: 'Đăng nhập tài khoản', exact: true }).waitFor();
   assert.deepEqual(browserErrors, []);
-  console.log('PASS real browser: login, catalog detail/favorite, recommendation attribution, collection/trip/day/item creation, item lock/unlock, notifications, profile/consent, mobile overflow, logout');
+  console.log('PASS real browser: login, catalog detail/favorite, recommendation ranking, collection/trip/day/item creation, item lock/unlock, notifications, profile/preferences, mobile overflow, logout');
 } catch (e) { console.error(`FAIL browser smoke: ${e.message}`); process.exitCode = 1; }
 finally { await browser.close(); }
