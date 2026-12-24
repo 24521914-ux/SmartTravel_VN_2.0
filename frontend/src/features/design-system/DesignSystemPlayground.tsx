@@ -60,6 +60,8 @@ import { Slider } from '../../shared/ui/Slider';
 import { Switch } from '../../shared/ui/Switch';
 import { FileUpload } from '../../shared/ui/FileUpload';
 import { FacebookLogo, GoogleLogo } from '../../shared/ui/BrandLogos';
+import { DataTable, type DataTableColumnMeta } from '../../shared/patterns/DataTable';
+import { ReasonRejectDialog } from '../../shared/patterns/ReasonRejectDialog';
 import { ConfirmDialog, EmptyState, ErrorState, PageHeader, StatusBadge } from '../../shared/patterns';
 import { FilterSheet } from '../../shared/patterns/FilterSheet';
 
@@ -76,6 +78,13 @@ export function DesignSystemPlayground() {
   const [filterOpen, setFilterOpen] = useState(false);
   const [switchSample, setSwitchSample] = useState(true);
   const [sampleFiles, setSampleFiles] = useState<File[]>([]);
+  const [rejectOpen, setRejectOpen] = useState(false);
+
+  const sampleRows = [
+    { id: 'row-1', name: 'Bãi biển Mỹ Khê', score: 94, status: 'PUBLISHED' },
+    { id: 'row-2', name: 'Phố cổ Hội An', score: 91, status: 'PENDING_APPROVAL' },
+    { id: 'row-3', name: 'Đồi chè Cầu Đất', score: 78, status: 'REJECTED' },
+  ];
 
   return (
     <TooltipProvider>
@@ -401,6 +410,65 @@ export function DesignSystemPlayground() {
                 changeLabel={text('Đổi tệp', 'Change file')}
                 removeLabel={text('Xóa', 'Remove')}
                 emptyLabel={text('Chọn tệp PDF, JPG hoặc PNG (tối đa 10MB)', 'Choose PDF, JPG, or PNG file (max 10MB)')}
+              />
+            </CardContent>
+          </Card>
+
+          <Card kind="panel">
+            <CardHeader className="flex flex-row items-center justify-between gap-2">
+              <CardTitle>{text('Bảng dữ liệu Đợt 6 (DataTable)', 'Dot 6 DataTable')}</CardTitle>
+              <Button variant="outline" size="sm" onClick={() => setRejectOpen(true)}>
+                {text('Mở ReasonRejectDialog', 'Open ReasonRejectDialog')}
+              </Button>
+            </CardHeader>
+            <CardContent>
+              <DataTable
+                testId="ds-datatable"
+                ariaLabel={text('Bảng dữ liệu mẫu', 'Sample data table')}
+                data={sampleRows}
+                getRowId={r => r.id}
+                enableRowSelection
+                paginationMode="client"
+                initialPageSize={10}
+                columns={[
+                  {
+                    accessorKey: 'name',
+                    header: text('Địa điểm', 'Place'),
+                    cell: ({ row }) => <span className="font-semibold">{row.original.name}</span>,
+                  },
+                  {
+                    accessorKey: 'score',
+                    header: text('Điểm', 'Score'),
+                    meta: { align: 'right', numeric: true } satisfies DataTableColumnMeta,
+                    cell: ({ row }) => row.original.score,
+                  },
+                  {
+                    accessorKey: 'status',
+                    header: text('Trạng thái', 'Status'),
+                    cell: ({ row }) => <StatusBadge status={row.original.status} />,
+                  },
+                  {
+                    id: 'actions',
+                    header: text('Thao tác', 'Actions'),
+                    enableSorting: false,
+                    meta: { align: 'right', stickyRight: true } satisfies DataTableColumnMeta,
+                    cell: () => (
+                      <Button variant="outline" size="sm" onClick={() => setRejectOpen(true)}>
+                        {text('Từ chối', 'Reject')}
+                      </Button>
+                    ),
+                  },
+                ]}
+              />
+              <ReasonRejectDialog
+                open={rejectOpen}
+                onOpenChange={setRejectOpen}
+                title={text('Từ chối hồ sơ mẫu', 'Reject sample item')}
+                description={text('Nhập lý do từ chối bắt buộc trước khi xác nhận.', 'Enter a required rejection reason before confirming.')}
+                onConfirm={reason => {
+                  setRejectOpen(false);
+                  showToast(`${text('Đã từ chối:', 'Rejected:')} ${reason}`, 'warning');
+                }}
               />
             </CardContent>
           </Card>

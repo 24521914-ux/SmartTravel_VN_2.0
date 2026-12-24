@@ -1,11 +1,37 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import type { Resource, TravelClient } from '../../shared/api';
-import { Button, Icon } from '../../shared/ui';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useAppPreferences } from '../../app/providers/AppPreferences';
 import { useToast } from '../../app/providers/ToastProvider';
+import type { Resource, TravelClient } from '../../shared/api';
+import { cn } from '../../shared/lib/cn';
+import { ConfirmDialog } from '../../shared/patterns';
+import { DataTable, type DataTableColumnMeta } from '../../shared/patterns/DataTable';
+import {
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  FormField,
+  Icon,
+  Input,
+  ShortId,
+  Textarea,
+} from '../../shared/ui';
+import { Checkbox } from '../../shared/ui/Checkbox';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '../../shared/ui/Select';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../shared/ui/Tabs';
 import { adminRankingApi } from './ranking-api';
-import './admin-ranking.css';
 
 type AdminTab = 'playground' | 'datasets' | 'eval' | 'registry' | 'analytics';
+
+const NONE_SENTINEL = '__NONE__';
 
 export interface AdminRankingDashboardProps {
   travel: TravelClient;
@@ -26,22 +52,35 @@ const haversineKm = (lat1: number, lon1: number, lat2: number, lon2: number): nu
   const dLat = toRad(lat2 - lat1);
   const dLon = toRad(lon2 - lon1);
   const a =
-    Math.sin(dLat / 2) * Math.sin(dLat / 2)
-    + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
   return 6371.0088 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 };
 
-const formatOpeningSummary = (raw: unknown): string => {
+const formatOpeningSummary = (raw: unknown, shiftsSuffix: string): string => {
   if (!Array.isArray(raw) || raw.length === 0) return '';
   const first = raw[0] as Record<string, unknown>;
   const open = String(first.open ?? first.open_time ?? '').slice(0, 5);
   const close = String(first.close ?? first.close_time ?? '').slice(0, 5);
   if (!open || !close) return '';
-  return raw.length > 1 ? `${open}–${close} (+${raw.length - 1} ca)` : `${open}–${close}`;
+  return raw.length > 1 ? `${open}–${close} (+${raw.length - 1} ${shiftsSuffix})` : `${open}–${close}`;
+};
+
+type QualityBadgeVariant = 'success' | 'warning' | 'danger' | 'info' | 'neutral';
+
+const qualityVariant = (status: unknown): QualityBadgeVariant => {
+  const s = String(status ?? '').toUpperCase();
+  if (s === 'PASSED' || s === 'ACTIVE' || s === 'SUCCEEDED' || s === 'HUMAN_LABELED' || s === 'REAL_BEHAVIORAL') {
+    return 'success';
+  }
+  if (s === 'FAILED' || s === 'REJECTED') return 'danger';
+  if (s === 'SYNTHETIC_FIXTURE' || s === 'PENDING' || s === 'QUALITY_PENDING' || s === 'DEMO') return 'warning';
+  return 'neutral';
 };
 
 export function AdminRankingDashboard({ travel }: AdminRankingDashboardProps) {
   const { showToast } = useToast();
+  const { text, locale } = useAppPreferences();
   const [tab, setTab] = useState<AdminTab>('playground');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -116,39 +155,45 @@ export function AdminRankingDashboard({ travel }: AdminRankingDashboardProps) {
   const [validateReviewerNote, setValidateReviewerNote] = useState('');
   const [analyticsHours, setAnalyticsHours] = useState(168);
 
-  const runAction = useCallback(async (fn: () => Promise<void>) => {
-    setBusy(true);
-    setError('');
-    try {
-      await fn();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Thao tác thất bại.');
-    } finally {
-      setBusy(false);
-    }
-  }, []);
+  // Confirm dialogs replacing window.confirm
+  const [activateTarget, setActivateTarget] = useState<Resource | null>(null);
+  const [rollbackTarget, setRollbackTarget] = useState<Resource | null>(null);
+
+  const runAction = useCallback(
+    async (fn: () => Promise<void>) => {
+      setBusy(true);
+      setError('');
+      try {
+        await fn();
+      } catch (err) {
+        setError(err instanceof Error ? err.message : text('Thao tác thất bại.', 'Action failed.'));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [text],
+  );
 
   const refreshAll = useCallback(async () => {
     setBusy(true);
     setError('');
     try {
-      const [
-        cfgs, deps, cohs, jobs, arts, dss, evals, tunes, an, placesRes, catsRes, destsRes, geoRes,
-      ] = await Promise.all([
-        adminRankingApi.listConfigs(travel).catch(() => ({ items: [] })),
-        adminRankingApi.listDeployments(travel).catch(() => ({ items: [] })),
-        adminRankingApi.listCohortSnapshots(travel).catch(() => ({ items: [] })),
-        adminRankingApi.listCfJobs(travel).catch(() => ({ items: [] })),
-        adminRankingApi.listCfArtifacts(travel).catch(() => ({ items: [] })),
-        adminRankingApi.listDatasets(travel).catch(() => ({ items: [] })),
-        adminRankingApi.listEvaluations(travel).catch(() => ({ items: [] })),
-        adminRankingApi.listTuningJobs(travel).catch(() => ({ items: [] })),
-        adminRankingApi.getAnalytics(travel, analyticsHours).catch(() => null),
-        travel.readAll('catalog', '/places').catch(() => ({ items: [] })),
-        travel.readAll('catalog', '/categories').catch(() => ({ items: [] })),
-        travel.readAll('catalog', '/destinations').catch(() => ({ items: [] })),
-        travel.readAll('catalog', '/geographic-units').catch(() => ({ items: [] })),
-      ]);
+      const [cfgs, deps, cohs, jobs, arts, dss, evals, tunes, an, placesRes, catsRes, destsRes, geoRes] =
+        await Promise.all([
+          adminRankingApi.listConfigs(travel).catch(() => ({ items: [] })),
+          adminRankingApi.listDeployments(travel).catch(() => ({ items: [] })),
+          adminRankingApi.listCohortSnapshots(travel).catch(() => ({ items: [] })),
+          adminRankingApi.listCfJobs(travel).catch(() => ({ items: [] })),
+          adminRankingApi.listCfArtifacts(travel).catch(() => ({ items: [] })),
+          adminRankingApi.listDatasets(travel).catch(() => ({ items: [] })),
+          adminRankingApi.listEvaluations(travel).catch(() => ({ items: [] })),
+          adminRankingApi.listTuningJobs(travel).catch(() => ({ items: [] })),
+          adminRankingApi.getAnalytics(travel, analyticsHours).catch(() => null),
+          travel.readAll('catalog', '/places').catch(() => ({ items: [] })),
+          travel.readAll('catalog', '/categories').catch(() => ({ items: [] })),
+          travel.readAll('catalog', '/destinations').catch(() => ({ items: [] })),
+          travel.readAll('catalog', '/geographic-units').catch(() => ({ items: [] })),
+        ]);
       setConfigs(cfgs.items ?? []);
       setDeployments(deps.items ?? []);
       setCohorts(cohs.items ?? []);
@@ -163,27 +208,34 @@ export function AdminRankingDashboard({ travel }: AdminRankingDashboardProps) {
       setDestinations(destsRes.items ?? []);
       setGeoUnits(geoRes.items ?? []);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không tải được dữ liệu Recommendation Admin.');
+      setError(
+        err instanceof Error
+          ? err.message
+          : text('Không tải được dữ liệu Recommendation Admin.', 'Failed to load Recommendation Admin data.'),
+      );
     } finally {
       setBusy(false);
     }
-  }, [travel, analyticsHours]);
+  }, [travel, analyticsHours, text]);
 
   useEffect(() => {
     void refreshAll();
   }, [refreshAll]);
 
-  const loadDatasetDetail = async (id: string) => {
-    setSelectedDatasetId(id);
-    if (!id) {
-      setSelectedDatasetDetail(null);
-      return;
-    }
-    await runAction(async () => {
-      const detail = await adminRankingApi.getDataset(travel, id);
-      setSelectedDatasetDetail(detail);
-    });
-  };
+  const loadDatasetDetail = useCallback(
+    async (id: string) => {
+      setSelectedDatasetId(id);
+      if (!id) {
+        setSelectedDatasetDetail(null);
+        return;
+      }
+      await runAction(async () => {
+        const detail = await adminRankingApi.getDataset(travel, id);
+        setSelectedDatasetDetail(detail);
+      });
+    },
+    [runAction, travel],
+  );
 
   // ── Handlers ─────────────────────────────────────────────────────────────────
 
@@ -228,7 +280,7 @@ export function AdminRankingDashboard({ travel }: AdminRankingDashboardProps) {
       setDsName('');
       await refreshAll();
       await loadDatasetDetail(String(created.eval_dataset_id));
-      showToast('Đã tạo phiên bản dataset đánh giá.', 'success');
+      showToast(text('Đã tạo phiên bản dataset đánh giá.', 'Created evaluation dataset version.'), 'success');
     });
   };
 
@@ -246,7 +298,7 @@ export function AdminRankingDashboard({ travel }: AdminRankingDashboardProps) {
       });
       setSelectedDatasetDetail(updated);
       await refreshAll();
-      showToast('Đã lưu nhãn relevance (0..3).', 'success');
+      showToast(text('Đã lưu nhãn relevance (0–3).', 'Saved relevance grade (0–3).'), 'success');
     });
   };
 
@@ -258,7 +310,10 @@ export function AdminRankingDashboard({ travel }: AdminRankingDashboardProps) {
       setImportErrors((res.validation_errors as Resource[]) ?? []);
       setSelectedDatasetDetail((res.dataset as Resource) ?? null);
       await refreshAll();
-      showToast(`Đã import ${String(res.imported ?? 0)} dòng judgment.`, 'success');
+      showToast(
+        text(`Đã import ${String(res.imported ?? 0)} dòng judgment.`, `Imported ${String(res.imported ?? 0)} judgments.`),
+        'success',
+      );
     });
   };
 
@@ -300,7 +355,7 @@ export function AdminRankingDashboard({ travel }: AdminRankingDashboardProps) {
         ),
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không lưu được nhãn đánh giá.');
+      setError(err instanceof Error ? err.message : text('Không lưu được nhãn đánh giá.', 'Failed to save judgment.'));
     } finally {
       setSavingJudgmentKey('');
     }
@@ -323,1274 +378,2322 @@ export function AdminRankingDashboard({ travel }: AdminRankingDashboardProps) {
       setCfgName('');
       setCfgTag('');
       await refreshAll();
-      showToast('Đã tạo cấu hình DRAFT mới.', 'success');
+      showToast(text('Đã tạo cấu hình DRAFT mới.', 'Created new DRAFT config.'), 'success');
     });
   };
 
   const activeDeployment = deployments.find(d => !d.deactivated_at) ?? null;
 
+  // ── Table Column Definitions ─────────────────────────────────────────────────
+
+  const pgColumns = useMemo(
+    () => [
+      {
+        accessorKey: 'rank',
+        header: '#',
+        meta: { align: 'right', numeric: true } satisfies DataTableColumnMeta,
+        cell: ({ row }: { row: { original: Resource } }) => String(row.original.rank ?? '—'),
+      },
+      {
+        id: 'place',
+        accessorFn: (r: Resource) => String(r.name || r.place_id || ''),
+        header: text('Địa điểm', 'Place'),
+        cell: ({ row }: { row: { original: Resource } }) => (
+          <strong className="font-semibold text-[var(--color-heading)]">
+            {String(row.original.name || row.original.place_id)}
+          </strong>
+        ),
+      },
+      {
+        accessorKey: 'final_score',
+        header: text('Tổng điểm', 'Final'),
+        meta: { align: 'right', numeric: true } satisfies DataTableColumnMeta,
+        cell: ({ row }: { row: { original: Resource } }) => (
+          <strong className="font-bold">{fmt(row.original.final_score, 4)}</strong>
+        ),
+      },
+      {
+        id: 'basic',
+        header: 'Basic (B)',
+        meta: { align: 'right', numeric: true } satisfies DataTableColumnMeta,
+        cell: ({ row }: { row: { original: Resource } }) => {
+          const s = ((row.original.scorers ?? {}) as Record<string, Resource>).basic;
+          return s?.available ? fmt(s.score, 3) : `N/A (${String(s?.unavailable_reason ?? 'NONE')})`;
+        },
+      },
+      {
+        id: 'content',
+        header: 'Content (C)',
+        meta: { align: 'right', numeric: true } satisfies DataTableColumnMeta,
+        cell: ({ row }: { row: { original: Resource } }) => {
+          const s = ((row.original.scorers ?? {}) as Record<string, Resource>).content;
+          return s?.available ? fmt(s.score, 3) : `N/A (${String(s?.unavailable_reason ?? 'NONE')})`;
+        },
+      },
+      {
+        id: 'collaborative',
+        header: 'CF (F)',
+        meta: { align: 'right', numeric: true } satisfies DataTableColumnMeta,
+        cell: ({ row }: { row: { original: Resource } }) => {
+          const s = ((row.original.scorers ?? {}) as Record<string, Resource>).collaborative;
+          return s?.available ? fmt(s.score, 3) : `N/A (${String(s?.unavailable_reason ?? 'NONE')})`;
+        },
+      },
+      {
+        id: 'context',
+        header: 'Context (X)',
+        meta: { align: 'right', numeric: true } satisfies DataTableColumnMeta,
+        cell: ({ row }: { row: { original: Resource } }) => {
+          const s = ((row.original.scorers ?? {}) as Record<string, Resource>).context;
+          return s?.available ? fmt(s.score, 3) : `N/A (${String(s?.unavailable_reason ?? 'NONE')})`;
+        },
+      },
+      {
+        id: 'weights',
+        header: text('Trọng số hiệu lực (B/C/F/X)', 'Eff. Weights (B/C/F/X)'),
+        enableSorting: false,
+        cell: ({ row }: { row: { original: Resource } }) => {
+          const ew = (row.original.effective_weights ?? {}) as Record<string, number>;
+          return (
+            <span className="tabular-nums whitespace-nowrap">
+              {`${fmt(ew.basic, 2)} / ${fmt(ew.content, 2)} / ${fmt(ew.collaborative, 2)} / ${fmt(ew.context, 2)}`}
+            </span>
+          );
+        },
+      },
+      {
+        id: 'explanation',
+        header: text('Giải thích', 'Explanation'),
+        enableSorting: false,
+        cell: ({ row }: { row: { original: Resource } }) => (
+          <span className="text-[13px] text-[var(--color-text-secondary)]">
+            {String(row.original.summary_vi ?? row.original.summary_en ?? '—')}
+          </span>
+        ),
+      },
+    ],
+    [text],
+  );
+
+  const diffColumns = useMemo(
+    () => [
+      {
+        accessorKey: 'name',
+        header: text('Địa điểm', 'Place'),
+      },
+      {
+        accessorKey: 'rank_a',
+        header: 'Rank A',
+        meta: { align: 'right', numeric: true } satisfies DataTableColumnMeta,
+        cell: ({ row }: { row: { original: Resource } }) => `#${String(row.original.rank_a)}`,
+      },
+      {
+        accessorKey: 'rank_b',
+        header: 'Rank B',
+        meta: { align: 'right', numeric: true } satisfies DataTableColumnMeta,
+        cell: ({ row }: { row: { original: Resource } }) =>
+          row.original.rank_b ? `#${String(row.original.rank_b)}` : text('Ngoài Top-N', 'Outside Top-N'),
+      },
+      {
+        accessorKey: 'rank_delta',
+        header: 'Delta',
+        meta: { align: 'right', numeric: true } satisfies DataTableColumnMeta,
+        cell: ({ row }: { row: { original: Resource } }) => {
+          const d = row.original.rank_delta;
+          if (d == null) return '—';
+          const n = Number(d);
+          return n === 0 ? '0' : n > 0 ? `+${String(d)}` : String(d);
+        },
+      },
+      {
+        accessorKey: 'score_a',
+        header: 'Score A',
+        meta: { align: 'right', numeric: true } satisfies DataTableColumnMeta,
+        cell: ({ row }: { row: { original: Resource } }) => fmt(row.original.score_a, 4),
+      },
+      {
+        accessorKey: 'score_b',
+        header: 'Score B',
+        meta: { align: 'right', numeric: true } satisfies DataTableColumnMeta,
+        cell: ({ row }: { row: { original: Resource } }) =>
+          row.original.score_b == null ? '—' : fmt(row.original.score_b, 4),
+      },
+    ],
+    [text],
+  );
+
+  const datasetColumns = useMemo(
+    () => [
+      {
+        accessorKey: 'name',
+        header: text('Tên', 'Name'),
+        cell: ({ row }: { row: { original: Resource } }) => {
+          const d = row.original;
+          return (
+            <div className="flex flex-col gap-0.5">
+              <strong className="font-semibold text-[var(--color-heading)]">{String(d.name)}</strong>
+              <span className="text-[12px] text-[var(--color-text-secondary)] tabular-nums">
+                {String(d.query_count)} {text('truy vấn', 'queries')}
+              </span>
+            </div>
+          );
+        },
+      },
+      {
+        accessorKey: 'provenance_tier',
+        header: text('Nguồn gốc', 'Provenance'),
+        cell: ({ row }: { row: { original: Resource } }) => (
+          <Badge variant={qualityVariant(row.original.provenance_tier)}>
+            {String(row.original.provenance_tier)}
+          </Badge>
+        ),
+      },
+      {
+        accessorKey: 'status',
+        header: text('Trạng thái', 'Status'),
+        cell: ({ row }: { row: { original: Resource } }) => (
+          <Badge variant={qualityVariant(row.original.status)}>{String(row.original.status)}</Badge>
+        ),
+      },
+      {
+        id: 'progress',
+        header: text('Tiến độ chấm', 'Progress'),
+        meta: { align: 'right', numeric: true } satisfies DataTableColumnMeta,
+        cell: ({ row }: { row: { original: Resource } }) => {
+          const d = row.original;
+          const labeled = Number(d.labeled_count ?? 0);
+          const insuff = Number(d.insufficient_info_count ?? 0);
+          const total = Number(d.row_count ?? 0);
+          return (
+            <div className="flex flex-col items-end gap-0.5">
+              <span>
+                <strong>{labeled}</strong>/{total} {text('đã chấm', 'labeled')}
+              </span>
+              {insuff > 0 && (
+                <span className="text-[12px] text-[var(--color-text-secondary)]">
+                  {text(`? Thiếu TT: ${insuff}`, `? Insuff.: ${insuff}`)}
+                </span>
+              )}
+            </div>
+          );
+        },
+      },
+      {
+        id: 'actions',
+        header: text('Hành động', 'Actions'),
+        enableSorting: false,
+        meta: { align: 'right', stickyRight: true } satisfies DataTableColumnMeta,
+        cell: ({ row }: { row: { original: Resource } }) => {
+          const d = row.original;
+          const id = String(d.eval_dataset_id);
+          const labeled = Number(d.labeled_count ?? 0);
+          return (
+            <div className="flex items-center justify-end gap-1.5">
+              <Button
+                type="button"
+                size="sm"
+                variant={selectedDatasetId === id ? 'primary' : 'outline'}
+                onClick={() => {
+                  setQueueQueryFilter('ALL');
+                  void loadDatasetDetail(id);
+                }}
+              >
+                {selectedDatasetId === id ? text('Đang mở', 'Open') : text('Chấm / Xem', 'Label / View')}
+              </Button>
+              {d.status === 'DRAFT' && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  disabled={busy || labeled === 0}
+                  title={
+                    labeled === 0
+                      ? text('Cần chấm ít nhất 1 địa điểm trước khi Freeze', 'Label at least 1 place before freezing')
+                      : text('Đóng băng phiên bản dataset', 'Freeze dataset version')
+                  }
+                  onClick={() =>
+                    void runAction(async () => {
+                      await adminRankingApi.freezeDataset(travel, id);
+                      await refreshAll();
+                      await loadDatasetDetail(id);
+                      showToast(
+                        text(
+                          'Đã đóng băng (FREEZE) dataset kèm SHA-256 checksum.',
+                          'Dataset frozen with SHA-256 checksum.',
+                        ),
+                        'success',
+                      );
+                    })
+                  }
+                >
+                  Freeze
+                </Button>
+              )}
+            </div>
+          );
+        },
+      },
+    ],
+    [busy, loadDatasetDetail, refreshAll, runAction, selectedDatasetId, showToast, text, travel],
+  );
+
+  const evalColumns = useMemo(
+    () => [
+      { accessorKey: 'dataset_name', header: 'Dataset' },
+      {
+        id: 'mode_split',
+        header: 'Mode / Split',
+        cell: ({ row }: { row: { original: Resource } }) =>
+          `${String(row.original.baseline_mode)} / ${String(row.original.split)}`,
+      },
+      {
+        accessorKey: 'provenance_tier',
+        header: text('Nguồn gốc', 'Provenance'),
+        cell: ({ row }: { row: { original: Resource } }) => (
+          <Badge variant={qualityVariant(row.original.provenance_tier)}>
+            {String(row.original.provenance_tier)}
+          </Badge>
+        ),
+      },
+      {
+        accessorKey: 'status',
+        header: text('Trạng thái', 'Status'),
+        cell: ({ row }: { row: { original: Resource } }) => {
+          const ev = row.original;
+          return (
+            <div className="flex flex-col items-start gap-1">
+              <Badge variant={qualityVariant(ev.status)}>{String(ev.status)}</Badge>
+              {Boolean(ev.error_message) && (
+                <div className="text-[12px] text-[var(--status-error-fg)]">{String(ev.error_message)}</div>
+              )}
+              {ev.status === 'FAILED' && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() =>
+                    void runAction(async () => {
+                      await adminRankingApi.startEvaluation(travel, {
+                        eval_dataset_id: String(ev.eval_dataset_id),
+                        config_version_id: ev.config_version_id ? String(ev.config_version_id) : undefined,
+                        baseline_mode: String(ev.baseline_mode ?? 'HYBRID_V1'),
+                        split: String(ev.split ?? 'VALIDATION'),
+                      });
+                      await refreshAll();
+                      showToast(text('Đã chạy lại evaluation run.', 'Re-triggered evaluation run.'), 'success');
+                    })
+                  }
+                >
+                  {text('Chạy lại', 'Retry')}
+                </Button>
+              )}
+            </div>
+          );
+        },
+      },
+      {
+        id: 'ndcg',
+        header: 'NDCG@10',
+        meta: { align: 'right', numeric: true } satisfies DataTableColumnMeta,
+        cell: ({ row }: { row: { original: Resource } }) => (
+          <strong>{fmt(((row.original.metrics ?? {}) as Resource).ndcg_at_10, 4)}</strong>
+        ),
+      },
+      {
+        id: 'p10',
+        header: 'P@10',
+        meta: { align: 'right', numeric: true } satisfies DataTableColumnMeta,
+        cell: ({ row }: { row: { original: Resource } }) =>
+          fmt(((row.original.metrics ?? {}) as Resource).precision_at_10, 4),
+      },
+      {
+        id: 'recall10',
+        header: 'Recall@10',
+        meta: { align: 'right', numeric: true } satisfies DataTableColumnMeta,
+        cell: ({ row }: { row: { original: Resource } }) => {
+          const r10 = ((row.original.metrics ?? {}) as Resource).recall_at_10;
+          return r10 == null ? '—' : fmt(r10, 4);
+        },
+      },
+      {
+        id: 'hit10',
+        header: 'Hit@10',
+        meta: { align: 'right', numeric: true } satisfies DataTableColumnMeta,
+        cell: ({ row }: { row: { original: Resource } }) =>
+          fmt(((row.original.metrics ?? {}) as Resource).hit_rate_at_10, 4),
+      },
+      {
+        id: 'coverage',
+        header: 'Coverage',
+        meta: { align: 'right', numeric: true } satisfies DataTableColumnMeta,
+        cell: ({ row }: { row: { original: Resource } }) =>
+          fmtPct(((row.original.metrics ?? {}) as Resource).catalog_coverage),
+      },
+      {
+        id: 'judged',
+        header: 'Judged',
+        meta: { align: 'right', numeric: true } satisfies DataTableColumnMeta,
+        cell: ({ row }: { row: { original: Resource } }) => fmtPct(row.original.judged_coverage),
+      },
+      {
+        id: 'violations',
+        header: 'Hard Viol.',
+        meta: { align: 'right', numeric: true } satisfies DataTableColumnMeta,
+        cell: ({ row }: { row: { original: Resource } }) => {
+          const v = Number(((row.original.metrics ?? {}) as Resource).hard_constraint_violations ?? 0);
+          return <Badge variant={v === 0 ? 'success' : 'danger'}>{String(((row.original.metrics ?? {}) as Resource).hard_constraint_violations ?? '—')}</Badge>;
+        },
+      },
+      {
+        id: 'p95',
+        header: 'p95 ms',
+        meta: { align: 'right', numeric: true } satisfies DataTableColumnMeta,
+        cell: ({ row }: { row: { original: Resource } }) =>
+          fmt(((row.original.metrics ?? {}) as Resource).latency_ms_p95, 1),
+      },
+    ],
+    [busy, refreshAll, runAction, showToast, text, travel],
+  );
+
+  const tuningColumns = useMemo(
+    () => [
+      { accessorKey: 'dataset_name', header: 'Dataset' },
+      {
+        id: 'strategy',
+        header: 'Strategy / Seed',
+        cell: ({ row }: { row: { original: Resource } }) =>
+          `${String(row.original.strategy)} · seed=${String(row.original.seed)}`,
+      },
+      {
+        id: 'progress',
+        header: text('Tiến độ', 'Progress'),
+        meta: { align: 'right', numeric: true } satisfies DataTableColumnMeta,
+        cell: ({ row }: { row: { original: Resource } }) =>
+          `${String(row.original.completed_trials)} / ${String(row.original.max_trials)}`,
+      },
+      {
+        accessorKey: 'status',
+        header: text('Trạng thái', 'Status'),
+        cell: ({ row }: { row: { original: Resource } }) => {
+          const tj = row.original;
+          return (
+            <div className="flex flex-col items-start gap-1">
+              <Badge variant={qualityVariant(tj.status)}>{String(tj.status)}</Badge>
+              {Boolean(tj.error_message) && (
+                <div className="text-[12px] text-[var(--status-error-fg)]">{String(tj.error_message)}</div>
+              )}
+              {tj.status === 'FAILED' && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() =>
+                    void runAction(async () => {
+                      await adminRankingApi.startTuning(travel, {
+                        eval_dataset_id: String(tj.eval_dataset_id),
+                        strategy: String(tj.strategy ?? 'RANDOM'),
+                        seed: Number(tj.seed ?? 42),
+                        max_trials: Number(tj.max_trials ?? 12),
+                        allow_demo_tuning: Boolean(tj.is_demo_run),
+                      });
+                      await refreshAll();
+                      showToast(text('Đã chạy lại tuning job.', 'Re-triggered tuning job.'), 'success');
+                    })
+                  }
+                >
+                  {text('Chạy lại', 'Retry')}
+                </Button>
+              )}
+            </div>
+          );
+        },
+      },
+      {
+        id: 'demo',
+        header: 'Demo?',
+        cell: ({ row }: { row: { original: Resource } }) =>
+          row.original.is_demo_run ? <Badge variant="warning">DEMO</Badge> : '—',
+      },
+      {
+        id: 'draft',
+        header: 'Draft Config',
+        cell: ({ row }: { row: { original: Resource } }) =>
+          row.original.best_config_version_id ? (
+            <ShortId value={row.original.best_config_version_id} prefixHash={false} showCopy={false} />
+          ) : (
+            '—'
+          ),
+      },
+      {
+        id: 'actions',
+        header: 'Trials',
+        enableSorting: false,
+        meta: { align: 'right', stickyRight: true } satisfies DataTableColumnMeta,
+        cell: ({ row }: { row: { original: Resource } }) => (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() =>
+              void runAction(async () => {
+                const res = await adminRankingApi.listTuningTrials(travel, String(row.original.tuning_job_id));
+                setSelectedTrials(res.items ?? []);
+              })
+            }
+          >
+            {text('Xem trials', 'View trials')}
+          </Button>
+        ),
+      },
+    ],
+    [busy, refreshAll, runAction, showToast, text, travel],
+  );
+
+  const trialColumns = useMemo(
+    () => [
+      {
+        accessorKey: 'trial_no',
+        header: 'Trial',
+        meta: { align: 'right', numeric: true } satisfies DataTableColumnMeta,
+        cell: ({ row }: { row: { original: Resource } }) => `#${String(row.original.trial_no)}`,
+      },
+      {
+        id: 'weights',
+        header: 'Weights (B/C/F/X)',
+        cell: ({ row }: { row: { original: Resource } }) => {
+          const w = (row.original.candidate_weights ?? {}) as Resource;
+          return (
+            <span className="tabular-nums whitespace-nowrap">
+              {`${fmt(w.basic, 3)} / ${fmt(w.content, 3)} / ${fmt(w.collaborative, 3)} / ${fmt(w.context, 3)}`}
+            </span>
+          );
+        },
+      },
+      {
+        id: 'subparams',
+        header: 'Sub-params',
+        cell: ({ row }: { row: { original: Resource } }) => {
+          const sp = (row.original.candidate_sub_params ?? {}) as Resource;
+          return `m=${String(sp.rating_m)}, d=${String(sp.distance_scale_km)}km`;
+        },
+      },
+      {
+        accessorKey: 'ndcg_at_10',
+        header: 'NDCG@10',
+        meta: { align: 'right', numeric: true } satisfies DataTableColumnMeta,
+        cell: ({ row }: { row: { original: Resource } }) => <strong>{fmt(row.original.ndcg_at_10, 4)}</strong>,
+      },
+      {
+        accessorKey: 'precision_at_10',
+        header: 'P@10',
+        meta: { align: 'right', numeric: true } satisfies DataTableColumnMeta,
+        cell: ({ row }: { row: { original: Resource } }) => fmt(row.original.precision_at_10, 4),
+      },
+      {
+        accessorKey: 'hard_violations',
+        header: 'Hard Viol.',
+        meta: { align: 'right', numeric: true } satisfies DataTableColumnMeta,
+        cell: ({ row }: { row: { original: Resource } }) => String(row.original.hard_violations),
+      },
+      {
+        id: 'guardrails',
+        header: 'Guardrails',
+        cell: ({ row }: { row: { original: Resource } }) => (
+          <Badge variant={row.original.guardrails_passed ? 'success' : 'danger'}>
+            {row.original.guardrails_passed ? 'PASS' : 'FAIL'}
+          </Badge>
+        ),
+      },
+    ],
+    [],
+  );
+
+  const cfJobColumns = useMemo(
+    () => [
+      {
+        id: 'job',
+        header: 'Job',
+        cell: ({ row }: { row: { original: Resource } }) => (
+          <ShortId value={row.original.job_id} prefixHash={false} showCopy={false} />
+        ),
+      },
+      {
+        accessorKey: 'status',
+        header: text('Trạng thái', 'Status'),
+        cell: ({ row }: { row: { original: Resource } }) => {
+          const j = row.original;
+          return (
+            <div className="flex flex-col items-start gap-1">
+              <Badge variant={qualityVariant(j.status)}>{String(j.status)}</Badge>
+              {Boolean(j.error_message) && (
+                <div className="text-[12px] text-[var(--status-error-fg)]">{String(j.error_message)}</div>
+              )}
+              {j.status === 'FAILED' && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() =>
+                    void runAction(async () => {
+                      await adminRankingApi.enqueueCfBuild(travel, { lambda: 10.0, top_k: 100 });
+                      await refreshAll();
+                      showToast(text('Đã chạy lại CF build job.', 'Re-queued CF build job.'), 'success');
+                    })
+                  }
+                >
+                  {text('Chạy lại', 'Retry')}
+                </Button>
+              )}
+            </div>
+          );
+        },
+      },
+      {
+        accessorKey: 'progress_pct',
+        header: text('Tiến độ', 'Progress'),
+        meta: { align: 'right', numeric: true } satisfies DataTableColumnMeta,
+        cell: ({ row }: { row: { original: Resource } }) => `${String(row.original.progress_pct)}%`,
+      },
+      {
+        id: 'created',
+        header: text('Tạo lúc', 'Created'),
+        cell: ({ row }: { row: { original: Resource } }) => (
+          <span className="tabular-nums">{String(row.original.created_at ?? '').slice(0, 19)}</span>
+        ),
+      },
+    ],
+    [busy, refreshAll, runAction, showToast, text, travel],
+  );
+
+  const cfArtifactColumns = useMemo(
+    () => [
+      {
+        accessorKey: 'version_tag',
+        header: 'Artifact',
+        cell: ({ row }: { row: { original: Resource } }) => (
+          <code className="rounded bg-[var(--color-surface-subtle)] px-1.5 py-0.5 text-[12px]">
+            {String(row.original.version_tag)}
+          </code>
+        ),
+      },
+      {
+        id: 'counts',
+        header: 'Users / Items / Edges',
+        meta: { align: 'right', numeric: true } satisfies DataTableColumnMeta,
+        cell: ({ row }: { row: { original: Resource } }) =>
+          `${String(row.original.user_count)} / ${String(row.original.item_count)} / ${String(row.original.edge_count)}`,
+      },
+      {
+        id: 'status',
+        header: 'Lifecycle / Quality',
+        cell: ({ row }: { row: { original: Resource } }) =>
+          `${String(row.original.lifecycle_status)} / ${String(row.original.quality_status)}`,
+      },
+      {
+        id: 'actions',
+        header: text('Hành động', 'Action'),
+        enableSorting: false,
+        meta: { align: 'right', stickyRight: true } satisfies DataTableColumnMeta,
+        cell: ({ row }: { row: { original: Resource } }) =>
+          row.original.lifecycle_status === 'DRAFT' ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() =>
+                void runAction(async () => {
+                  await adminRankingApi.validateCfArtifact(travel, String(row.original.artifact_id));
+                  await refreshAll();
+                  showToast(
+                    text('Đã kiểm tra checksum và validate CF artifact.', 'Validated CF artifact checksum.'),
+                    'success',
+                  );
+                })
+              }
+            >
+              Validate
+            </Button>
+          ) : null,
+      },
+    ],
+    [busy, refreshAll, runAction, showToast, text, travel],
+  );
+
+  const configColumns = useMemo(
+    () => [
+      {
+        accessorKey: 'version_tag',
+        header: text('Tag / Tên', 'Tag / Name'),
+        cell: ({ row }: { row: { original: Resource } }) => (
+          <div className="flex flex-col gap-0.5">
+            <strong className="font-semibold text-[var(--color-heading)]">{String(row.original.version_tag)}</strong>
+            <span className="text-[12px] text-[var(--color-text-secondary)]">{String(row.original.name)}</span>
+          </div>
+        ),
+      },
+      {
+        id: 'weights',
+        header: 'Weights (B/C/F/X)',
+        cell: ({ row }: { row: { original: Resource } }) => {
+          const w = (row.original.weights ?? {}) as Resource;
+          return (
+            <span className="tabular-nums whitespace-nowrap">
+              {`${fmt(w.basic, 2)} / ${fmt(w.content, 2)} / ${fmt(w.collaborative, 2)} / ${fmt(w.context, 2)}`}
+            </span>
+          );
+        },
+      },
+      {
+        accessorKey: 'lifecycle_status',
+        header: 'Lifecycle',
+        cell: ({ row }: { row: { original: Resource } }) => (
+          <Badge variant={qualityVariant(row.original.lifecycle_status)}>
+            {String(row.original.lifecycle_status)}
+          </Badge>
+        ),
+      },
+      {
+        accessorKey: 'quality_status',
+        header: 'Quality',
+        cell: ({ row }: { row: { original: Resource } }) => (
+          <Badge variant={qualityVariant(row.original.quality_status)}>
+            {String(row.original.quality_status)}
+          </Badge>
+        ),
+      },
+      {
+        id: 'actions',
+        header: text('Hành động', 'Actions'),
+        enableSorting: false,
+        meta: { align: 'right', stickyRight: true } satisfies DataTableColumnMeta,
+        cell: ({ row }: { row: { original: Resource } }) => {
+          const c = row.original;
+          const id = String(c.config_version_id);
+          return (
+            <div className="flex items-center justify-end gap-1.5">
+              {c.lifecycle_status === 'DRAFT' && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() =>
+                    void runAction(async () => {
+                      const payload: Record<string, unknown> = {};
+                      if (validateEvalRunId) payload.evaluation_run_id = validateEvalRunId;
+                      if (validateReviewerNote.trim()) payload.reviewer_note = validateReviewerNote.trim();
+                      await adminRankingApi.validateConfig(travel, id, payload);
+                      await refreshAll();
+                      showToast(text('Đã validate cấu hình.', 'Configuration validated.'), 'success');
+                    })
+                  }
+                >
+                  Validate
+                </Button>
+              )}
+              {c.lifecycle_status !== 'DRAFT' && c.lifecycle_status !== 'ACTIVE' && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  disabled={busy}
+                  onClick={() => {
+                    if (!activateReason.trim()) {
+                      setError(text('Vui lòng nhập lý do Activate.', 'Please enter an activation reason.'));
+                      return;
+                    }
+                    setActivateTarget(c);
+                  }}
+                >
+                  Activate
+                </Button>
+              )}
+            </div>
+          );
+        },
+      },
+    ],
+    [activateReason, busy, refreshAll, runAction, showToast, text, travel, validateEvalRunId, validateReviewerNote],
+  );
+
+  const deploymentColumns = useMemo(
+    () => [
+      {
+        id: 'deployment',
+        header: 'Deployment',
+        cell: ({ row }: { row: { original: Resource } }) => {
+          const d = row.original;
+          const depId = String(d.deployment_id);
+          const isActive = !d.deactivated_at;
+          return (
+            <div className="flex items-center gap-2">
+              <ShortId value={depId} prefixHash={false} showCopy={false} />
+              {isActive && <Badge variant="success">ACTIVE</Badge>}
+            </div>
+          );
+        },
+      },
+      { accessorKey: 'config_version_tag', header: 'Config' },
+      {
+        id: 'quality',
+        header: 'Quality / Demo',
+        cell: ({ row }: { row: { original: Resource } }) =>
+          `${String(row.original.quality_status)}${row.original.is_demo_activation ? ' · DEMO' : ''}`,
+      },
+      {
+        id: 'activated_at',
+        header: text('Kích hoạt lúc', 'Activated At'),
+        cell: ({ row }: { row: { original: Resource } }) => (
+          <span className="tabular-nums">{String(row.original.activated_at ?? '').slice(0, 19)}</span>
+        ),
+      },
+      { accessorKey: 'reason', header: text('Lý do', 'Reason') },
+      {
+        id: 'actions',
+        header: 'Rollback',
+        enableSorting: false,
+        meta: { align: 'right', stickyRight: true } satisfies DataTableColumnMeta,
+        cell: ({ row }: { row: { original: Resource } }) =>
+          row.original.deactivated_at ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() => setRollbackTarget(row.original)}
+            >
+              Rollback
+            </Button>
+          ) : null,
+      },
+    ],
+    [busy, text],
+  );
+
   return (
-    <section className="ark-root" aria-labelledby="ark-heading">
-      <div className="ark-header">
-        <div>
-          <h2 id="ark-heading" className="ark-title">
-            Quản trị Recommendation Ranking (Hybrid B/C/F/X)
+    <section
+      className="ark-root flex flex-col gap-5 text-[14px] leading-[20px]"
+      aria-labelledby="ark-heading"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[var(--color-border)] pb-4">
+        <div className="flex min-w-0 flex-col gap-1">
+          <h2 id="ark-heading" className="m-0 text-[22px] leading-[28px] font-bold text-[var(--color-heading)]">
+            {text(
+              'Quản trị Recommendation Ranking (Hybrid B/C/F/X)',
+              'Recommendation Ranking Admin (Hybrid B/C/F/X)',
+            )}
           </h2>
-          <p className="ark-subtitle">
-            Playground không làm ô nhiễm analytics · Dataset &amp; Labeling · Evaluation &amp; Tuning · Config/CF Registry &amp; Rollback · Operational Analytics.
+          <p className="m-0 text-[13px] leading-[19px] text-[var(--color-text-secondary)]">
+            {text(
+              'Playground không làm ô nhiễm analytics · Dataset & Labeling · Evaluation & Tuning · Config/CF Registry & Rollback · Operational Analytics.',
+              'Isolated Playground · Dataset & Labeling · Evaluation & Tuning · Config/CF Registry & Rollback · Operational Analytics.',
+            )}
           </p>
         </div>
-        <div className="ark-header-actions">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             type="button"
             variant="secondary"
+            size="sm"
             disabled={busy}
-            onClick={() => void runAction(async () => {
-              await adminRankingApi.syncProjections(travel);
-              await refreshAll();
-              showToast('Đã đồng bộ projection từ Catalog/Community/Identity/Trip và tính lại cohort snapshot.', 'success');
-            })}
+            icon="refresh"
+            onClick={() =>
+              void runAction(async () => {
+                await adminRankingApi.syncProjections(travel);
+                await refreshAll();
+                showToast(
+                  text(
+                    'Đã đồng bộ projection từ Catalog/Community/Identity/Trip và tính lại cohort snapshot.',
+                    'Synced projections and recomputed cohort snapshots.',
+                  ),
+                  'success',
+                );
+              })
+            }
           >
-            <Icon name="refresh" size={15} /> Đồng bộ Projection &amp; Cohort
+            {text('Đồng bộ Projection & Cohort', 'Sync Projections & Cohorts')}
           </Button>
-          <Button type="button" variant="secondary" disabled={busy} onClick={() => void refreshAll()}>
-            Làm mới
+          <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void refreshAll()}>
+            {text('Làm mới', 'Refresh')}
           </Button>
         </div>
       </div>
 
       {activeDeployment && (
-        <div className="ark-banner" role="status">
-          <strong>Active Deployment:</strong>{' '}
-          <code>{String(activeDeployment.config_version_tag)}</code> ·{' '}
-          Trạng thái chất lượng:{' '}
-          <span className={`ark-pill ${activeDeployment.quality_status === 'PASSED' ? 'is-ok' : 'is-warn'}`}>
+        <div
+          role="status"
+          className="flex flex-wrap items-center gap-2 rounded-[12px] border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3 text-[13px]"
+        >
+          <strong>Active Deployment:</strong>
+          <code className="rounded bg-[var(--color-surface-subtle)] px-1.5 py-0.5 text-[12px]">
+            {String(activeDeployment.config_version_tag)}
+          </code>
+          <span>· {text('Trạng thái chất lượng:', 'Quality:')}</span>
+          <Badge variant={qualityVariant(activeDeployment.quality_status)}>
             {String(activeDeployment.quality_status)}
-          </span>
+          </Badge>
           {Boolean(activeDeployment.is_demo_activation) && (
-            <span className="ark-pill is-warn" style={{ marginLeft: 6 }}>DEMO ACTIVATION</span>
+            <Badge variant="warning">DEMO ACTIVATION</Badge>
           )}
-          {' · '}Lý do: {String(activeDeployment.reason ?? '—')}
+          <span>· {text('Lý do:', 'Reason:')} {String(activeDeployment.reason ?? '—')}</span>
         </div>
       )}
 
-      {error && <div className="ark-alert" role="alert">{error}</div>}
+      {error && (
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-[12px] border border-[var(--status-error-fg)] bg-[var(--status-error-bg)] px-4 py-3 font-medium text-[var(--status-error-fg)]"
+        >
+          <Icon name="alert" size={16} className="mt-0.5 shrink-0" />
+          <span>{error}</span>
+        </div>
+      )}
 
-      <nav className="ark-tabs" role="tablist" aria-label="Phân hệ quản trị Recommendation">
-        {([
-          ['playground', 'A. Ranking Playground'],
-          ['datasets', 'B. Dataset & Labeling'],
-          ['eval', 'C. Evaluation & Tuning'],
-          ['registry', 'D. Config, CF & Deployment'],
-          ['analytics', 'E. Operational Analytics'],
-        ] as const).map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            role="tab"
-            aria-selected={tab === id}
-            className={`ark-tab ${tab === id ? 'is-active' : ''}`}
-            onClick={() => setTab(id)}
-          >
-            {label}
-          </button>
-        ))}
-      </nav>
+      <Tabs value={tab} onValueChange={v => setTab(v as AdminTab)}>
+        <TabsList aria-label={text('Phân hệ quản trị Recommendation', 'Recommendation admin sections')}>
+          <TabsTrigger value="playground">{text('A. Ranking Playground', 'A. Ranking Playground')}</TabsTrigger>
+          <TabsTrigger value="datasets">{text('B. Dataset & Labeling', 'B. Dataset & Labeling')}</TabsTrigger>
+          <TabsTrigger value="eval">{text('C. Evaluation & Tuning', 'C. Evaluation & Tuning')}</TabsTrigger>
+          <TabsTrigger value="registry">{text('D. Config, CF & Deployment', 'D. Config, CF & Deployment')}</TabsTrigger>
+          <TabsTrigger value="analytics">{text('E. Operational Analytics', 'E. Operational Analytics')}</TabsTrigger>
+        </TabsList>
 
-      {/* ── TAB A: RANKING PLAYGROUND ── */}
-      {tab === 'playground' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <form className="ark-card" onSubmit={e => void handleRunPlayground(e)}>
-            <h3>A. Ranking Playground &amp; So sánh cấu hình (is_admin_test = true)</h3>
-            <div className="ark-form-grid">
-              <label className="ark-field">
-                <span>Config chính (A)</span>
-                <select value={pgConfigA} onChange={e => setPgConfigA(e.target.value)}>
-                  <option value="">Active deployment hiện tại</option>
-                  {configs.map(c => (
-                    <option key={String(c.config_version_id)} value={String(c.config_version_id)}>
-                      {String(c.version_tag)} ({String(c.lifecycle_status)} / {String(c.quality_status)})
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="ark-field">
-                <span>So sánh với Config (B)</span>
-                <select value={pgConfigB} onChange={e => setPgConfigB(e.target.value)}>
-                  <option value="">Không so sánh</option>
-                  {configs.map(c => (
-                    <option key={String(c.config_version_id)} value={String(c.config_version_id)}>
-                      {String(c.version_tag)} ({String(c.lifecycle_status)})
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="ark-field">
-                <span>Destination scope</span>
-                <select value={pgDestId} onChange={e => setPgDestId(e.target.value)}>
-                  <option value="">Toàn quốc</option>
-                  {destinations.map(d => (
-                    <option key={String(d.destination_id ?? d.id)} value={String(d.destination_id ?? d.id)}>
-                      {String(d.name ?? d.name_vi)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="ark-field">
-                <span>Category (hard filter)</span>
-                <select value={pgCatId} onChange={e => setPgCatId(e.target.value)}>
-                  <option value="">Tất cả danh mục</option>
-                  {categories.map(c => (
-                    <option key={String(c.category_id ?? c.id)} value={String(c.category_id ?? c.id)}>
-                      {String(c.name ?? c.name_vi)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="ark-field">
-                <span>Soft preference tags (cách nhau dấu phẩy)</span>
-                <input value={pgSoftTags} onChange={e => setPgSoftTags(e.target.value)} placeholder="quiet, sea_view, heritage" />
-              </label>
-              <label className="ark-field">
-                <span>Hard max budget (VND/người)</span>
-                <input type="number" min={0} value={pgMaxBudget} onChange={e => setPgMaxBudget(e.target.value)} placeholder="Trống = không giới hạn" />
-              </label>
-              <label className="ark-field">
-                <span>Origin Lat</span>
-                <input type="number" step="any" value={pgOriginLat} onChange={e => setPgOriginLat(e.target.value)} placeholder="vd: 16.0544" />
-              </label>
-              <label className="ark-field">
-                <span>Origin Lon</span>
-                <input type="number" step="any" value={pgOriginLon} onChange={e => setPgOriginLon(e.target.value)} placeholder="vd: 108.2022" />
-              </label>
-              <label className="ark-field">
-                <span>Hard max distance (km)</span>
-                <input type="number" step="any" min={0.1} value={pgMaxDist} onChange={e => setPgMaxDist(e.target.value)} placeholder="vd: 5" />
-              </label>
-              <label className="ark-field">
-                <span>Top N (1..50)</span>
-                <input type="number" min={1} max={50} value={pgTopN} onChange={e => setPgTopN(e.target.value)} />
-              </label>
-            </div>
-            <div>
-              <Button type="submit" disabled={busy}>Chạy Playground Debug</Button>
-            </div>
-          </form>
-
-          {pgResult && (() => {
-            const primary = (pgResult.primary ?? {}) as Resource;
-            const manifest = (primary.deployment_manifest ?? {}) as Resource;
-            const items = (primary.items as Resource[]) ?? [];
-            const exCounts = (primary.exclusion_counts as Record<string, number>) ?? {};
-            const diff = (pgResult.rank_diff as Resource[]) ?? [];
-            return (
-              <div className="ark-card">
-                <h4>
-                  Kết quả Debug · Scanned: {String(primary.total_scanned ?? 0)} → Passed Hard Filter: {String(primary.passed_hard_filters ?? 0)} → Returned: {String(primary.returned_count ?? 0)} · Latency: {String(primary.latency_ms ?? 0)} ms
-                </h4>
-                <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--color-text-secondary)' }}>
-                  Config: <code>{String(manifest.config_version_tag ?? '—')}</code> · Quality: <strong>{String(manifest.quality_status ?? '—')}</strong> · Cohort snapshot: <code>{String(manifest.cohort_snapshot_version ?? '—')}</code> · CF: <code>{String(manifest.cf_artifact_version ?? 'UNAVAILABLE')}</code> · Fallback: <strong>{String(primary.fallback_used)}</strong> ({String(primary.fallback_reason ?? 'NONE')})
-                </p>
-
-                {Object.keys(exCounts).length > 0 && (
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                    <strong style={{ fontSize: '0.8rem' }}>Hard Filter Exclusions:</strong>
-                    {Object.entries(exCounts).map(([code, cnt]) => (
-                      <span key={code} className="ark-pill is-warn">{code}: {cnt}</span>
-                    ))}
-                  </div>
-                )}
-
-                <div className="ark-table-wrap">
-                  <table className="ark-table">
-                    <thead>
-                      <tr>
-                        <th>#</th>
-                        <th>Địa điểm</th>
-                        <th>Final</th>
-                        <th>Basic (B)</th>
-                        <th>Content (C)</th>
-                        <th>CF (F)</th>
-                        <th>Context (X)</th>
-                        <th>Eff. Weights (B/C/F/X)</th>
-                        <th>Explanation</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {items.map(it => {
-                        const sc = (it.scorers ?? {}) as Record<string, Resource>;
-                        const ew = (it.effective_weights ?? {}) as Record<string, number>;
-                        const fmtSc = (s?: Resource) => s?.available
-                          ? fmt(s.score, 3)
-                          : `N/A (${String(s?.unavailable_reason ?? 'NONE')})`;
-                        return (
-                          <tr key={String(it.place_id)}>
-                            <td>{String(it.rank)}</td>
-                            <td><strong>{String(it.name || it.place_id)}</strong></td>
-                            <td><strong>{fmt(it.final_score, 4)}</strong></td>
-                            <td>{fmtSc(sc.basic)}</td>
-                            <td>{fmtSc(sc.content)}</td>
-                            <td>{fmtSc(sc.collaborative)}</td>
-                            <td>{fmtSc(sc.context)}</td>
-                            <td>{`${fmt(ew.basic, 2)} / ${fmt(ew.content, 2)} / ${fmt(ew.collaborative, 2)} / ${fmt(ew.context, 2)}`}</td>
-                            <td>{String(it.summary_vi ?? '—')}</td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-
-                {diff.length > 0 && (
-                  <div>
-                    <h4>So sánh thứ hạng Config A vs Config B</h4>
-                    <div className="ark-table-wrap">
-                      <table className="ark-table">
-                        <thead><tr><th>Địa điểm</th><th>Rank A</th><th>Rank B</th><th>Delta</th><th>Score A</th><th>Score B</th></tr></thead>
-                        <tbody>
-                          {diff.map(d => (
-                            <tr key={String(d.place_id)}>
-                              <td>{String(d.name)}</td>
-                              <td>#{String(d.rank_a)}</td>
-                              <td>{d.rank_b ? `#${String(d.rank_b)}` : 'Ngoài Top-N'}</td>
-                              <td>{d.rank_delta == null ? '—' : Number(d.rank_delta) === 0 ? '0' : Number(d.rank_delta) > 0 ? `+${String(d.rank_delta)}` : String(d.rank_delta)}</td>
-                              <td>{fmt(d.score_a, 4)}</td>
-                              <td>{d.score_b == null ? '—' : fmt(d.score_b, 4)}</td>
-                            </tr>
+        {/* ── TAB A: RANKING PLAYGROUND ── */}
+        <TabsContent value="playground">
+          <div className="flex flex-col gap-4 pt-2">
+            <Card kind="panel" className="ark-card">
+              <CardHeader>
+                <CardTitle>{text('A. Ranking Playground & So sánh cấu hình (is_admin_test = true)', 'A. Ranking Playground & Config Comparison (is_admin_test = true)')}</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <form onSubmit={e => void handleRunPlayground(e)} className="flex flex-col gap-4">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    <FormField id="pg-config-a" label={text('Config chính (A)', 'Primary Config (A)')}>
+                      <Select value={pgConfigA || NONE_SENTINEL} onValueChange={v => setPgConfigA(v === NONE_SENTINEL ? '' : v)}>
+                        <SelectTrigger id="pg-config-a"><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value={NONE_SENTINEL}>{text('Active deployment hiện tại', 'Current active deployment')}</SelectItem>
+                          {configs.map(c => (
+                            <SelectItem key={String(c.config_version_id)} value={String(c.config_version_id)}>
+                              {`${String(c.version_tag)} (${String(c.lifecycle_status)} / ${String(c.quality_status)})`}
+                            </SelectItem>
                           ))}
-                        </tbody>
-                      </table>
-                    </div>
+                        </SelectContent>
+                      </Select>
+                    </FormField>
+
+                    <FormField id="pg-config-b" label={text('So sánh với Config (B)', 'Compare with Config (B)')}>
+                      <Select value={pgConfigB || NONE_SENTINEL} onValueChange={v => setPgConfigB(v === NONE_SENTINEL ? '' : v)}>
+                        <SelectTrigger id="pg-config-b"><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value={NONE_SENTINEL}>{text('Không so sánh', 'No comparison')}</SelectItem>
+                          {configs.map(c => (
+                            <SelectItem key={String(c.config_version_id)} value={String(c.config_version_id)}>
+                              {`${String(c.version_tag)} (${String(c.lifecycle_status)})`}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </FormField>
+
+                    <FormField id="pg-dest" label={text('Phạm vi điểm đến', 'Destination scope')}>
+                      <Select value={pgDestId || NONE_SENTINEL} onValueChange={v => setPgDestId(v === NONE_SENTINEL ? '' : v)}>
+                        <SelectTrigger id="pg-dest"><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value={NONE_SENTINEL}>{text('Toàn quốc', 'All Vietnam')}</SelectItem>
+                          {destinations.map(d => {
+                            const id = String(d.destination_id ?? d.id);
+                            return <SelectItem key={id} value={id}>{String(d.name ?? d.name_vi)}</SelectItem>;
+                          })}
+                        </SelectContent>
+                      </Select>
+                    </FormField>
+
+                    <FormField id="pg-cat" label={text('Danh mục (lọc cứng)', 'Category (hard filter)')}>
+                      <Select value={pgCatId || NONE_SENTINEL} onValueChange={v => setPgCatId(v === NONE_SENTINEL ? '' : v)}>
+                        <SelectTrigger id="pg-cat"><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value={NONE_SENTINEL}>{text('Tất cả danh mục', 'All categories')}</SelectItem>
+                          {categories.map(c => {
+                            const id = String(c.category_id ?? c.id);
+                            return <SelectItem key={id} value={id}>{String(c.name ?? c.name_vi)}</SelectItem>;
+                          })}
+                        </SelectContent>
+                      </Select>
+                    </FormField>
+
+                    <FormField id="pg-soft-tags" label={text('Nhãn ưu tiên mềm (dấu phẩy)', 'Soft preference tags (comma-separated)')}>
+                      <Input id="pg-soft-tags" value={pgSoftTags} onChange={e => setPgSoftTags(e.target.value)} placeholder="quiet, sea_view, heritage" />
+                    </FormField>
+
+                    <FormField id="pg-max-budget" label={text('Ngân sách tối đa (VND/người)', 'Hard max budget (VND/person)')}>
+                      <Input id="pg-max-budget" type="number" min={0} value={pgMaxBudget} onChange={e => setPgMaxBudget(e.target.value)} placeholder={text('Trống = không giới hạn', 'Blank = unlimited')} />
+                    </FormField>
+
+                    <FormField id="pg-lat" label="Origin Lat">
+                      <Input id="pg-lat" type="number" step="any" value={pgOriginLat} onChange={e => setPgOriginLat(e.target.value)} placeholder="16.0544" />
+                    </FormField>
+
+                    <FormField id="pg-lon" label="Origin Lon">
+                      <Input id="pg-lon" type="number" step="any" value={pgOriginLon} onChange={e => setPgOriginLon(e.target.value)} placeholder="108.2022" />
+                    </FormField>
+
+                    <FormField id="pg-max-dist" label={text('Khoảng cách tối đa (km)', 'Hard max distance (km)')}>
+                      <Input id="pg-max-dist" type="number" step="any" min={0.1} value={pgMaxDist} onChange={e => setPgMaxDist(e.target.value)} placeholder="5" />
+                    </FormField>
+
+                    <FormField id="pg-top-n" label="Top N (1..50)">
+                      <Input id="pg-top-n" type="number" min={1} max={50} value={pgTopN} onChange={e => setPgTopN(e.target.value)} />
+                    </FormField>
                   </div>
-                )}
-              </div>
-            );
-          })()}
-        </div>
-      )}
-
-      {/* ── TAB B: DATASET & LABELING ── */}
-      {tab === 'datasets' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          {/* Hướng dẫn chấm nhãn Relevance 0..3 & Không đủ thông tin */}
-          <details className="ark-card" open>
-            <summary style={{ cursor: 'pointer', fontWeight: 700, fontSize: '0.95rem' }}>
-              Hướng dẫn chấm nhãn Relevance (0–3 &amp; Không đủ thông tin) · Đọc trước khi chấm
-            </summary>
-            <div className="ark-guide-grid">
-              <div className="ark-guide-item">
-                <span className="ark-pill is-ok">3 — Rất phù hợp</span>
-                <p>Khớp xuất sắc cả điều kiện cứng lẫn sở thích/ngữ cảnh truy vấn; xứng đáng nằm trong Top 1–3.</p>
-              </div>
-              <div className="ark-guide-item">
-                <span className="ark-pill is-ok">2 — Phù hợp (Relevant)</span>
-                <p>Đúng yêu cầu chính, hợp lý trong Top 5–10 (ngưỡng dương cho Precision@K / Recall@K).</p>
-              </div>
-              <div className="ark-guide-item">
-                <span className="ark-pill is-warn">1 — Tạm được</span>
-                <p>Đúng lọc cứng nhưng mức liên quan hoặc sức hấp dẫn yếu; chỉ nên xuất hiện cuối danh sách.</p>
-              </div>
-              <div className="ark-guide-item">
-                <span className="ark-pill is-bad">0 — Không phù hợp</span>
-                <p>Lạc ý định người dùng, sai ngữ cảnh/phạm vi hoặc không đáng gợi ý cho truy vấn này.</p>
-              </div>
-              <div className="ark-guide-item">
-                <span className="ark-pill">? — Không đủ thông tin</span>
-                <p>Thiếu tên rõ ràng/địa chỉ/mô tả/giá khiến không thể chấm công bằng. Không bị ép thành 0 và tách riêng khỏi mẫu đánh giá.</p>
-              </div>
-            </div>
-            <p className="ark-subtitle" style={{ marginTop: 4 }}>
-              Nguyên tắc chống rò rỉ: <strong>VALIDATION</strong> chỉ dùng để tuning trọng số; <strong>TEST</strong> (Holdout) chỉ dùng để đánh giá độc lập. Nhóm <code>scenario_group</code> tách rời hoàn toàn giữa hai tập. Có nhãn người chấm không tự chuyển trạng thái thành <code>QUALITY_VALIDATED</code> nếu chưa qua đánh giá TEST độc lập &amp; xác nhận reviewer.
-            </p>
-          </details>
-
-          <div className="ark-grid-2">
-            <form className="ark-card" onSubmit={e => void handleCreateDataset(e)}>
-              <h3>Tạo phiên bản Evaluation Dataset</h3>
-              <label className="ark-field">
-                <span>Tên dataset</span>
-                <input value={dsName} onChange={e => setDsName(e.target.value)} required placeholder="vd: SmartTravel-Human-Benchmark-v1" />
-              </label>
-              <label className="ark-field">
-                <span>Phân loại nguồn gốc (Provenance Tier)</span>
-                <select value={dsTier} onChange={e => setDsTier(e.target.value as typeof dsTier)}>
-                  <option value="HUMAN_LABELED">HUMAN_LABELED (Người chấm thực tế — hợp lệ cho đánh giá chất lượng)</option>
-                  <option value="REAL_BEHAVIORAL">REAL_BEHAVIORAL (Hành vi thực tế theo thời gian)</option>
-                  <option value="SYNTHETIC_FIXTURE">SYNTHETIC_FIXTURE (Chỉ kiểm chức năng — KHÔNG là bằng chứng chất lượng)</option>
-                </select>
-              </label>
-              <div className="ark-row-actions">
-                <Button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void runAction(async () => {
-                    const created = await adminRankingApi.createLabelingPool(travel, {
-                      name: dsName.trim() || undefined,
-                      candidates_per_query: 8,
-                    });
-                    setDsName('');
-                    setQueueSplitFilter('ALL');
-                    setQueueStatusFilter('UNLABELED');
-                    setQueueQueryFilter('ALL');
-                    await refreshAll();
-                    await loadDatasetDetail(String(created.eval_dataset_id));
-                    showToast('Đã tạo bộ đánh giá con người từ DB thật (nhãn để trống, tách VALIDATION/TEST, không dùng điểm Hybrid).', 'success');
-                  })}
-                >
-                  Tạo bộ chấm nhãn con người từ DB thật (nhãn trống)
-                </Button>
-                <Button type="submit" variant="secondary" disabled={busy}>Tạo Dataset rỗng (DRAFT)</Button>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  disabled={busy}
-                  onClick={() => void runAction(async () => {
-                    const seeded = await adminRankingApi.seedFixtureDataset(travel);
-                    await refreshAll();
-                    await loadDatasetDetail(String(seeded.eval_dataset_id));
-                    showToast('Đã tạo SYNTHETIC_FIXTURE để kiểm chức năng pipeline (không dùng cho quality gate).', 'success');
-                  })}
-                >
-                  Tạo Fixture chức năng (Synthetic)
-                </Button>
-              </div>
-            </form>
-
-            <div className="ark-card">
-              <h3>Danh sách Dataset Versions ({datasets.length})</h3>
-              {datasets.length === 0 ? (
-                <p className="ark-banner" style={{ margin: 0 }}>
-                  NO_DATA · Chưa có dataset đánh giá nào. Bấm "Tạo bộ chấm nhãn con người từ DB thật" để bắt đầu chấm.
-                </p>
-              ) : (
-                <div className="ark-table-wrap">
-                  <table className="ark-table">
-                    <thead>
-                      <tr>
-                        <th>Tên</th>
-                        <th>Provenance</th>
-                        <th>Trạng thái</th>
-                        <th>Tiến độ chấm</th>
-                        <th>Hành động</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {datasets.map(d => {
-                        const id = String(d.eval_dataset_id);
-                        const labeled = Number(d.labeled_count ?? 0);
-                        const insuff = Number(d.insufficient_info_count ?? 0);
-                        const total = Number(d.row_count ?? 0);
-                        return (
-                          <tr key={id}>
-                            <td>
-                              <strong>{String(d.name)}</strong>
-                              <br />
-                              <small style={{ color: 'var(--color-text-secondary)' }}>{String(d.query_count)} truy vấn</small>
-                            </td>
-                            <td>
-                              <span className={`ark-pill ${d.provenance_tier === 'SYNTHETIC_FIXTURE' ? 'is-warn' : 'is-ok'}`}>
-                                {String(d.provenance_tier)}
-                              </span>
-                            </td>
-                            <td><span className="ark-pill">{String(d.status)}</span></td>
-                            <td>
-                              <strong>{labeled}</strong>/{total} đã chấm
-                              {insuff > 0 && <><br /><small>? Thiếu TT: {insuff}</small></>}
-                            </td>
-                            <td className="ark-row-actions">
-                              <Button
-                                type="button"
-                                variant={selectedDatasetId === id ? 'primary' : 'secondary'}
-                                onClick={() => {
-                                  setQueueQueryFilter('ALL');
-                                  void loadDatasetDetail(id);
-                                }}
-                              >
-                                {selectedDatasetId === id ? 'Đang mở' : 'Chấm / Xem'}
-                              </Button>
-                              {d.status === 'DRAFT' && (
-                                <Button
-                                  type="button"
-                                  variant="secondary"
-                                  disabled={busy || labeled === 0}
-                                  title={labeled === 0 ? 'Cần chấm ít nhất 1 địa điểm trước khi Freeze' : 'Đóng băng phiên bản dataset'}
-                                  onClick={() => void runAction(async () => {
-                                    await adminRankingApi.freezeDataset(travel, id);
-                                    await refreshAll();
-                                    await loadDatasetDetail(id);
-                                    showToast('Đã đóng băng (FREEZE) dataset kèm SHA-256 checksum.', 'success');
-                                  })}
-                                >Freeze</Button>
-                              )}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {selectedDatasetDetail && (() => {
-            const allJudgments = (selectedDatasetDetail.judgments as Resource[]) ?? [];
-            const totalRows = Number(selectedDatasetDetail.row_count ?? allJudgments.length);
-            const labeledCnt = Number(selectedDatasetDetail.labeled_count ?? 0);
-            const insuffCnt = Number(selectedDatasetDetail.insufficient_info_count ?? 0);
-            const unlabeledCnt = Number(selectedDatasetDetail.unlabeled_count ?? Math.max(0, totalRows - labeledCnt - insuffCnt));
-            const donePct = totalRows > 0 ? Math.round(((labeledCnt + insuffCnt) / totalRows) * 100) : 0;
-            const isDraft = selectedDatasetDetail.status === 'DRAFT';
-
-            const uniqueQueries = Array.from(new Set(allJudgments.map(j => String(j.query_id))));
-            const filteredJudgments = allJudgments.filter(j => {
-              const jStatus = String(j.judgment_status ?? (j.relevance_grade != null ? 'LABELED' : 'UNLABELED'));
-              if (queueSplitFilter !== 'ALL' && String(j.split) !== queueSplitFilter) return false;
-              if (queueStatusFilter !== 'ALL' && jStatus !== queueStatusFilter) return false;
-              if (queueQueryFilter !== 'ALL' && String(j.query_id) !== queueQueryFilter) return false;
-              return true;
-            });
-
-            // Group filtered judgments by query_id for clean human review
-            const grouped = new Map<string, Resource[]>();
-            for (const j of filteredJudgments) {
-              const qid = String(j.query_id);
-              const list = grouped.get(qid) ?? [];
-              list.push(j);
-              grouped.set(qid, list);
-            }
-
-            const catNameById = new Map(categories.map(c => [String(c.category_id ?? c.id), String(c.name ?? c.name_vi ?? '')]));
-            const destNameById = new Map(destinations.map(d => [String(d.destination_id ?? d.id), String(d.name ?? d.name_vi ?? '')]));
-            const geoNameById = new Map(geoUnits.map(g => [String(g.geographic_unit_id ?? g.id), String(g.name ?? g.name_vi ?? '')]));
-            const catalogById = new Map(catalogPlaces.map(p => [String(p.place_id ?? p.id), p]));
-
-            return (
-              <div className="ark-card">
-                <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
                   <div>
-                    <h3 style={{ marginBottom: 4 }}>
-                      Dataset: {String(selectedDatasetDetail.name)} ·{' '}
-                      <span className="ark-pill">{String(selectedDatasetDetail.status)}</span>{' '}
-                      <span className={`ark-pill ${selectedDatasetDetail.provenance_tier === 'SYNTHETIC_FIXTURE' ? 'is-warn' : 'is-ok'}`}>
-                        {String(selectedDatasetDetail.provenance_tier)}
-                      </span>
-                    </h3>
-                    <small style={{ color: 'var(--color-text-secondary)' }}>
-                      Đã chấm (0–3): <strong>{labeledCnt}</strong> · Không đủ thông tin: <strong>{insuffCnt}</strong> · Chưa chấm: <strong>{unlabeledCnt}</strong> · Tổng: <strong>{totalRows}</strong> ({donePct}%)
-                    </small>
+                    <Button type="submit" variant="primary" disabled={busy}>
+                      {text('Chạy Playground Debug', 'Run Playground Debug')}
+                    </Button>
                   </div>
-                  <div className="ark-row-actions">
-                    {isDraft && (
+                </form>
+              </CardContent>
+            </Card>
+
+            {pgResult && (() => {
+              const primary = (pgResult.primary ?? {}) as Resource;
+              const manifest = (primary.deployment_manifest ?? {}) as Resource;
+              const items = (primary.items as Resource[]) ?? [];
+              const exCounts = (primary.exclusion_counts as Record<string, number>) ?? {};
+              const diff = (pgResult.rank_diff as Resource[]) ?? [];
+              return (
+                <Card kind="panel" className="ark-card">
+                  <CardHeader>
+                    <CardTitle>
+                      {text(
+                        `Kết quả Debug · Quét: ${String(primary.total_scanned ?? 0)} → Qua lọc cứng: ${String(primary.passed_hard_filters ?? 0)} → Trả về: ${String(primary.returned_count ?? 0)} · Độ trễ: ${String(primary.latency_ms ?? 0)} ms`,
+                        `Debug Result · Scanned: ${String(primary.total_scanned ?? 0)} → Passed: ${String(primary.passed_hard_filters ?? 0)} → Returned: ${String(primary.returned_count ?? 0)} · Latency: ${String(primary.latency_ms ?? 0)} ms`,
+                      )}
+                    </CardTitle>
+                    <p className="m-0 text-[12px] text-[var(--color-text-secondary)]">
+                      Config: <code>{String(manifest.config_version_tag ?? '—')}</code> · Quality: <strong>{String(manifest.quality_status ?? '—')}</strong> · Cohort: <code>{String(manifest.cohort_snapshot_version ?? '—')}</code> · CF: <code>{String(manifest.cf_artifact_version ?? 'UNAVAILABLE')}</code> · Fallback: <strong>{String(primary.fallback_used)}</strong> ({String(primary.fallback_reason ?? 'NONE')})
+                    </p>
+                  </CardHeader>
+                  <CardContent className="flex flex-col gap-4">
+                    {Object.keys(exCounts).length > 0 && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <strong className="text-[12px]">{text('Bị loại do lọc cứng:', 'Hard Filter Exclusions:')}</strong>
+                        {Object.entries(exCounts).map(([code, cnt]) => (
+                          <Badge key={code} variant="warning">{`${code}: ${cnt}`}</Badge>
+                        ))}
+                      </div>
+                    )}
+
+                    <DataTable
+                      ariaLabel={text('Bảng kết quả xếp hạng Playground', 'Playground ranking results')}
+                      data={items}
+                      columns={pgColumns}
+                      getRowId={r => String(r.place_id)}
+                      paginationMode="none"
+                    />
+
+                    {diff.length > 0 && (
+                      <div className="flex flex-col gap-2">
+                        <h3 className="m-0 text-[15px] font-bold text-[var(--color-heading)]">
+                          {text('So sánh thứ hạng Config A vs Config B', 'Rank Diff: Config A vs Config B')}
+                        </h3>
+                        <DataTable
+                          ariaLabel={text('Bảng so sánh thứ hạng', 'Rank comparison table')}
+                          data={diff}
+                          columns={diffColumns}
+                          getRowId={r => String(r.place_id)}
+                          paginationMode="none"
+                        />
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              );
+            })()}
+          </div>
+        </TabsContent>
+
+        {/* ── TAB B: DATASET & LABELING ── */}
+        <TabsContent value="datasets">
+          <div className="flex flex-col gap-4 pt-2">
+            <Card kind="panel" className="ark-card">
+              <details open className="group">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-[15px] font-bold text-[var(--color-heading)]">
+                  <span>
+                    {text(
+                      'Hướng dẫn chấm nhãn Relevance (0–3 & Không đủ thông tin) · Đọc trước khi chấm',
+                      'Relevance Labeling Guidelines (0–3 & Insufficient Info)',
+                    )}
+                  </span>
+                  <Icon name="chevronDown" size={16} className="shrink-0 transition-transform group-open:rotate-180" />
+                </summary>
+                <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                  <div className="flex flex-col gap-1.5 rounded-[12px] border border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-3">
+                    <Badge variant="success">{text('3 — Rất phù hợp', '3 — Highly Relevant')}</Badge>
+                    <p className="m-0 text-[12px] text-[var(--color-text-secondary)]">
+                      {text('Khớp xuất sắc cả điều kiện cứng lẫn sở thích/ngữ cảnh; xứng đáng Top 1–3.', 'Strong match across hard filters and context; Top 1–3.')}
+                    </p>
+                  </div>
+                  <div className="flex flex-col gap-1.5 rounded-[12px] border border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-3">
+                    <Badge variant="success">{text('2 — Phù hợp', '2 — Relevant')}</Badge>
+                    <p className="m-0 text-[12px] text-[var(--color-text-secondary)]">
+                      {text('Đúng yêu cầu chính, hợp lý trong Top 5–10 (ngưỡng dương P@K / Recall@K).', 'Fits main intent, reasonable in Top 5–10 (positive label).')}
+                    </p>
+                  </div>
+                  <div className="flex flex-col gap-1.5 rounded-[12px] border border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-3">
+                    <Badge variant="warning">{text('1 — Tạm được', '1 — Marginal')}</Badge>
+                    <p className="m-0 text-[12px] text-[var(--color-text-secondary)]">
+                      {text('Đúng lọc cứng nhưng mức liên quan yếu; chỉ nên xuất hiện cuối danh sách.', 'Meets hard filters but weak relevance.')}
+                    </p>
+                  </div>
+                  <div className="flex flex-col gap-1.5 rounded-[12px] border border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-3">
+                    <Badge variant="danger">{text('0 — Không phù hợp', '0 — Irrelevant')}</Badge>
+                    <p className="m-0 text-[12px] text-[var(--color-text-secondary)]">
+                      {text('Lạc ý định người dùng, sai ngữ cảnh hoặc không đáng gợi ý.', 'Off-intent or unsuitable for the query.')}
+                    </p>
+                  </div>
+                  <div className="flex flex-col gap-1.5 rounded-[12px] border border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-3">
+                    <Badge variant="neutral">{text('? — Thiếu thông tin', '? — Insufficient Info')}</Badge>
+                    <p className="m-0 text-[12px] text-[var(--color-text-secondary)]">
+                      {text('Thiếu mô tả/giá/địa chỉ nên không ép thành 0; tách khỏi mẫu đánh giá.', 'Missing metadata; excluded from denominator instead of forcing 0.')}
+                    </p>
+                  </div>
+                </div>
+                <p className="mt-3 mb-0 text-[12px] text-[var(--color-text-secondary)]">
+                  {text(
+                    'Chống rò rỉ dữ liệu: VALIDATION chỉ dùng cho tuning; TEST (Holdout) chỉ dùng đánh giá độc lập. Các scenario_group tách rời hoàn toàn giữa hai tập.',
+                    'Leakage prevention: VALIDATION is for tuning only; TEST (holdout) is strictly for independent evaluation with disjoint scenario_group.',
+                  )}
+                </p>
+              </details>
+            </Card>
+
+            <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+              <Card kind="panel" className="ark-card">
+                <CardHeader>
+                  <CardTitle>{text('Tạo phiên bản Evaluation Dataset', 'Create Evaluation Dataset')}</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <form onSubmit={e => void handleCreateDataset(e)} className="flex flex-col gap-4">
+                    <FormField id="ds-name" label={text('Tên dataset', 'Dataset name')}>
+                      <Input
+                        id="ds-name"
+                        value={dsName}
+                        onChange={e => setDsName(e.target.value)}
+                        required
+                        placeholder="SmartTravel-Human-Benchmark-v1"
+                      />
+                    </FormField>
+                    <FormField id="ds-tier" label={text('Phân loại nguồn gốc (Provenance Tier)', 'Provenance Tier')}>
+                      <Select value={dsTier} onValueChange={v => setDsTier(v as typeof dsTier)}>
+                        <SelectTrigger id="ds-tier"><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="HUMAN_LABELED">
+                            {text('HUMAN_LABELED (Người chấm thực tế)', 'HUMAN_LABELED (Human reviewers)')}
+                          </SelectItem>
+                          <SelectItem value="REAL_BEHAVIORAL">
+                            {text('REAL_BEHAVIORAL (Hành vi thực tế)', 'REAL_BEHAVIORAL (Real behavior)')}
+                          </SelectItem>
+                          <SelectItem value="SYNTHETIC_FIXTURE">
+                            {text('SYNTHETIC_FIXTURE (Chỉ kiểm chức năng)', 'SYNTHETIC_FIXTURE (Functional only)')}
+                          </SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </FormField>
+                    <div className="flex flex-wrap gap-2">
                       <Button
                         type="button"
-                        disabled={busy || labeledCnt === 0}
-                        onClick={() => void runAction(async () => {
-                          await adminRankingApi.freezeDataset(travel, selectedDatasetId);
-                          await refreshAll();
-                          await loadDatasetDetail(selectedDatasetId);
-                          showToast('Đã Freeze dataset! Chuyển sang Tab C để Tuning trên VALIDATION và đánh giá độc lập trên TEST.', 'success');
-                        })}
+                        variant="primary"
+                        disabled={busy}
+                        onClick={() =>
+                          void runAction(async () => {
+                            const created = await adminRankingApi.createLabelingPool(travel, {
+                              name: dsName.trim() || undefined,
+                              candidates_per_query: 8,
+                            });
+                            setDsName('');
+                            setQueueSplitFilter('ALL');
+                            setQueueStatusFilter('UNLABELED');
+                            setQueueQueryFilter('ALL');
+                            await refreshAll();
+                            await loadDatasetDetail(String(created.eval_dataset_id));
+                            showToast(
+                              text(
+                                'Đã tạo bộ đánh giá con người từ DB thật (nhãn trống, tách VALIDATION/TEST).',
+                                'Created blank human labeling pool from live DB (VALIDATION/TEST split).',
+                              ),
+                              'success',
+                            );
+                          })
+                        }
                       >
-                        Freeze Dataset ({labeledCnt}/{totalRows})
+                        {text('Tạo bộ chấm nhãn từ DB thật', 'Create human pool from DB')}
                       </Button>
-                    )}
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      onClick={() => void runAction(async () => {
-                        const ex = await adminRankingApi.exportDataset(travel, selectedDatasetId, 'CSV');
-                        setExportOutput(ex.content);
-                      })}
-                    >Export CSV</Button>
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      onClick={() => void runAction(async () => {
-                        const ex = await adminRankingApi.exportDataset(travel, selectedDatasetId, 'JSONL');
-                        setExportOutput(ex.content);
-                      })}
-                    >Export JSONL</Button>
-                  </div>
-                </div>
-
-                {/* Progress bar */}
-                <div className="ark-progress-track" aria-label={`Tiến độ chấm nhãn ${donePct}%`}>
-                  <div className="ark-progress-fill" style={{ width: `${donePct}%` }} />
-                </div>
-
-                {/* Filter bar for Labeling Workbench */}
-                <div className="ark-form-grid">
-                  <label className="ark-field">
-                    <span>Lọc tập (Split)</span>
-                    <select value={queueSplitFilter} onChange={e => setQueueSplitFilter(e.target.value as typeof queueSplitFilter)}>
-                      <option value="ALL">Tất cả Split</option>
-                      <option value="VALIDATION">VALIDATION (dùng để tuning)</option>
-                      <option value="TEST">TEST (Holdout đánh giá độc lập)</option>
-                      <option value="TRAIN">TRAIN</option>
-                    </select>
-                  </label>
-                  <label className="ark-field">
-                    <span>Trạng thái chấm</span>
-                    <select value={queueStatusFilter} onChange={e => setQueueStatusFilter(e.target.value as typeof queueStatusFilter)}>
-                      <option value="ALL">Tất cả ({totalRows})</option>
-                      <option value="UNLABELED">Chưa chấm ({unlabeledCnt})</option>
-                      <option value="LABELED">Đã chấm 0–3 ({labeledCnt})</option>
-                      <option value="INSUFFICIENT_INFO">Không đủ thông tin ({insuffCnt})</option>
-                    </select>
-                  </label>
-                  <label className="ark-field">
-                    <span>Chọn truy vấn (Query)</span>
-                    <select value={queueQueryFilter} onChange={e => setQueueQueryFilter(e.target.value)}>
-                      <option value="ALL">Tất cả {uniqueQueries.length} truy vấn</option>
-                      {uniqueQueries.map(q => (
-                        <option key={q} value={q}>{q}</option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
-
-                {/* Interactive Human Labeling Queue */}
-                {grouped.size === 0 ? (
-                  <p className="ark-banner" style={{ margin: 0 }}>
-                    Không có mục nào khớp bộ lọc hiện tại. Hãy đổi bộ lọc trạng thái sang "Tất cả" để xem lại các nhãn đã chấm.
-                  </p>
-                ) : (
-                  <div className="ark-labeling-list">
-                    {Array.from(grouped.entries()).map(([qid, items]) => {
-                      const sample = items[0];
-                      const req = (sample.request_payload as Resource) ?? {};
-                      const reqCats = Array.isArray(req.category_ids)
-                        ? (req.category_ids as string[]).map(cid => catNameById.get(cid) || cid)
-                        : [];
-                      const reqDest = req.destination_id ? (destNameById.get(String(req.destination_id)) || String(req.destination_id)) : '';
-                      const softPrefs = req.soft_preferences && typeof req.soft_preferences === 'object'
-                        ? Object.keys(req.soft_preferences as Record<string, unknown>)
-                        : [];
-                      const originObj = req.origin && typeof req.origin === 'object' ? (req.origin as Record<string, unknown>) : null;
-                      return (
-                        <div key={qid} className="ark-query-group">
-                          <div className="ark-query-head">
-                            <div>
-                              <span className={`ark-pill ${String(sample.split) === 'TEST' ? 'is-warn' : 'is-ok'}`}>
-                                {String(sample.split)}
-                              </span>{' '}
-                              <strong>{qid}</strong>{' '}
-                              <small style={{ color: 'var(--color-text-secondary)' }}>
-                                (nhóm: <code>{String(sample.scenario_group)}</code>)
-                              </small>
-                              {Boolean(sample.notes) && (
-                                <p style={{ margin: '6px 0 0', fontSize: '0.86rem' }}>{String(sample.notes)}</p>
-                              )}
-                            </div>
-                            <div className="ark-criteria-chips">
-                              {reqDest && <span className="ark-pill">Điểm đến: {reqDest}</span>}
-                              {reqCats.length > 0 && <span className="ark-pill">Danh mục: {reqCats.join(', ')}</span>}
-                              {req.max_budget != null && (
-                                <span className="ark-pill">Ngân sách ≤ {Number(req.max_budget).toLocaleString('vi-VN')} đ</span>
-                              )}
-                              {originObj && (
-                                <span className="ark-pill">
-                                  Tâm ({Number(originObj.latitude).toFixed(3)}, {Number(originObj.longitude).toFixed(3)})
-                                  {req.max_distance_km != null ? ` · ≤ ${String(req.max_distance_km)} km` : ''}
-                                </span>
-                              )}
-                              {softPrefs.length > 0 && <span className="ark-pill">Ưu tiên mềm: {softPrefs.join(', ')}</span>}
-                            </div>
-                          </div>
-
-                          <div className="ark-candidate-grid">
-                            {items.map(j => {
-                              const pid = String(j.place_id);
-                              const rawInfo = (j.place_info as Resource) ?? {};
-                              const catRec = catalogById.get(pid);
-                              // Merge authoritative Catalog fields so 203/203 addresses, descriptions, coords & opening hours display immediately
-                              const placeName = String(rawInfo.name || catRec?.name || catRec?.name_vi || pid);
-                              const placeAddress = String(rawInfo.address || catRec?.address || '').trim();
-                              const placeDesc = String(rawInfo.description || catRec?.description || '').trim();
-                              const placeLat = rawInfo.latitude != null ? Number(rawInfo.latitude) : (catRec?.latitude != null ? Number(catRec.latitude) : null);
-                              const placeLon = rawInfo.longitude != null ? Number(rawInfo.longitude) : (catRec?.longitude != null ? Number(catRec.longitude) : null);
-                              const geoAreaName = catRec?.geographic_unit_id ? (geoNameById.get(String(catRec.geographic_unit_id)) ?? '') : '';
-                              const openingSummary = formatOpeningSummary(catRec?.opening_hours);
-                              const distFromOriginKm =
-                                originObj && placeLat != null && placeLon != null && Number.isFinite(placeLat) && Number.isFinite(placeLon)
-                                  ? haversineKm(Number(originObj.latitude), Number(originObj.longitude), placeLat, placeLon)
-                                  : null;
-
-                              const jStatus = String(j.judgment_status ?? (j.relevance_grade != null ? 'LABELED' : 'UNLABELED'));
-                              const currentGrade = j.relevance_grade == null ? null : Number(j.relevance_grade);
-                              const rowKey = `${String(j.query_id)}:${pid}`;
-                              const isSaving = savingJudgmentKey === rowKey;
-                              const priceMinRaw = rawInfo.price_min ?? catRec?.price_min ?? catRec?.price;
-                              const priceMaxRaw = rawInfo.price_max ?? catRec?.price_max;
-                              const priceMin = priceMinRaw != null ? Number(priceMinRaw) : null;
-                              const priceMax = priceMaxRaw != null ? Number(priceMaxRaw) : null;
-                              const priceLabel = priceMin == null
-                                ? 'Chưa có thông tin giá'
-                                : priceMin === 0 && (priceMax == null || priceMax === 0)
-                                  ? 'Miễn phí'
-                                  : priceMax != null && priceMax !== priceMin
-                                    ? `${priceMin.toLocaleString('vi-VN')} – ${priceMax.toLocaleString('vi-VN')} đ`
-                                    : `${priceMin.toLocaleString('vi-VN')} đ`;
-                              const ratingAvgRaw = rawInfo.rating_avg ?? catRec?.rating_avg;
-                              const ratingCntRaw = rawInfo.rating_count ?? catRec?.review_count ?? 0;
-                              const rawCats = Array.isArray(rawInfo.category_ids) && rawInfo.category_ids.length > 0
-                                ? (rawInfo.category_ids as string[])
-                                : (Array.isArray(catRec?.category_ids) ? (catRec.category_ids as string[]) : []);
-                              const pCats = rawCats.map(cid => catNameById.get(cid)).filter(Boolean);
-                              const pTags = Array.isArray(rawInfo.tags) ? (rawInfo.tags as string[]).slice(0, 5) : [];
-
-                              return (
-                                <div key={String(j.judgment_id)} className={`ark-cand-row status-${jStatus.toLowerCase()}`}>
-                                  <div className="ark-cand-info">
-                                    <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                                      <strong>{placeName}</strong>
-                                      {pCats.map(cn => <span key={cn} className="ark-pill">{cn}</span>)}
-                                      {geoAreaName && <span className="ark-pill">{geoAreaName}</span>}
-                                      {distFromOriginKm != null && (
-                                        <span className="ark-pill is-ok ark-dist-badge">
-                                          Cách tâm {distFromOriginKm < 1 ? `${Math.round(distFromOriginKm * 1000)} m` : `${distFromOriginKm.toFixed(2)} km`}
-                                        </span>
-                                      )}
-                                      {Boolean(rawInfo.space_type) && rawInfo.space_type !== 'UNKNOWN' && (
-                                        <span className="ark-pill">{String(rawInfo.space_type)}</span>
-                                      )}
-                                    </div>
-                                    <div className="ark-cand-meta">
-                                      <span>{placeAddress || 'Chưa có địa chỉ'}</span>
-                                      <span>· {priceLabel}</span>
-                                      <span>
-                                        · Đánh giá: {ratingAvgRaw != null ? `${Number(ratingAvgRaw).toFixed(1)}★ (${String(ratingCntRaw)})` : 'Chưa có đánh giá'}
-                                      </span>
-                                      {openingSummary && <span>· Giờ mở: {openingSummary}</span>}
-                                      {placeLat != null && placeLon != null && (
-                                        <span className="ark-map-links">
-                                          ·{' '}
-                                          <a
-                                            className="ark-map-link"
-                                            href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(placeAddress ? `${placeName}, ${placeAddress}` : `${placeName} ${placeLat},${placeLon}`)}`}
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                          >
-                                            Google Maps ↗
-                                          </a>
-                                          {' · '}
-                                          <a
-                                            className="ark-map-link"
-                                            href={`https://www.openstreetmap.org/?mlat=${placeLat}&mlon=${placeLon}#map=16/${placeLat}/${placeLon}`}
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                          >
-                                            OSM ↗
-                                          </a>
-                                        </span>
-                                      )}
-                                    </div>
-                                    {Boolean(placeDesc) && (
-                                      <p className="ark-cand-desc">{placeDesc.slice(0, 240)}</p>
-                                    )}
-                                    {pTags.length > 0 && (
-                                      <div className="ark-cand-tags">Tags: {pTags.join(', ')}</div>
-                                    )}
-                                  </div>
-
-                                  <div className="ark-grade-bar" role="group" aria-label={`Chấm điểm cho ${placeName}`}>
-                                    {[
-                                      { grade: 0, label: '0 · Không phù hợp' },
-                                      { grade: 1, label: '1 · Tạm được' },
-                                      { grade: 2, label: '2 · Phù hợp' },
-                                      { grade: 3, label: '3 · Rất phù hợp' },
-                                    ].map(opt => (
-                                      <button
-                                        key={opt.grade}
-                                        type="button"
-                                        disabled={!isDraft || isSaving}
-                                        className={`ark-grade-btn ${jStatus === 'LABELED' && currentGrade === opt.grade ? `is-selected grade-${opt.grade}` : ''}`}
-                                        onClick={() => void handleQuickLabel(j, 'LABELED', opt.grade)}
-                                      >
-                                        {opt.label}
-                                      </button>
-                                    ))}
-                                    <button
-                                      type="button"
-                                      disabled={!isDraft || isSaving}
-                                      className={`ark-grade-btn is-insuff ${jStatus === 'INSUFFICIENT_INFO' ? 'is-selected' : ''}`}
-                                      onClick={() => void handleQuickLabel(j, 'INSUFFICIENT_INFO', null)}
-                                    >
-                                      ? Không đủ thông tin
-                                    </button>
-                                  </div>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-
-                {exportOutput && (
-                  <div>
-                    <h4>Dữ liệu Export</h4>
-                    <pre className="ark-code">{exportOutput}</pre>
-                  </div>
-                )}
-
-                {isDraft && (
-                  <details className="ark-card">
-                    <summary style={{ cursor: 'pointer', fontWeight: 700, fontSize: '0.88rem' }}>
-                      Công cụ nâng cao: Thêm thủ công từng dòng hoặc Import CSV / JSONL
-                    </summary>
-                    <div className="ark-grid-2" style={{ marginTop: 12 }}>
-                      <form className="ark-card" onSubmit={e => void handleUpsertJudgment(e)}>
-                        <h4>Thêm / sửa thủ công 1 dòng Judgment</h4>
-                        <div className="ark-form-grid">
-                          <label className="ark-field">
-                            <span>Query ID / Scenario</span>
-                            <input value={labelQueryId} onChange={e => setLabelQueryId(e.target.value)} required />
-                          </label>
-                          <label className="ark-field">
-                            <span>Split (theo nhóm scenario)</span>
-                            <select value={labelSplit} onChange={e => setLabelSplit(e.target.value as typeof labelSplit)}>
-                              <option value="TRAIN">TRAIN</option>
-                              <option value="VALIDATION">VALIDATION</option>
-                              <option value="TEST">TEST (Holdout)</option>
-                            </select>
-                          </label>
-                          <label className="ark-field">
-                            <span>Địa điểm (canonical place_id)</span>
-                            <select value={labelPlaceId} onChange={e => setLabelPlaceId(e.target.value)} required>
-                              <option value="">Chọn địa điểm...</option>
-                              {catalogPlaces.slice(0, 120).map(p => (
-                                <option key={String(p.place_id ?? p.id)} value={String(p.place_id ?? p.id)}>
-                                  {String(p.name)}
-                                </option>
-                              ))}
-                            </select>
-                          </label>
-                          <label className="ark-field">
-                            <span>Mức phù hợp (0–3)</span>
-                            <select value={labelGrade} onChange={e => setLabelGrade(e.target.value)}>
-                              <option value="0">0 — Không phù hợp</option>
-                              <option value="1">1 — Tạm được</option>
-                              <option value="2">2 — Phù hợp (Relevant)</option>
-                              <option value="3">3 — Rất phù hợp</option>
-                            </select>
-                          </label>
-                        </div>
-                        <Button type="submit" disabled={busy}>Lưu nhãn</Button>
-                      </form>
-
-                      <form className="ark-card" onSubmit={e => void handleImportJudgments(e)}>
-                        <h4>Import CSV / JSONL</h4>
-                        <label className="ark-field">
-                          <span>Định dạng</span>
-                          <select value={importFormat} onChange={e => setImportFormat(e.target.value as 'CSV' | 'JSONL')}>
-                            <option value="CSV">CSV (query_id,scenario_group,place_id,relevance_grade,split,...)</option>
-                            <option value="JSONL">JSONL</option>
-                          </select>
-                        </label>
-                        <label className="ark-field">
-                          <span>Nội dung</span>
-                          <textarea rows={4} value={importContent} onChange={e => setImportContent(e.target.value)} placeholder="q1,g1,<place-uuid>,3,VALIDATION,admin1,HUMAN" />
-                        </label>
-                        <Button type="submit" disabled={busy}>Import &amp; Kiểm tra Schema</Button>
-                        {importErrors.length > 0 && (
-                          <pre className="ark-code">{JSON.stringify(importErrors, null, 2)}</pre>
-                        )}
-                      </form>
+                      <Button type="submit" variant="outline" disabled={busy}>
+                        {text('Tạo Dataset rỗng (DRAFT)', 'Create empty DRAFT')}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={busy}
+                        onClick={() =>
+                          void runAction(async () => {
+                            const seeded = await adminRankingApi.seedFixtureDataset(travel);
+                            await refreshAll();
+                            await loadDatasetDetail(String(seeded.eval_dataset_id));
+                            showToast(
+                              text(
+                                'Đã tạo SYNTHETIC_FIXTURE kiểm chức năng pipeline.',
+                                'Seeded SYNTHETIC_FIXTURE for functional pipeline checks.',
+                              ),
+                              'success',
+                            );
+                          })
+                        }
+                      >
+                        {text('Tạo Fixture (Synthetic)', 'Seed Synthetic Fixture')}
+                      </Button>
                     </div>
-                  </details>
-                )}
-              </div>
-            );
-          })()}
-        </div>
-      )}
+                  </form>
+                </CardContent>
+              </Card>
 
-      {/* ── TAB C: EVALUATION & WEIGHT TUNING ── */}
-      {tab === 'eval' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          {datasets.filter(d => d.provenance_tier !== 'SYNTHETIC_FIXTURE').length === 0 && (
-            <div className="ark-banner" role="status">
-              <strong>QUALITY_PENDING / NO_DATA:</strong> Chưa có bộ benchmark do người chấm (HUMAN_LABELED) hoặc hành vi thực (REAL_BEHAVIORAL). Các lượt chạy trên SYNTHETIC_FIXTURE chỉ xác minh cơ chế kỹ thuật, không chứng minh chất lượng gợi ý production.
+              <Card kind="panel" className="ark-card">
+                <CardHeader>
+                  <CardTitle>{text(`Danh sách Dataset Versions (${datasets.length})`, `Dataset Versions (${datasets.length})`)}</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <DataTable
+                    ariaLabel={text('Danh sách dataset đánh giá', 'Evaluation datasets table')}
+                    data={datasets}
+                    columns={datasetColumns}
+                    getRowId={r => String(r.eval_dataset_id)}
+                    paginationMode="none"
+                    emptyTitle={text('Chưa có dataset đánh giá nào', 'No evaluation datasets yet')}
+                    emptyDescription={text(
+                      'Bấm "Tạo bộ chấm nhãn từ DB thật" để bắt đầu chấm.',
+                      'Click "Create human pool from DB" to begin labeling.',
+                    )}
+                  />
+                </CardContent>
+              </Card>
             </div>
-          )}
 
-          <div className="ark-grid-2">
-            <form
-              className="ark-card"
-              onSubmit={e => {
-                e.preventDefault();
-                if (!evalDatasetId) return;
-                void runAction(async () => {
-                  await adminRankingApi.startEvaluation(travel, {
-                    eval_dataset_id: evalDatasetId,
-                    config_version_id: evalConfigId || undefined,
-                    baseline_mode: evalBaselineMode,
-                    split: evalSplit,
-                  });
-                  await refreshAll();
-                  showToast('Đã khởi chạy job Evaluation nền.', 'success');
-                });
-              }}
-            >
-              <h3>Chạy Offline Evaluation</h3>
-              <div className="ark-form-grid">
-                <label className="ark-field">
-                  <span>Dataset</span>
-                  <select value={evalDatasetId} onChange={e => setEvalDatasetId(e.target.value)} required>
-                    <option value="">Chọn dataset...</option>
-                    {datasets.map(d => (
-                      <option key={String(d.eval_dataset_id)} value={String(d.eval_dataset_id)}>
-                        {String(d.name)} [{String(d.provenance_tier)}]
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="ark-field">
-                  <span>Cấu hình</span>
-                  <select value={evalConfigId} onChange={e => setEvalConfigId(e.target.value)}>
-                    <option value="">Active deployment</option>
-                    {configs.map(c => (
-                      <option key={String(c.config_version_id)} value={String(c.config_version_id)}>
-                        {String(c.version_tag)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="ark-field">
-                  <span>Chế độ Baseline / Challenger</span>
-                  <select value={evalBaselineMode} onChange={e => setEvalBaselineMode(e.target.value)}>
-                    <option value="HYBRID_V1">HYBRID_V1</option>
-                    <option value="BASIC_ONLY">BASIC_ONLY</option>
-                    <option value="FALLBACK_ONLY">FALLBACK_ONLY</option>
-                    <option value="CONTENT_CONTEXT">CONTENT_CONTEXT</option>
-                    <option value="CHALLENGER">CHALLENGER</option>
-                  </select>
-                </label>
-                <label className="ark-field">
-                  <span>Split</span>
-                  <select value={evalSplit} onChange={e => setEvalSplit(e.target.value)}>
-                    <option value="VALIDATION">VALIDATION</option>
-                    <option value="TEST">TEST (Holdout)</option>
-                    <option value="ALL">ALL</option>
-                  </select>
-                </label>
-              </div>
-              <Button type="submit" disabled={busy || !evalDatasetId}>Chạy Evaluation</Button>
-            </form>
+            {selectedDatasetDetail && (() => {
+              const allJudgments = (selectedDatasetDetail.judgments as Resource[]) ?? [];
+              const totalRows = Number(selectedDatasetDetail.row_count ?? allJudgments.length);
+              const labeledCnt = Number(selectedDatasetDetail.labeled_count ?? 0);
+              const insuffCnt = Number(selectedDatasetDetail.insufficient_info_count ?? 0);
+              const unlabeledCnt = Number(
+                selectedDatasetDetail.unlabeled_count ?? Math.max(0, totalRows - labeledCnt - insuffCnt),
+              );
+              const donePct = totalRows > 0 ? Math.round(((labeledCnt + insuffCnt) / totalRows) * 100) : 0;
+              const isDraft = selectedDatasetDetail.status === 'DRAFT';
 
-            <form
-              className="ark-card"
-              onSubmit={e => {
-                e.preventDefault();
-                if (!evalDatasetId) return;
-                void runAction(async () => {
-                  await adminRankingApi.startTuning(travel, {
-                    eval_dataset_id: evalDatasetId,
-                    base_config_version_id: evalConfigId || undefined,
-                    strategy: tuneStrategy,
-                    seed: Number(tuneSeed) || 42,
-                    max_trials: Number(tuneTrials) || 12,
-                    allow_demo_tuning: tuneAllowDemo,
-                  });
-                  await refreshAll();
-                  showToast('Đã khởi chạy Weight Tuning trên tập VALIDATION (không auto-activate).', 'success');
-                });
-              }}
-            >
-              <h3>Tìm trọng số (Weight Tuning — Validation Split Only)</h3>
-              <div className="ark-form-grid">
-                <label className="ark-field">
-                  <span>Chiến lược</span>
-                  <select value={tuneStrategy} onChange={e => setTuneStrategy(e.target.value as 'RANDOM' | 'GRID')}>
-                    <option value="RANDOM">RANDOM (Seeded)</option>
-                    <option value="GRID">GRID (Bounded)</option>
-                  </select>
-                </label>
-                <label className="ark-field">
-                  <span>Seed</span>
-                  <input type="number" value={tuneSeed} onChange={e => setTuneSeed(e.target.value)} />
-                </label>
-                <label className="ark-field">
-                  <span>Max Trials (1..200)</span>
-                  <input type="number" min={1} max={200} value={tuneTrials} onChange={e => setTuneTrials(e.target.value)} />
-                </label>
-              </div>
-              <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: '0.82rem' }}>
-                <input type="checkbox" checked={tuneAllowDemo} onChange={e => setTuneAllowDemo(e.target.checked)} />
-                Cho phép chạy Demo chức năng trên SYNTHETIC_FIXTURE (gắn nhãn DEMO, không đạt Quality Gate)
-              </label>
-              <Button type="submit" disabled={busy || !evalDatasetId}>Khởi chạy Tuning Job</Button>
-            </form>
-          </div>
+              const uniqueQueries = Array.from(new Set(allJudgments.map(j => String(j.query_id))));
+              const filteredJudgments = allJudgments.filter(j => {
+                const jStatus = String(j.judgment_status ?? (j.relevance_grade != null ? 'LABELED' : 'UNLABELED'));
+                if (queueSplitFilter !== 'ALL' && String(j.split) !== queueSplitFilter) return false;
+                if (queueStatusFilter !== 'ALL' && jStatus !== queueStatusFilter) return false;
+                if (queueQueryFilter !== 'ALL' && String(j.query_id) !== queueQueryFilter) return false;
+                return true;
+              });
 
-          <div className="ark-card">
-            <h3>Lịch sử Evaluation Runs ({evaluations.length})</h3>
-            <div className="ark-table-wrap">
-              <table className="ark-table">
-                <thead>
-                  <tr>
-                    <th>Dataset</th><th>Mode / Split</th><th>Provenance</th><th>Trạng thái</th>
-                    <th>NDCG@10</th><th>P@10</th><th>Recall@10</th><th>Hit@10</th>
-                    <th>Coverage</th><th>Judged</th><th>Hard Viol.</th><th>p95 ms</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {evaluations.map(ev => {
-                    const m = (ev.metrics ?? {}) as Resource;
-                    return (
-                      <tr key={String(ev.eval_run_id)}>
-                        <td>{String(ev.dataset_name)}</td>
-                        <td>{String(ev.baseline_mode)} / {String(ev.split)}</td>
-                        <td>
-                          <span className={`ark-pill ${ev.provenance_tier === 'SYNTHETIC_FIXTURE' ? 'is-warn' : 'is-ok'}`}>
-                            {String(ev.provenance_tier)}
-                          </span>
-                        </td>
-                        <td><span className="ark-pill">{String(ev.status)}</span>{ev.error_message ? <div style={{ fontSize: '0.75rem', color: 'var(--color-danger, #c2410c)' }}>{String(ev.error_message)}</div> : null}{ev.status === 'FAILED' && <Button type="button" variant="secondary" disabled={busy} onClick={() => void runAction(async () => { await adminRankingApi.startEvaluation(travel, { eval_dataset_id: String(ev.eval_dataset_id), config_version_id: ev.config_version_id ? String(ev.config_version_id) : undefined, baseline_mode: String(ev.baseline_mode ?? 'HYBRID_V1'), split: String(ev.split ?? 'VALIDATION') }); await refreshAll(); showToast('Đã chạy lại evaluation run.', 'success'); })}>Chạy lại</Button>}</td>
-                        <td><strong>{fmt(m.ndcg_at_10, 4)}</strong></td>
-                        <td>{fmt(m.precision_at_10, 4)}</td>
-                        <td>{m.recall_at_10 == null ? '—' : fmt(m.recall_at_10, 4)}</td>
-                        <td>{fmt(m.hit_rate_at_10, 4)}</td>
-                        <td>{fmtPct(m.catalog_coverage)}</td>
-                        <td>{fmtPct(ev.judged_coverage)}</td>
-                        <td><span className={`ark-pill ${Number(m.hard_constraint_violations ?? 0) === 0 ? 'is-ok' : 'is-bad'}`}>{String(m.hard_constraint_violations ?? '—')}</span></td>
-                        <td>{fmt(m.latency_ms_p95, 1)}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </div>
+              const grouped = new Map<string, Resource[]>();
+              for (const j of filteredJudgments) {
+                const qid = String(j.query_id);
+                const list = grouped.get(qid) ?? [];
+                list.push(j);
+                grouped.set(qid, list);
+              }
 
-          <div className="ark-card">
-            <h3>Lịch sử Tuning Jobs ({tuningJobs.length})</h3>
-            <div className="ark-table-wrap">
-              <table className="ark-table">
-                <thead><tr><th>Dataset</th><th>Strategy / Seed</th><th>Progress</th><th>Status</th><th>Demo?</th><th>Draft Config</th><th>Trials</th></tr></thead>
-                <tbody>
-                  {tuningJobs.map(tj => (
-                    <tr key={String(tj.tuning_job_id)}>
-                      <td>{String(tj.dataset_name)}</td>
-                      <td>{String(tj.strategy)} · seed={String(tj.seed)}</td>
-                      <td>{String(tj.completed_trials)} / {String(tj.max_trials)}</td>
-                      <td><span className="ark-pill">{String(tj.status)}</span>{tj.error_message ? <div style={{ fontSize: '0.75rem', color: 'var(--color-danger, #c2410c)' }}>{String(tj.error_message)}</div> : null}{tj.status === 'FAILED' && <Button type="button" variant="secondary" disabled={busy} onClick={() => void runAction(async () => { await adminRankingApi.startTuning(travel, { eval_dataset_id: String(tj.eval_dataset_id), strategy: String(tj.strategy ?? 'RANDOM'), seed: Number(tj.seed ?? 42), max_trials: Number(tj.max_trials ?? 12), allow_demo_tuning: Boolean(tj.is_demo_run) }); await refreshAll(); showToast('Đã chạy lại tuning job.', 'success'); })}>Chạy lại</Button>}</td>
-                      <td>{tj.is_demo_run ? <span className="ark-pill is-warn">DEMO</span> : '—'}</td>
-                      <td>{tj.best_config_version_id ? <code>{String(tj.best_config_version_id).slice(0, 8)}</code> : '—'}</td>
-                      <td>
+              const catNameById = new Map(categories.map(c => [String(c.category_id ?? c.id), String(c.name ?? c.name_vi ?? '')]));
+              const destNameById = new Map(destinations.map(d => [String(d.destination_id ?? d.id), String(d.name ?? d.name_vi ?? '')]));
+              const geoNameById = new Map(geoUnits.map(g => [String(g.geographic_unit_id ?? g.id), String(g.name ?? g.name_vi ?? '')]));
+              const catalogById = new Map(catalogPlaces.map(p => [String(p.place_id ?? p.id), p]));
+
+              return (
+                <Card kind="panel" className="ark-card">
+                  <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex flex-col gap-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <CardTitle>Dataset: {String(selectedDatasetDetail.name)}</CardTitle>
+                        <Badge variant={qualityVariant(selectedDatasetDetail.status)}>
+                          {String(selectedDatasetDetail.status)}
+                        </Badge>
+                        <Badge variant={qualityVariant(selectedDatasetDetail.provenance_tier)}>
+                          {String(selectedDatasetDetail.provenance_tier)}
+                        </Badge>
+                      </div>
+                      <p className="m-0 text-[12px] text-[var(--color-text-secondary)] tabular-nums">
+                        {text(
+                          `Đã chấm (0–3): ${labeledCnt} · Thiếu thông tin: ${insuffCnt} · Chưa chấm: ${unlabeledCnt} · Tổng: ${totalRows} (${donePct}%)`,
+                          `Labeled (0–3): ${labeledCnt} · Insuff. info: ${insuffCnt} · Unlabeled: ${unlabeledCnt} · Total: ${totalRows} (${donePct}%)`,
+                        )}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {isDraft && (
                         <Button
                           type="button"
                           variant="secondary"
-                          onClick={() => void runAction(async () => {
-                            const res = await adminRankingApi.listTuningTrials(travel, String(tj.tuning_job_id));
-                            setSelectedTrials(res.items ?? []);
-                          })}
-                        >Xem trials</Button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            {selectedTrials.length > 0 && (
-              <div className="ark-table-wrap">
-                <table className="ark-table">
-                  <thead><tr><th>Trial</th><th>Weights (B/C/F/X)</th><th>Sub-params</th><th>NDCG@10</th><th>P@10</th><th>Hard Viol.</th><th>Guardrails</th></tr></thead>
-                  <tbody>
-                    {selectedTrials.map(tr => {
-                      const w = (tr.candidate_weights ?? {}) as Resource;
-                      const sp = (tr.candidate_sub_params ?? {}) as Resource;
-                      return (
-                        <tr key={String(tr.trial_id)}>
-                          <td>#{String(tr.trial_no)}</td>
-                          <td>{`${fmt(w.basic, 3)} / ${fmt(w.content, 3)} / ${fmt(w.collaborative, 3)} / ${fmt(w.context, 3)}`}</td>
-                          <td>m={String(sp.rating_m)}, d={String(sp.distance_scale_km)}km</td>
-                          <td><strong>{fmt(tr.ndcg_at_10, 4)}</strong></td>
-                          <td>{fmt(tr.precision_at_10, 4)}</td>
-                          <td>{String(tr.hard_violations)}</td>
-                          <td><span className={`ark-pill ${tr.guardrails_passed ? 'is-ok' : 'is-bad'}`}>{tr.guardrails_passed ? 'PASS' : 'FAIL'}</span></td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
+                          size="sm"
+                          disabled={busy || labeledCnt === 0}
+                          onClick={() =>
+                            void runAction(async () => {
+                              await adminRankingApi.freezeDataset(travel, selectedDatasetId);
+                              await refreshAll();
+                              await loadDatasetDetail(selectedDatasetId);
+                              showToast(
+                                text(
+                                  'Đã Freeze dataset! Chuyển sang Tab C để Tuning/Eval.',
+                                  'Dataset frozen! Proceed to Tab C for Tuning/Eval.',
+                                ),
+                                'success',
+                              );
+                            })
+                          }
+                        >
+                          {`Freeze Dataset (${labeledCnt}/${totalRows})`}
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
+                          void runAction(async () => {
+                            const ex = await adminRankingApi.exportDataset(travel, selectedDatasetId, 'CSV');
+                            setExportOutput(ex.content);
+                          })
+                        }
+                      >
+                        Export CSV
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
+                          void runAction(async () => {
+                            const ex = await adminRankingApi.exportDataset(travel, selectedDatasetId, 'JSONL');
+                            setExportOutput(ex.content);
+                          })
+                        }
+                      >
+                        Export JSONL
+                      </Button>
+                    </div>
+                  </CardHeader>
+
+                  <CardContent className="flex flex-col gap-4">
+                    <progress
+                      value={donePct}
+                      max={100}
+                      aria-label={text(`Tiến độ chấm nhãn ${donePct}%`, `Labeling progress ${donePct}%`)}
+                      className="h-2 w-full overflow-hidden rounded-full accent-[var(--color-link)]"
+                    />
+
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                      <FormField id="lbl-split-filter" label={text('Lọc tập (Split)', 'Split Filter')}>
+                        <Select value={queueSplitFilter} onValueChange={v => setQueueSplitFilter(v as typeof queueSplitFilter)}>
+                          <SelectTrigger id="lbl-split-filter"><SelectValue /></SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="ALL">{text('Tất cả Split', 'All Splits')}</SelectItem>
+                            <SelectItem value="VALIDATION">VALIDATION</SelectItem>
+                            <SelectItem value="TEST">TEST (Holdout)</SelectItem>
+                            <SelectItem value="TRAIN">TRAIN</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </FormField>
+
+                      <FormField id="lbl-status-filter" label={text('Trạng thái chấm', 'Labeling Status')}>
+                        <Select value={queueStatusFilter} onValueChange={v => setQueueStatusFilter(v as typeof queueStatusFilter)}>
+                          <SelectTrigger id="lbl-status-filter"><SelectValue /></SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="ALL">{text(`Tất cả (${totalRows})`, `All (${totalRows})`)}</SelectItem>
+                            <SelectItem value="UNLABELED">{text(`Chưa chấm (${unlabeledCnt})`, `Unlabeled (${unlabeledCnt})`)}</SelectItem>
+                            <SelectItem value="LABELED">{text(`Đã chấm 0–3 (${labeledCnt})`, `Labeled 0–3 (${labeledCnt})`)}</SelectItem>
+                            <SelectItem value="INSUFFICIENT_INFO">{text(`Thiếu thông tin (${insuffCnt})`, `Insufficient info (${insuffCnt})`)}</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </FormField>
+
+                      <FormField id="lbl-query-filter" label={text('Chọn truy vấn (Query)', 'Query')}>
+                        <Select value={queueQueryFilter} onValueChange={setQueueQueryFilter}>
+                          <SelectTrigger id="lbl-query-filter"><SelectValue /></SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="ALL">{text(`Tất cả ${uniqueQueries.length} truy vấn`, `All ${uniqueQueries.length} queries`)}</SelectItem>
+                            {uniqueQueries.map(q => (
+                              <SelectItem key={q} value={q}>{q}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </FormField>
+                    </div>
+
+                    {grouped.size === 0 ? (
+                      <p role="status" className="m-0 rounded-[12px] border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-4 py-3 text-[13px] text-[var(--color-text-secondary)]">
+                        {text(
+                          'Không có mục nào khớp bộ lọc hiện tại.',
+                          'No judgments match the active filters.',
+                        )}
+                      </p>
+                    ) : (
+                      <div className="flex flex-col gap-4">
+                        {Array.from(grouped.entries()).map(([qid, items]) => {
+                          const sample = items[0];
+                          const req = (sample.request_payload as Resource) ?? {};
+                          const reqCats = Array.isArray(req.category_ids)
+                            ? (req.category_ids as string[]).map(cid => catNameById.get(cid) || cid)
+                            : [];
+                          const reqDest = req.destination_id
+                            ? destNameById.get(String(req.destination_id)) || String(req.destination_id)
+                            : '';
+                          const softPrefs =
+                            req.soft_preferences && typeof req.soft_preferences === 'object'
+                              ? Object.keys(req.soft_preferences as Record<string, unknown>)
+                              : [];
+                          const originObj =
+                            req.origin && typeof req.origin === 'object'
+                              ? (req.origin as Record<string, unknown>)
+                              : null;
+
+                          return (
+                            <div
+                              key={qid}
+                              className="ark-query-group flex flex-col gap-3 rounded-[14px] border border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-4"
+                            >
+                              <div className="flex flex-wrap items-start justify-between gap-2">
+                                <div className="flex flex-col gap-1">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <Badge variant={String(sample.split) === 'TEST' ? 'warning' : 'success'}>
+                                      {String(sample.split)}
+                                    </Badge>
+                                    <strong className="text-[var(--color-heading)]">{qid}</strong>
+                                    <span className="text-[12px] text-[var(--color-text-secondary)]">
+                                      ({text('nhóm:', 'group:')} <code>{String(sample.scenario_group)}</code>)
+                                    </span>
+                                  </div>
+                                  {Boolean(sample.notes) && (
+                                    <p className="m-0 text-[13px] text-[var(--color-text-primary)]">
+                                      {String(sample.notes)}
+                                    </p>
+                                  )}
+                                </div>
+                                <div className="flex flex-wrap gap-1.5">
+                                  {reqDest && <Badge variant="neutral">{`${text('Điểm đến:', 'Dest:')} ${reqDest}`}</Badge>}
+                                  {reqCats.length > 0 && (
+                                    <Badge variant="neutral">{`${text('Danh mục:', 'Cat:')} ${reqCats.join(', ')}`}</Badge>
+                                  )}
+                                  {req.max_budget != null && (
+                                    <Badge variant="neutral">
+                                      {`${text('Ngân sách ≤', 'Budget ≤')} ${Number(req.max_budget).toLocaleString(locale === 'en' ? 'en-US' : 'vi-VN')} đ`}
+                                    </Badge>
+                                  )}
+                                  {originObj && (
+                                    <Badge variant="neutral">
+                                      {`${Number(originObj.latitude).toFixed(3)}, ${Number(originObj.longitude).toFixed(3)}${req.max_distance_km != null ? ` · ≤ ${String(req.max_distance_km)} km` : ''}`}
+                                    </Badge>
+                                  )}
+                                  {softPrefs.length > 0 && (
+                                    <Badge variant="neutral">{`${text('Ưu tiên mềm:', 'Soft:')} ${softPrefs.join(', ')}`}</Badge>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="flex flex-col gap-2.5">
+                                {items.map(j => {
+                                  const pid = String(j.place_id);
+                                  const rawInfo = (j.place_info as Resource) ?? {};
+                                  const catRec = catalogById.get(pid);
+                                  const placeName = String(rawInfo.name || catRec?.name || catRec?.name_vi || pid);
+                                  const placeAddress = String(rawInfo.address || catRec?.address || '').trim();
+                                  const placeDesc = String(rawInfo.description || catRec?.description || '').trim();
+                                  const placeLat =
+                                    rawInfo.latitude != null
+                                      ? Number(rawInfo.latitude)
+                                      : catRec?.latitude != null
+                                        ? Number(catRec.latitude)
+                                        : null;
+                                  const placeLon =
+                                    rawInfo.longitude != null
+                                      ? Number(rawInfo.longitude)
+                                      : catRec?.longitude != null
+                                        ? Number(catRec.longitude)
+                                        : null;
+                                  const geoAreaName = catRec?.geographic_unit_id
+                                    ? geoNameById.get(String(catRec.geographic_unit_id)) ?? ''
+                                    : '';
+                                  const openingSummary = formatOpeningSummary(
+                                    catRec?.opening_hours,
+                                    text('ca', 'shifts'),
+                                  );
+                                  const distFromOriginKm =
+                                    originObj && placeLat != null && placeLon != null && Number.isFinite(placeLat) && Number.isFinite(placeLon)
+                                      ? haversineKm(Number(originObj.latitude), Number(originObj.longitude), placeLat, placeLon)
+                                      : null;
+
+                                  const jStatus = String(j.judgment_status ?? (j.relevance_grade != null ? 'LABELED' : 'UNLABELED'));
+                                  const currentGrade = j.relevance_grade == null ? null : Number(j.relevance_grade);
+                                  const rowKey = `${String(j.query_id)}:${pid}`;
+                                  const isSaving = savingJudgmentKey === rowKey;
+                                  const priceMinRaw = rawInfo.price_min ?? catRec?.price_min ?? catRec?.price;
+                                  const priceMaxRaw = rawInfo.price_max ?? catRec?.price_max;
+                                  const priceMin = priceMinRaw != null ? Number(priceMinRaw) : null;
+                                  const priceMax = priceMaxRaw != null ? Number(priceMaxRaw) : null;
+                                  const priceLabel =
+                                    priceMin == null
+                                      ? text('Chưa cập nhật', 'Not updated')
+                                      : priceMin === 0 && (priceMax == null || priceMax === 0)
+                                        ? text('Miễn phí', 'Free')
+                                        : priceMax != null && priceMax !== priceMin
+                                          ? `${priceMin.toLocaleString(locale === 'en' ? 'en-US' : 'vi-VN')} – ${priceMax.toLocaleString(locale === 'en' ? 'en-US' : 'vi-VN')} đ`
+                                          : `${priceMin.toLocaleString(locale === 'en' ? 'en-US' : 'vi-VN')} đ`;
+                                  const ratingAvgRaw = rawInfo.rating_avg ?? catRec?.rating_avg;
+                                  const ratingCntRaw = rawInfo.rating_count ?? catRec?.review_count ?? 0;
+                                  const rawCats =
+                                    Array.isArray(rawInfo.category_ids) && rawInfo.category_ids.length > 0
+                                      ? (rawInfo.category_ids as string[])
+                                      : Array.isArray(catRec?.category_ids)
+                                        ? (catRec.category_ids as string[])
+                                        : [];
+                                  const pCats = rawCats.map(cid => catNameById.get(cid)).filter(Boolean);
+                                  const pTags = Array.isArray(rawInfo.tags) ? (rawInfo.tags as string[]).slice(0, 5) : [];
+
+                                  return (
+                                    <div
+                                      key={String(j.judgment_id)}
+                                      className={cn(
+                                        'flex flex-col gap-3 rounded-[12px] border border-[var(--color-border)] bg-[var(--color-surface)] p-3.5',
+                                        jStatus === 'LABELED' && 'border-l-4 border-l-[var(--status-success-fg)]',
+                                        jStatus === 'INSUFFICIENT_INFO' && 'border-l-4 border-l-[var(--status-warning-fg)]',
+                                      )}
+                                    >
+                                      <div className="flex flex-col gap-1">
+                                        <div className="flex flex-wrap items-center gap-1.5">
+                                          <strong className="text-[var(--color-heading)]">{placeName}</strong>
+                                          {pCats.map(cnName => (
+                                            <Badge key={cnName} variant="neutral">{cnName}</Badge>
+                                          ))}
+                                          {geoAreaName && <Badge variant="neutral">{geoAreaName}</Badge>}
+                                          {distFromOriginKm != null && (
+                                            <Badge variant="success">
+                                              {text('Cách tâm', 'Dist.')}{' '}
+                                              {distFromOriginKm < 1
+                                                ? `${Math.round(distFromOriginKm * 1000)} m`
+                                                : `${distFromOriginKm.toFixed(2)} km`}
+                                            </Badge>
+                                          )}
+                                          {Boolean(rawInfo.space_type) && rawInfo.space_type !== 'UNKNOWN' && (
+                                            <Badge variant="neutral">{String(rawInfo.space_type)}</Badge>
+                                          )}
+                                        </div>
+                                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] text-[var(--color-text-secondary)]">
+                                          <span>{placeAddress || text('Chưa có địa chỉ', 'No address')}</span>
+                                          <span>· {priceLabel}</span>
+                                          <span>
+                                            ·{' '}
+                                            {ratingAvgRaw != null
+                                              ? `${Number(ratingAvgRaw).toFixed(1)}★ (${String(ratingCntRaw)})`
+                                              : text('Chưa có đánh giá', 'No ratings')}
+                                          </span>
+                                          {openingSummary && <span>· {text('Giờ mở:', 'Hours:')} {openingSummary}</span>}
+                                          {placeLat != null && placeLon != null && (
+                                            <span>
+                                              ·{' '}
+                                              <a
+                                                className="font-medium text-[var(--color-link)] underline"
+                                                href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(placeAddress ? `${placeName}, ${placeAddress}` : `${placeName} ${placeLat},${placeLon}`)}`}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                              >
+                                                Google Maps ↗
+                                              </a>
+                                              {' · '}
+                                              <a
+                                                className="font-medium text-[var(--color-link)] underline"
+                                                href={`https://www.openstreetmap.org/?mlat=${placeLat}&mlon=${placeLon}#map=16/${placeLat}/${placeLon}`}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                              >
+                                                OSM ↗
+                                              </a>
+                                            </span>
+                                          )}
+                                        </div>
+                                        {Boolean(placeDesc) && (
+                                          <p className="m-0 text-[13px] text-[var(--color-text-primary)]">{placeDesc.slice(0, 240)}</p>
+                                        )}
+                                        {pTags.length > 0 && (
+                                          <div className="text-[12px] text-[var(--color-text-secondary)]">Tags: {pTags.join(', ')}</div>
+                                        )}
+                                      </div>
+
+                                      <div
+                                        className="flex flex-wrap gap-1.5"
+                                        role="group"
+                                        aria-label={text(`Chấm điểm cho ${placeName}`, `Rate ${placeName}`)}
+                                      >
+                                        {[
+                                          { grade: 0, label: text('0 · Không phù hợp', '0 · Irrelevant') },
+                                          { grade: 1, label: text('1 · Tạm được', '1 · Marginal') },
+                                          { grade: 2, label: text('2 · Phù hợp', '2 · Relevant') },
+                                          { grade: 3, label: text('3 · Rất phù hợp', '3 · Highly relevant') },
+                                        ].map(opt => {
+                                          const selected = jStatus === 'LABELED' && currentGrade === opt.grade;
+                                          return (
+                                            <Button
+                                              key={opt.grade}
+                                              type="button"
+                                              size="sm"
+                                              variant={selected ? 'secondary' : 'outline'}
+                                              aria-pressed={selected}
+                                              disabled={!isDraft || isSaving}
+                                              onClick={() => void handleQuickLabel(j, 'LABELED', opt.grade)}
+                                            >
+                                              {opt.label}
+                                            </Button>
+                                          );
+                                        })}
+                                        <Button
+                                          type="button"
+                                          size="sm"
+                                          variant={jStatus === 'INSUFFICIENT_INFO' ? 'secondary' : 'outline'}
+                                          aria-pressed={jStatus === 'INSUFFICIENT_INFO'}
+                                          disabled={!isDraft || isSaving}
+                                          onClick={() => void handleQuickLabel(j, 'INSUFFICIENT_INFO', null)}
+                                        >
+                                          {text('? Không đủ thông tin', '? Insufficient info')}
+                                        </Button>
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {exportOutput && (
+                      <div className="flex flex-col gap-2">
+                        <h4 className="m-0 text-[14px] font-bold text-[var(--color-heading)]">
+                          {text('Dữ liệu Export', 'Exported Data')}
+                        </h4>
+                        <pre className="m-0 max-h-72 overflow-auto rounded-[12px] border border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-3 text-[12px]">
+                          {exportOutput}
+                        </pre>
+                      </div>
+                    )}
+
+                    {isDraft && (
+                      <details className="rounded-[12px] border border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-4">
+                        <summary className="cursor-pointer text-[14px] font-bold text-[var(--color-heading)]">
+                          {text(
+                            'Công cụ nâng cao: Thêm thủ công hoặc Import CSV / JSONL',
+                            'Advanced tools: Manual upsert or CSV / JSONL import',
+                          )}
+                        </summary>
+                        <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-2">
+                          <form onSubmit={e => void handleUpsertJudgment(e)} className="flex flex-col gap-3">
+                            <h4 className="m-0 text-[14px] font-bold">{text('Thêm / sửa 1 dòng Judgment', 'Upsert 1 Judgment row')}</h4>
+                            <FormField id="lbl-manual-qid" label="Query ID / Scenario">
+                              <Input id="lbl-manual-qid" value={labelQueryId} onChange={e => setLabelQueryId(e.target.value)} required />
+                            </FormField>
+                            <FormField id="lbl-manual-split" label="Split">
+                              <Select value={labelSplit} onValueChange={v => setLabelSplit(v as typeof labelSplit)}>
+                                <SelectTrigger id="lbl-manual-split"><SelectValue /></SelectTrigger>
+                                <SelectContent>
+                                  <SelectItem value="TRAIN">TRAIN</SelectItem>
+                                  <SelectItem value="VALIDATION">VALIDATION</SelectItem>
+                                  <SelectItem value="TEST">TEST (Holdout)</SelectItem>
+                                </SelectContent>
+                              </Select>
+                            </FormField>
+                            <FormField id="lbl-manual-place" label={text('Địa điểm (place_id)', 'Place (canonical place_id)')}>
+                              <Select value={labelPlaceId || NONE_SENTINEL} onValueChange={v => setLabelPlaceId(v === NONE_SENTINEL ? '' : v)}>
+                                <SelectTrigger id="lbl-manual-place"><SelectValue /></SelectTrigger>
+                                <SelectContent>
+                                  <SelectItem value={NONE_SENTINEL}>{text('Chọn địa điểm...', 'Select place...')}</SelectItem>
+                                  {catalogPlaces.slice(0, 120).map(p => {
+                                    const id = String(p.place_id ?? p.id);
+                                    return <SelectItem key={id} value={id}>{String(p.name)}</SelectItem>;
+                                  })}
+                                </SelectContent>
+                              </Select>
+                            </FormField>
+                            <FormField id="lbl-manual-grade" label={text('Mức phù hợp (0–3)', 'Relevance Grade (0–3)')}>
+                              <Select value={labelGrade} onValueChange={setLabelGrade}>
+                                <SelectTrigger id="lbl-manual-grade"><SelectValue /></SelectTrigger>
+                                <SelectContent>
+                                  <SelectItem value="0">{text('0 — Không phù hợp', '0 — Irrelevant')}</SelectItem>
+                                  <SelectItem value="1">{text('1 — Tạm được', '1 — Marginal')}</SelectItem>
+                                  <SelectItem value="2">{text('2 — Phù hợp', '2 — Relevant')}</SelectItem>
+                                  <SelectItem value="3">{text('3 — Rất phù hợp', '3 — Highly relevant')}</SelectItem>
+                                </SelectContent>
+                              </Select>
+                            </FormField>
+                            <div>
+                              <Button type="submit" variant="secondary" disabled={busy}>
+                                {text('Lưu nhãn', 'Save judgment')}
+                              </Button>
+                            </div>
+                          </form>
+
+                          <form onSubmit={e => void handleImportJudgments(e)} className="flex flex-col gap-3">
+                            <h4 className="m-0 text-[14px] font-bold">Import CSV / JSONL</h4>
+                            <FormField id="lbl-import-fmt" label={text('Định dạng', 'Format')}>
+                              <Select value={importFormat} onValueChange={v => setImportFormat(v as 'CSV' | 'JSONL')}>
+                                <SelectTrigger id="lbl-import-fmt"><SelectValue /></SelectTrigger>
+                                <SelectContent>
+                                  <SelectItem value="CSV">CSV</SelectItem>
+                                  <SelectItem value="JSONL">JSONL</SelectItem>
+                                </SelectContent>
+                              </Select>
+                            </FormField>
+                            <FormField id="lbl-import-content" label={text('Nội dung', 'Content')}>
+                              <Textarea
+                                id="lbl-import-content"
+                                rows={4}
+                                value={importContent}
+                                onChange={e => setImportContent(e.target.value)}
+                                placeholder="q1,g1,<place-uuid>,3,VALIDATION,admin1,HUMAN"
+                              />
+                            </FormField>
+                            <div>
+                              <Button type="submit" variant="secondary" disabled={busy}>
+                                {text('Import & Kiểm tra Schema', 'Import & Validate Schema')}
+                              </Button>
+                            </div>
+                            {importErrors.length > 0 && (
+                              <pre className="m-0 max-h-48 overflow-auto rounded-[10px] border border-[var(--status-error-fg)] bg-[var(--status-error-bg)] p-3 text-[12px] text-[var(--status-error-fg)]">
+                                {JSON.stringify(importErrors, null, 2)}
+                              </pre>
+                            )}
+                          </form>
+                        </div>
+                      </details>
+                    )}
+                  </CardContent>
+                </Card>
+              );
+            })()}
+          </div>
+        </TabsContent>
+
+        {/* ── TAB C: EVALUATION & WEIGHT TUNING ── */}
+        <TabsContent value="eval">
+          <div className="flex flex-col gap-4 pt-2">
+            {datasets.filter(d => d.provenance_tier !== 'SYNTHETIC_FIXTURE').length === 0 && (
+              <div
+                role="status"
+                className="rounded-[12px] border border-[var(--status-warning-fg)]/30 bg-[var(--status-warning-bg)] px-4 py-3 text-[13px] text-[var(--status-warning-fg)]"
+              >
+                <strong>QUALITY_PENDING / NO_DATA:</strong>{' '}
+                {text(
+                  'Chưa có bộ benchmark người chấm (HUMAN_LABELED) hoặc hành vi thực (REAL_BEHAVIORAL). SYNTHETIC_FIXTURE chỉ xác minh kỹ thuật.',
+                  'No HUMAN_LABELED or REAL_BEHAVIORAL dataset yet. SYNTHETIC_FIXTURE runs verify plumbing only.',
+                )}
               </div>
             )}
+
+            <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+              <Card kind="panel" className="ark-card">
+                <CardHeader>
+                  <CardTitle>{text('Chạy Offline Evaluation', 'Run Offline Evaluation')}</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <form
+                    className="flex flex-col gap-4"
+                    onSubmit={e => {
+                      e.preventDefault();
+                      if (!evalDatasetId) return;
+                      void runAction(async () => {
+                        await adminRankingApi.startEvaluation(travel, {
+                          eval_dataset_id: evalDatasetId,
+                          config_version_id: evalConfigId || undefined,
+                          baseline_mode: evalBaselineMode,
+                          split: evalSplit,
+                        });
+                        await refreshAll();
+                        showToast(text('Đã khởi chạy job Evaluation nền.', 'Queued background evaluation job.'), 'success');
+                      });
+                    }}
+                  >
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <FormField id="eval-ds" label="Dataset">
+                        <Select value={evalDatasetId || NONE_SENTINEL} onValueChange={v => setEvalDatasetId(v === NONE_SENTINEL ? '' : v)}>
+                          <SelectTrigger id="eval-ds"><SelectValue /></SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value={NONE_SENTINEL}>{text('Chọn dataset...', 'Select dataset...')}</SelectItem>
+                            {datasets.map(d => (
+                              <SelectItem key={String(d.eval_dataset_id)} value={String(d.eval_dataset_id)}>
+                                {`${String(d.name)} [${String(d.provenance_tier)}]`}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </FormField>
+                      <FormField id="eval-cfg" label={text('Cấu hình', 'Config')}>
+                        <Select value={evalConfigId || NONE_SENTINEL} onValueChange={v => setEvalConfigId(v === NONE_SENTINEL ? '' : v)}>
+                          <SelectTrigger id="eval-cfg"><SelectValue /></SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value={NONE_SENTINEL}>{text('Active deployment', 'Active deployment')}</SelectItem>
+                            {configs.map(c => (
+                              <SelectItem key={String(c.config_version_id)} value={String(c.config_version_id)}>
+                                {String(c.version_tag)}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </FormField>
+                      <FormField id="eval-mode" label="Baseline / Challenger">
+                        <Select value={evalBaselineMode} onValueChange={setEvalBaselineMode}>
+                          <SelectTrigger id="eval-mode"><SelectValue /></SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="HYBRID_V1">HYBRID_V1</SelectItem>
+                            <SelectItem value="BASIC_ONLY">BASIC_ONLY</SelectItem>
+                            <SelectItem value="FALLBACK_ONLY">FALLBACK_ONLY</SelectItem>
+                            <SelectItem value="CONTENT_CONTEXT">CONTENT_CONTEXT</SelectItem>
+                            <SelectItem value="CHALLENGER">CHALLENGER</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </FormField>
+                      <FormField id="eval-split" label="Split">
+                        <Select value={evalSplit} onValueChange={setEvalSplit}>
+                          <SelectTrigger id="eval-split"><SelectValue /></SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="VALIDATION">VALIDATION</SelectItem>
+                            <SelectItem value="TEST">TEST (Holdout)</SelectItem>
+                            <SelectItem value="ALL">ALL</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </FormField>
+                    </div>
+                    <div>
+                      <Button type="submit" variant="primary" disabled={busy || !evalDatasetId}>
+                        {text('Chạy Evaluation', 'Run Evaluation')}
+                      </Button>
+                    </div>
+                  </form>
+                </CardContent>
+              </Card>
+
+              <Card kind="panel" className="ark-card">
+                <CardHeader>
+                  <CardTitle>{text('Tìm trọng số (Weight Tuning — Validation Split)', 'Weight Tuning (Validation Split Only)')}</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <form
+                    className="flex flex-col gap-4"
+                    onSubmit={e => {
+                      e.preventDefault();
+                      if (!evalDatasetId) return;
+                      void runAction(async () => {
+                        await adminRankingApi.startTuning(travel, {
+                          eval_dataset_id: evalDatasetId,
+                          base_config_version_id: evalConfigId || undefined,
+                          strategy: tuneStrategy,
+                          seed: Number(tuneSeed) || 42,
+                          max_trials: Number(tuneTrials) || 12,
+                          allow_demo_tuning: tuneAllowDemo,
+                        });
+                        await refreshAll();
+                        showToast(text('Đã khởi chạy Weight Tuning (không auto-activate).', 'Started Weight Tuning job (no auto-activate).'), 'success');
+                      });
+                    }}
+                  >
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                      <FormField id="tune-strategy" label={text('Chiến lược', 'Strategy')}>
+                        <Select value={tuneStrategy} onValueChange={v => setTuneStrategy(v as 'RANDOM' | 'GRID')}>
+                          <SelectTrigger id="tune-strategy"><SelectValue /></SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="RANDOM">RANDOM (Seeded)</SelectItem>
+                            <SelectItem value="GRID">GRID (Bounded)</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </FormField>
+                      <FormField id="tune-seed" label="Seed">
+                        <Input id="tune-seed" type="number" value={tuneSeed} onChange={e => setTuneSeed(e.target.value)} />
+                      </FormField>
+                      <FormField id="tune-trials" label="Max Trials (1..200)">
+                        <Input id="tune-trials" type="number" min={1} max={200} value={tuneTrials} onChange={e => setTuneTrials(e.target.value)} />
+                      </FormField>
+                    </div>
+                    <label className="flex min-h-10 cursor-pointer items-center gap-2.5 text-[13px]">
+                      <Checkbox checked={tuneAllowDemo} onCheckedChange={v => setTuneAllowDemo(v === true)} />
+                      <span>
+                        {text(
+                          'Cho phép chạy Demo trên SYNTHETIC_FIXTURE (gắn nhãn DEMO)',
+                          'Allow Demo tuning on SYNTHETIC_FIXTURE (labeled DEMO)',
+                        )}
+                      </span>
+                    </label>
+                    <div>
+                      <Button type="submit" variant="secondary" disabled={busy || !evalDatasetId}>
+                        {text('Khởi chạy Tuning Job', 'Start Tuning Job')}
+                      </Button>
+                    </div>
+                  </form>
+                </CardContent>
+              </Card>
+            </div>
+
+            <Card kind="panel" className="ark-card">
+              <CardHeader>
+                <CardTitle>{text(`Lịch sử Evaluation Runs (${evaluations.length})`, `Evaluation Runs (${evaluations.length})`)}</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <DataTable
+                  ariaLabel={text('Lịch sử evaluation runs', 'Evaluation runs table')}
+                  data={evaluations}
+                  columns={evalColumns}
+                  getRowId={r => String(r.eval_run_id)}
+                  paginationMode="client"
+                  initialPageSize={10}
+                />
+              </CardContent>
+            </Card>
+
+            <Card kind="panel" className="ark-card">
+              <CardHeader>
+                <CardTitle>{text(`Lịch sử Tuning Jobs (${tuningJobs.length})`, `Tuning Jobs (${tuningJobs.length})`)}</CardTitle>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-4">
+                <DataTable
+                  ariaLabel={text('Lịch sử tuning jobs', 'Tuning jobs table')}
+                  data={tuningJobs}
+                  columns={tuningColumns}
+                  getRowId={r => String(r.tuning_job_id)}
+                  paginationMode="client"
+                  initialPageSize={10}
+                />
+                {selectedTrials.length > 0 && (
+                  <DataTable
+                    ariaLabel={text('Chi tiết tuning trials', 'Tuning trials table')}
+                    data={selectedTrials}
+                    columns={trialColumns}
+                    getRowId={r => String(r.trial_id)}
+                    paginationMode="client"
+                    initialPageSize={10}
+                  />
+                )}
+              </CardContent>
+            </Card>
           </div>
-        </div>
-      )}
+        </TabsContent>
 
-      {/* ── TAB D: CONFIG, CF & DEPLOYMENT REGISTRY ── */}
-      {tab === 'registry' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <div className="ark-grid-2">
-            <form className="ark-card" onSubmit={e => void handleCreateConfig(e)}>
-              <h3>Tạo Ranking Config Version (DRAFT)</h3>
-              <div className="ark-form-grid">
-                <label className="ark-field"><span>Tên cấu hình</span><input value={cfgName} onChange={e => setCfgName(e.target.value)} required placeholder="Hybrid Challenger v2" /></label>
-                <label className="ark-field"><span>Version tag</span><input value={cfgTag} onChange={e => setCfgTag(e.target.value)} placeholder="hybrid-v2-cand" /></label>
-                <label className="ark-field"><span>Weight Basic (B)</span><input type="number" step="0.01" min="0" value={wBasic} onChange={e => setWBasic(e.target.value)} /></label>
-                <label className="ark-field"><span>Weight Content (C)</span><input type="number" step="0.01" min="0" value={wContent} onChange={e => setWContent(e.target.value)} /></label>
-                <label className="ark-field"><span>Weight CF (F)</span><input type="number" step="0.01" min="0" value={wCf} onChange={e => setWCf(e.target.value)} /></label>
-                <label className="ark-field"><span>Weight Context (X)</span><input type="number" step="0.01" min="0" value={wContext} onChange={e => setWContext(e.target.value)} /></label>
-              </div>
-              <Button type="submit" disabled={busy}>Tạo Config DRAFT</Button>
-            </form>
+        {/* ── TAB D: CONFIG, CF & DEPLOYMENT REGISTRY ── */}
+        <TabsContent value="registry">
+          <div className="flex flex-col gap-4 pt-2">
+            <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+              <Card kind="panel" className="ark-card">
+                <CardHeader>
+                  <CardTitle>{text('Tạo Ranking Config Version (DRAFT)', 'Create Ranking Config Version (DRAFT)')}</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <form onSubmit={e => void handleCreateConfig(e)} className="flex flex-col gap-4">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <FormField id="cfg-name" label={text('Tên cấu hình', 'Config name')}>
+                        <Input id="cfg-name" value={cfgName} onChange={e => setCfgName(e.target.value)} required placeholder="Hybrid Challenger v2" />
+                      </FormField>
+                      <FormField id="cfg-tag" label="Version tag">
+                        <Input id="cfg-tag" value={cfgTag} onChange={e => setCfgTag(e.target.value)} placeholder="hybrid-v2-cand" />
+                      </FormField>
+                      <FormField id="cfg-wb" label="Weight Basic (B)">
+                        <Input id="cfg-wb" type="number" step="0.01" min="0" value={wBasic} onChange={e => setWBasic(e.target.value)} />
+                      </FormField>
+                      <FormField id="cfg-wc" label="Weight Content (C)">
+                        <Input id="cfg-wc" type="number" step="0.01" min="0" value={wContent} onChange={e => setWContent(e.target.value)} />
+                      </FormField>
+                      <FormField id="cfg-wf" label="Weight CF (F)">
+                        <Input id="cfg-wf" type="number" step="0.01" min="0" value={wCf} onChange={e => setWCf(e.target.value)} />
+                      </FormField>
+                      <FormField id="cfg-wx" label="Weight Context (X)">
+                        <Input id="cfg-wx" type="number" step="0.01" min="0" value={wContext} onChange={e => setWContext(e.target.value)} />
+                      </FormField>
+                    </div>
+                    <div>
+                      <Button type="submit" variant="primary" disabled={busy}>
+                        {text('Tạo Config DRAFT', 'Create DRAFT Config')}
+                      </Button>
+                    </div>
+                  </form>
+                </CardContent>
+              </Card>
 
-            <div className="ark-card">
-              <h3>Item-based Collaborative Filtering Builder</h3>
-              <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--color-text-secondary)' }}>
-                Build ma trận tương đồng cosine có shrinkage (lambda=10, topK=100) từ hành vi được phép đến cutoff hiện tại. Khi thiếu dữ liệu, CF tự động giữ chế độ unavailable.
-              </p>
-              <div className="ark-row-actions">
-                <Button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void runAction(async () => {
-                    await adminRankingApi.enqueueCfBuild(travel, { lambda: 10.0, top_k: 100 });
-                    await refreshAll();
-                    showToast('Đã đưa CF Build Job vào hàng đợi nền.', 'success');
-                  })}
-                >Chạy CF Build Job</Button>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  disabled={busy}
-                  onClick={() => void runAction(async () => {
-                    await adminRankingApi.recomputeCohorts(travel, 30, 5);
-                    await refreshAll();
-                    showToast('Đã tính lại Cohort Prior & Popularity p95 snapshot.', 'success');
-                  })}
-                >Tính lại Cohort Snapshot ({cohorts.length})</Button>
-              </div>
-              {cfJobs.length > 0 && (
-                <div className="ark-table-wrap">
-                  <table className="ark-table">
-                    <thead><tr><th>Job</th><th>Status</th><th>Progress</th><th>Created</th></tr></thead>
-                    <tbody>
-                      {cfJobs.slice(0, 5).map(j => (
-                        <tr key={String(j.job_id)}>
-                          <td><code>{String(j.job_id).slice(0, 8)}</code></td>
-                          <td><span className="ark-pill">{String(j.status)}</span>{j.error_message ? <div style={{ fontSize: '0.75rem', color: 'var(--color-danger, #c2410c)' }}>{String(j.error_message)}</div> : null}{j.status === 'FAILED' && <Button type="button" variant="secondary" disabled={busy} onClick={() => void runAction(async () => { await adminRankingApi.enqueueCfBuild(travel, { lambda: 10.0, top_k: 100 }); await refreshAll(); showToast('Đã chạy lại CF build job.', 'success'); })}>Chạy lại</Button>}</td>
-                          <td>{String(j.progress_pct)}%</td>
-                          <td>{String(j.created_at ?? '').slice(0, 19)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+              <Card kind="panel" className="ark-card">
+                <CardHeader>
+                  <CardTitle>Item-based Collaborative Filtering Builder</CardTitle>
+                  <p className="m-0 text-[13px] text-[var(--color-text-secondary)]">
+                    {text(
+                      'Build ma trận tương đồng cosine có shrinkage (lambda=10, topK=100). Khi thiếu dữ liệu, CF tự giữ chế độ unavailable.',
+                      'Build cosine similarity matrix with shrinkage (lambda=10, topK=100). Stays unavailable when data is insufficient.',
+                    )}
+                  </p>
+                </CardHeader>
+                <CardContent className="flex flex-col gap-4">
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      disabled={busy}
+                      onClick={() =>
+                        void runAction(async () => {
+                          await adminRankingApi.enqueueCfBuild(travel, { lambda: 10.0, top_k: 100 });
+                          await refreshAll();
+                          showToast(text('Đã đưa CF Build Job vào hàng đợi nền.', 'Queued CF Build Job.'), 'success');
+                        })
+                      }
+                    >
+                      {text('Chạy CF Build Job', 'Run CF Build Job')}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() =>
+                        void runAction(async () => {
+                          await adminRankingApi.recomputeCohorts(travel, 30, 5);
+                          await refreshAll();
+                          showToast(text('Đã tính lại Cohort snapshot.', 'Recomputed cohort snapshot.'), 'success');
+                        })
+                      }
+                    >
+                      {text(`Tính lại Cohort Snapshot (${cohorts.length})`, `Recompute Cohorts (${cohorts.length})`)}
+                    </Button>
+                  </div>
+                  {cfJobs.length > 0 && (
+                    <DataTable
+                      ariaLabel="CF Build Jobs"
+                      data={cfJobs.slice(0, 5)}
+                      columns={cfJobColumns}
+                      getRowId={r => String(r.job_id)}
+                      paginationMode="none"
+                    />
+                  )}
+                  {cfArtifacts.length > 0 && (
+                    <DataTable
+                      ariaLabel="CF Artifacts"
+                      data={cfArtifacts.slice(0, 5)}
+                      columns={cfArtifactColumns}
+                      getRowId={r => String(r.artifact_id)}
+                      paginationMode="none"
+                    />
+                  )}
+                </CardContent>
+              </Card>
+            </div>
+
+            <Card kind="panel" className="ark-card">
+              <CardHeader>
+                <CardTitle>{text(`Ranking Config Versions (${configs.length})`, `Ranking Config Versions (${configs.length})`)}</CardTitle>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-4">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  <FormField id="reg-reason" label={text('Lý do Activate / Rollback (Audit Log)', 'Activate / Rollback Reason (Audit Log)')}>
+                    <Input
+                      id="reg-reason"
+                      value={activateReason}
+                      onChange={e => setActivateReason(e.target.value)}
+                      placeholder={text('vd: Activate sau khi kiểm tra validation', 'e.g. Activate after validation check')}
+                    />
+                  </FormField>
+                  <FormField id="reg-eval-run" label={text('Evaluation Run khi Validate (tùy chọn)', 'Evaluation Run for Validate (optional)')}>
+                    <Select value={validateEvalRunId || NONE_SENTINEL} onValueChange={v => setValidateEvalRunId(v === NONE_SENTINEL ? '' : v)}>
+                      <SelectTrigger id="reg-eval-run"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={NONE_SENTINEL}>
+                          {text('Không gắn evaluation run (giữ QUALITY_PENDING)', 'None (keep QUALITY_PENDING)')}
+                        </SelectItem>
+                        {evaluations
+                          .filter(ev => ev.status === 'SUCCEEDED')
+                          .map(ev => (
+                            <SelectItem key={String(ev.eval_run_id)} value={String(ev.eval_run_id)}>
+                              {`${String(ev.dataset_name)} · ${String(ev.baseline_mode)} / ${String(ev.split)} · ${String(ev.eval_run_id).slice(0, 8)}`}
+                            </SelectItem>
+                          ))}
+                      </SelectContent>
+                    </Select>
+                  </FormField>
+                  <FormField id="reg-reviewer-note" label={text('Ghi chú người duyệt (xét PASSED)', 'Reviewer note (for PASSED)')}>
+                    <Input
+                      id="reg-reviewer-note"
+                      value={validateReviewerNote}
+                      onChange={e => setValidateReviewerNote(e.target.value)}
+                      placeholder={text('vd: Đã rà kết quả TEST so sánh baseline', 'e.g. Reviewed TEST vs baseline')}
+                    />
+                  </FormField>
+                  <label className="flex min-h-11 cursor-pointer items-center gap-2.5 self-end pb-1 text-[13px]">
+                    <Checkbox checked={activateAllowDemo} onCheckedChange={v => setActivateAllowDemo(v === true)} />
+                    <span>{text('Cho phép Activate DEMO', 'Allow DEMO Activation')}</span>
+                  </label>
                 </div>
-              )}
-              {cfArtifacts.length > 0 && (
-                <div className="ark-table-wrap">
-                  <table className="ark-table">
-                    <thead><tr><th>Artifact</th><th>Users/Items/Edges</th><th>Lifecycle / Quality</th><th>Action</th></tr></thead>
-                    <tbody>
-                      {cfArtifacts.slice(0, 5).map(a => (
-                        <tr key={String(a.artifact_id)}>
-                          <td><code>{String(a.version_tag)}</code></td>
-                          <td>{String(a.user_count)} / {String(a.item_count)} / {String(a.edge_count)}</td>
-                          <td>{String(a.lifecycle_status)} / {String(a.quality_status)}</td>
-                          <td>
-                            {a.lifecycle_status === 'DRAFT' && (
-                              <Button type="button" variant="secondary" disabled={busy} onClick={() => void runAction(async () => {
-                                await adminRankingApi.validateCfArtifact(travel, String(a.artifact_id));
-                                await refreshAll();
-                                showToast('Đã kiểm tra checksum và validate CF artifact.', 'success');
-                              })}>Validate</Button>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
+
+                <DataTable
+                  ariaLabel={text('Danh sách phiên bản cấu hình ranking', 'Ranking config versions table')}
+                  data={configs}
+                  columns={configColumns}
+                  getRowId={r => String(r.config_version_id)}
+                  paginationMode="client"
+                  initialPageSize={10}
+                />
+              </CardContent>
+            </Card>
+
+            <Card kind="panel" className="ark-card">
+              <CardHeader>
+                <CardTitle>{text(`Lịch sử Deployment & Rollback (${deployments.length})`, `Deployment & Rollback History (${deployments.length})`)}</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <DataTable
+                  ariaLabel={text('Lịch sử deployment ranking', 'Deployment history table')}
+                  data={deployments}
+                  columns={deploymentColumns}
+                  getRowId={r => String(r.deployment_id)}
+                  paginationMode="client"
+                  initialPageSize={10}
+                />
+              </CardContent>
+            </Card>
           </div>
+        </TabsContent>
 
-          <div className="ark-card">
-            <h3>Ranking Config Versions ({configs.length})</h3>
-            <div className="ark-form-grid" style={{ marginBottom: 8 }}>
-              <label className="ark-field">
-                <span>Lý do Activate / Rollback (bắt buộc cho Audit Log)</span>
-                <input value={activateReason} onChange={e => setActivateReason(e.target.value)} placeholder="vd: Activate challenger sau khi kiểm tra validation" />
-              </label>
-              <label className="ark-field">
-                <span>Evaluation Run dùng khi Validate (tùy chọn)</span>
-                <select value={validateEvalRunId} onChange={e => setValidateEvalRunId(e.target.value)}>
-                  <option value="">Không gắn evaluation run (giữ QUALITY_PENDING)</option>
-                  {evaluations.filter(ev => ev.status === 'SUCCEEDED').map(ev => (
-                    <option key={String(ev.eval_run_id)} value={String(ev.eval_run_id)}>
-                      {`${String(ev.dataset_name)} · ${String(ev.baseline_mode)} / ${String(ev.split)} · ${String(ev.eval_run_id).slice(0, 8)}`}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="ark-field">
-                <span>Ghi chú người duyệt (bắt buộc để xét PASSED)</span>
-                <input value={validateReviewerNote} onChange={e => setValidateReviewerNote(e.target.value)} placeholder="vd: Đã rà kết quả TEST so sánh baseline" />
-              </label>
-              <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: '0.82rem', alignSelf: 'end', paddingBottom: 8 }}>
-                <input type="checkbox" checked={activateAllowDemo} onChange={e => setActivateAllowDemo(e.target.checked)} />
-                Cho phép Activate ở chế độ DEMO (khi chưa qua Human Quality Gate)
-              </label>
+        {/* ── TAB E: OPERATIONAL ANALYTICS ── */}
+        <TabsContent value="analytics">
+          <div className="flex flex-col gap-4 pt-2">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <span className="text-[13px] text-[var(--color-text-secondary)]">
+                {text(
+                  'Chỉ tính traffic người dùng thực (loại bỏ toàn bộ Admin Playground).',
+                  'Counts real user traffic only (Admin Playground excluded).',
+                )}
+              </span>
+              <Select value={String(analyticsHours)} onValueChange={v => setAnalyticsHours(Number(v))}>
+                <SelectTrigger aria-label={text('Khoảng thời gian thống kê', 'Analytics window')} className="h-10 min-h-10 w-[160px]">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="24">{text('24 giờ qua', 'Last 24 hours')}</SelectItem>
+                  <SelectItem value="168">{text('7 ngày qua', 'Last 7 days')}</SelectItem>
+                  <SelectItem value="720">{text('30 ngày qua', 'Last 30 days')}</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
-            <div className="ark-table-wrap">
-              <table className="ark-table">
-                <thead><tr><th>Tag / Tên</th><th>Weights (B/C/F/X)</th><th>Lifecycle</th><th>Quality</th><th>Hành động</th></tr></thead>
-                <tbody>
-                  {configs.map(c => {
-                    const id = String(c.config_version_id);
-                    const w = (c.weights ?? {}) as Resource;
-                    return (
-                      <tr key={id}>
-                        <td><strong>{String(c.version_tag)}</strong><br /><small>{String(c.name)}</small></td>
-                        <td>{`${fmt(w.basic, 2)} / ${fmt(w.content, 2)} / ${fmt(w.collaborative, 2)} / ${fmt(w.context, 2)}`}</td>
-                        <td><span className={`ark-pill ${c.lifecycle_status === 'ACTIVE' ? 'is-ok' : ''}`}>{String(c.lifecycle_status)}</span></td>
-                        <td><span className={`ark-pill ${c.quality_status === 'PASSED' ? 'is-ok' : 'is-warn'}`}>{String(c.quality_status)}</span></td>
-                        <td className="ark-row-actions">
-                          {c.lifecycle_status === 'DRAFT' && (
-                            <Button type="button" variant="secondary" disabled={busy} onClick={() => void runAction(async () => {
-                              const payload: Record<string, unknown> = {};
-                              if (validateEvalRunId) payload.evaluation_run_id = validateEvalRunId;
-                              if (validateReviewerNote.trim()) payload.reviewer_note = validateReviewerNote.trim();
-                              await adminRankingApi.validateConfig(travel, id, payload);
-                              await refreshAll();
-                              showToast('Đã validate cấu hình.', 'success');
-                            })}>Validate</Button>
-                          )}
-                          {c.lifecycle_status !== 'DRAFT' && c.lifecycle_status !== 'ACTIVE' && (
-                            <Button type="button" disabled={busy} onClick={() => {
-                              const reason = activateReason.trim();
-                              if (!reason) { setError('Vui lòng nhập lý do Activate.'); return; }
-                              if (!window.confirm(`Xác nhận kích hoạt cấu hình ${String(c.version_tag)}?`)) return;
-                              void runAction(async () => {
-                                await adminRankingApi.activateDeployment(travel, {
-                                  config_version_id: id,
-                                  reason,
-                                  allow_demo_activation: activateAllowDemo,
-                                });
-                                await refreshAll();
-                                showToast('Đã kích hoạt cấu hình mới (transaction-safe).', 'success');
-                              });
-                            }}>Activate</Button>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </div>
 
-          <div className="ark-card">
-            <h3>Lịch sử Deployment &amp; Rollback ({deployments.length})</h3>
-            <div className="ark-table-wrap">
-              <table className="ark-table">
-                <thead><tr><th>Deployment</th><th>Config</th><th>Quality / Demo</th><th>Activated At</th><th>Reason</th><th>Rollback</th></tr></thead>
-                <tbody>
-                  {deployments.map(d => {
-                    const depId = String(d.deployment_id);
-                    const isActive = !d.deactivated_at;
-                    return (
-                      <tr key={depId}>
-                        <td><code>{depId.slice(0, 8)}</code> {isActive && <span className="ark-pill is-ok">ACTIVE</span>}</td>
-                        <td>{String(d.config_version_tag)}</td>
-                        <td>{String(d.quality_status)} {Boolean(d.is_demo_activation) ? '· DEMO' : ''}</td>
-                        <td>{String(d.activated_at ?? '').slice(0, 19)}</td>
-                        <td>{String(d.reason ?? '')}</td>
-                        <td>
-                          {!isActive && (
-                            <Button type="button" variant="secondary" disabled={busy} onClick={() => {
-                              const reason = activateReason.trim() || 'Rollback from Admin Registry';
-                              if (!window.confirm(`Xác nhận rollback về deployment ${depId.slice(0, 8)} (${String(d.config_version_tag)})?`)) return;
-                              void runAction(async () => {
-                                await adminRankingApi.rollbackDeployment(travel, depId, reason);
-                                await refreshAll();
-                                showToast('Đã rollback deployment thành công.', 'success');
-                              });
-                            }}>Rollback</Button>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      )}
+            {analytics && (() => {
+              const req = (analytics.requests ?? {}) as Resource;
+              const avail = (analytics.scorer_availability ?? {}) as Resource;
+              const effW = (analytics.effective_weights_avg ?? {}) as Resource;
+              const fresh = (analytics.freshness ?? {}) as Resource;
+              const cov = (analytics.coverage_and_exposure ?? {}) as Resource;
+              const eng = (analytics.online_engagement ?? {}) as Resource;
+              return (
+                <>
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                    <Card kind="panel" className="ark-kpi flex flex-col gap-1 p-5">
+                      <span className="text-[12px] font-medium text-[var(--color-text-secondary)]">
+                        {text('Tổng Requests', 'Total Requests')}
+                      </span>
+                      <strong className="text-[26px] leading-[32px] font-bold text-[var(--color-heading)] tabular-nums">
+                        {String(req.total ?? 0)}
+                      </strong>
+                      <span className="text-[12px] text-[var(--color-text-secondary)] tabular-nums">
+                        Avg candidates: {String(req.avg_candidates ?? 0)}
+                      </span>
+                    </Card>
 
-      {/* ── TAB E: OPERATIONAL ANALYTICS ── */}
-      {tab === 'analytics' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-            <span style={{ fontSize: '0.84rem', color: 'var(--color-text-secondary)' }}>
-              Chỉ tính traffic người dùng thực (loại bỏ toàn bộ Admin Playground).
-            </span>
-            <select value={analyticsHours} onChange={e => setAnalyticsHours(Number(e.target.value))}>
-              <option value={24}>24 giờ qua</option>
-              <option value={168}>7 ngày qua</option>
-              <option value={720}>30 ngày qua</option>
-            </select>
-          </div>
+                    <Card kind="panel" className="ark-kpi flex flex-col gap-1 p-5">
+                      <span className="text-[12px] font-medium text-[var(--color-text-secondary)]">
+                        Latency p50 / p95 / p99
+                      </span>
+                      <strong className="text-[26px] leading-[32px] font-bold text-[var(--color-heading)] tabular-nums">
+                        {String(req.latency_ms_p95 ?? 0)} ms
+                      </strong>
+                      <span className="text-[12px] text-[var(--color-text-secondary)] tabular-nums">
+                        p50={String(req.latency_ms_p50 ?? 0)} · p99={String(req.latency_ms_p99 ?? 0)} ms
+                      </span>
+                    </Card>
 
-          {analytics && (() => {
-            const req = (analytics.requests ?? {}) as Resource;
-            const avail = (analytics.scorer_availability ?? {}) as Resource;
-            const effW = (analytics.effective_weights_avg ?? {}) as Resource;
-            const fresh = (analytics.freshness ?? {}) as Resource;
-            const cov = (analytics.coverage_and_exposure ?? {}) as Resource;
-            const eng = (analytics.online_engagement ?? {}) as Resource;
-            return (
-              <>
-                <div className="ark-grid-4">
-                  <div className="ark-kpi"><span>Tổng Requests</span><strong>{String(req.total ?? 0)}</strong><small>Avg candidates: {String(req.avg_candidates ?? 0)}</small></div>
-                  <div className="ark-kpi"><span>Latency p50 / p95 / p99</span><strong>{String(req.latency_ms_p95 ?? 0)} ms</strong><small>p50={String(req.latency_ms_p50 ?? 0)} · p99={String(req.latency_ms_p99 ?? 0)} ms</small></div>
-                  <div className="ark-kpi"><span>Empty / Fallback / Degraded</span><strong>{fmtPct(req.fallback_rate)}</strong><small>Empty: {fmtPct(req.empty_rate)} · Degraded: {fmtPct(req.degraded_rate)}</small></div>
-                  <div className="ark-kpi"><span>Verified Impressions / CTR</span><strong>{eng.ctr == null ? 'NO_DATA' : fmtPct(eng.ctr)}</strong><small>Impr: {String(eng.impressions_verified ?? 0)} · Clicks: {String(eng.clicks ?? 0)} · Trip: {String(eng.add_to_trip_confirmed_server ?? 0)}</small></div>
-                </div>
+                    <Card kind="panel" className="ark-kpi flex flex-col gap-1 p-5">
+                      <span className="text-[12px] font-medium text-[var(--color-text-secondary)]">
+                        Empty / Fallback / Degraded
+                      </span>
+                      <strong className="text-[26px] leading-[32px] font-bold text-[var(--color-heading)] tabular-nums">
+                        {fmtPct(req.fallback_rate)}
+                      </strong>
+                      <span className="text-[12px] text-[var(--color-text-secondary)] tabular-nums">
+                        Empty: {fmtPct(req.empty_rate)} · Degraded: {fmtPct(req.degraded_rate)}
+                      </span>
+                    </Card>
 
-                <div className="ark-grid-2">
-                  <div className="ark-card">
-                    <h4>Scorer Availability &amp; Effective Weights</h4>
-                    <table className="ark-table">
-                      <thead><tr><th>Scorer</th><th>Availability</th><th>Avg Effective Weight</th></tr></thead>
-                      <tbody>
-                        <tr><td>Basic (B)</td><td>{fmtPct(avail.basic)}</td><td>{fmt(effW.basic, 3)}</td></tr>
-                        <tr><td>Content (C)</td><td>{fmtPct(avail.content)}</td><td>{fmt(effW.content, 3)}</td></tr>
-                        <tr><td>Collaborative (F)</td><td>{fmtPct(avail.collaborative)}</td><td>{fmt(effW.collaborative, 3)}</td></tr>
-                        <tr><td>Context (X)</td><td>{fmtPct(avail.context)}</td><td>{fmt(effW.context, 3)}</td></tr>
-                      </tbody>
-                    </table>
+                    <Card kind="panel" className="ark-kpi flex flex-col gap-1 p-5">
+                      <span className="text-[12px] font-medium text-[var(--color-text-secondary)]">
+                        Verified Impressions / CTR
+                      </span>
+                      <strong className="text-[26px] leading-[32px] font-bold text-[var(--color-heading)] tabular-nums">
+                        {eng.ctr == null ? 'NO_DATA' : fmtPct(eng.ctr)}
+                      </strong>
+                      <span className="text-[12px] text-[var(--color-text-secondary)] tabular-nums">
+                        Impr: {String(eng.impressions_verified ?? 0)} · Clicks: {String(eng.clicks ?? 0)} · Trip: {String(eng.add_to_trip_confirmed_server ?? 0)}
+                      </span>
+                    </Card>
                   </div>
 
-                  <div className="ark-card">
-                    <h4>Freshness, Coverage &amp; New-Item Exposure</h4>
-                    <table className="ark-table">
-                      <tbody>
-                        <tr><td>Projection Freshness</td><td>{String(fresh.projection_as_of ?? '—')} ({String(fresh.projection_age_seconds ?? -1)}s)</td></tr>
-                        <tr><td>Cohort Snapshot</td><td><code>{String(fresh.cohort_snapshot_version ?? '—')}</code></td></tr>
-                        <tr><td>CF Artifact</td><td><code>{String(fresh.cf_artifact_version ?? 'NONE')}</code></td></tr>
-                        <tr><td>Catalog Coverage</td><td>{fmtPct(cov.catalog_coverage)} ({String(cov.unique_places_recommended ?? 0)} / {String(cov.published_places ?? 0)})</td></tr>
-                        <tr><td>Unrated / New Items Exposed</td><td>{String(cov.unrated_new_items_exposed ?? 0)}</td></tr>
-                        <tr><td>Accepts / Skips</td><td>{String(eng.accepts ?? 0)} / {String(eng.skips ?? 0)}</td></tr>
-                      </tbody>
-                    </table>
-                    <small style={{ color: 'var(--color-text-secondary)' }}>{String(eng.attribution_definition ?? '')}</small>
+                  <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+                    <Card kind="panel" className="ark-card">
+                      <CardHeader>
+                        <CardTitle>Scorer Availability &amp; Effective Weights</CardTitle>
+                      </CardHeader>
+                      <CardContent>
+                        <div className="overflow-x-auto rounded-[12px] border border-[var(--color-border)]">
+                          <table className="w-full border-collapse text-[14px]">
+                            <thead className="bg-[var(--color-surface-subtle)]">
+                              <tr className="border-b border-[var(--color-border)] text-left text-[13px] font-semibold text-[var(--color-text-secondary)]">
+                                <th className="px-3 py-2.5">Scorer</th>
+                                <th className="px-3 py-2.5 text-right tabular-nums">Availability</th>
+                                <th className="px-3 py-2.5 text-right tabular-nums">Avg Effective Weight</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {[
+                                ['Basic (B)', avail.basic, effW.basic],
+                                ['Content (C)', avail.content, effW.content],
+                                ['Collaborative (F)', avail.collaborative, effW.collaborative],
+                                ['Context (X)', avail.context, effW.context],
+                              ].map(([label, av, ew]) => (
+                                <tr key={String(label)} className="border-b border-[var(--color-border)] last:border-b-0">
+                                  <td className="px-3 py-2.5 font-medium">{String(label)}</td>
+                                  <td className="px-3 py-2.5 text-right tabular-nums">{fmtPct(av)}</td>
+                                  <td className="px-3 py-2.5 text-right tabular-nums">{fmt(ew, 3)}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </CardContent>
+                    </Card>
+
+                    <Card kind="panel" className="ark-card">
+                      <CardHeader>
+                        <CardTitle>Freshness, Coverage &amp; New-Item Exposure</CardTitle>
+                      </CardHeader>
+                      <CardContent className="flex flex-col gap-3">
+                        <div className="overflow-x-auto rounded-[12px] border border-[var(--color-border)]">
+                          <table className="w-full border-collapse text-[14px]">
+                            <tbody>
+                              <tr className="border-b border-[var(--color-border)]">
+                                <td className="px-3 py-2.5 text-[var(--color-text-secondary)]">Projection Freshness</td>
+                                <td className="px-3 py-2.5 text-right tabular-nums">
+                                  {String(fresh.projection_as_of ?? '—')} ({String(fresh.projection_age_seconds ?? -1)}s)
+                                </td>
+                              </tr>
+                              <tr className="border-b border-[var(--color-border)]">
+                                <td className="px-3 py-2.5 text-[var(--color-text-secondary)]">Cohort Snapshot</td>
+                                <td className="px-3 py-2.5 text-right"><code>{String(fresh.cohort_snapshot_version ?? '—')}</code></td>
+                              </tr>
+                              <tr className="border-b border-[var(--color-border)]">
+                                <td className="px-3 py-2.5 text-[var(--color-text-secondary)]">CF Artifact</td>
+                                <td className="px-3 py-2.5 text-right"><code>{String(fresh.cf_artifact_version ?? 'NONE')}</code></td>
+                              </tr>
+                              <tr className="border-b border-[var(--color-border)]">
+                                <td className="px-3 py-2.5 text-[var(--color-text-secondary)]">Catalog Coverage</td>
+                                <td className="px-3 py-2.5 text-right tabular-nums">
+                                  {fmtPct(cov.catalog_coverage)} ({String(cov.unique_places_recommended ?? 0)} / {String(cov.published_places ?? 0)})
+                                </td>
+                              </tr>
+                              <tr className="border-b border-[var(--color-border)]">
+                                <td className="px-3 py-2.5 text-[var(--color-text-secondary)]">Unrated / New Items Exposed</td>
+                                <td className="px-3 py-2.5 text-right tabular-nums">{String(cov.unrated_new_items_exposed ?? 0)}</td>
+                              </tr>
+                              <tr>
+                                <td className="px-3 py-2.5 text-[var(--color-text-secondary)]">Accepts / Skips</td>
+                                <td className="px-3 py-2.5 text-right tabular-nums">{String(eng.accepts ?? 0)} / {String(eng.skips ?? 0)}</td>
+                              </tr>
+                            </tbody>
+                          </table>
+                        </div>
+                        {Boolean(eng.attribution_definition) && (
+                          <span className="text-[12px] text-[var(--color-text-secondary)]">
+                            {String(eng.attribution_definition)}
+                          </span>
+                        )}
+                      </CardContent>
+                    </Card>
                   </div>
-                </div>
-              </>
-            );
-          })()}
-        </div>
-      )}
+                </>
+              );
+            })()}
+          </div>
+        </TabsContent>
+      </Tabs>
+
+      {/* Activate Config ConfirmDialog */}
+      <ConfirmDialog
+        open={Boolean(activateTarget)}
+        onOpenChange={open => { if (!open) setActivateTarget(null); }}
+        title={text(
+          `Kích hoạt cấu hình ${String(activateTarget?.version_tag ?? '')}?`,
+          `Activate config ${String(activateTarget?.version_tag ?? '')}?`,
+        )}
+        description={text(
+          `Thao tác này sẽ cập nhật active deployment (lý do: "${activateReason.trim()}").`,
+          `This will update the active deployment (reason: "${activateReason.trim()}").`,
+        )}
+        confirmLabel={text('Xác nhận Activate', 'Confirm Activate')}
+        cancelLabel={text('Hủy', 'Cancel')}
+        loading={busy}
+        onConfirm={() => {
+          if (!activateTarget) return;
+          const target = activateTarget;
+          const reason = activateReason.trim();
+          setActivateTarget(null);
+          void runAction(async () => {
+            await adminRankingApi.activateDeployment(travel, {
+              config_version_id: String(target.config_version_id),
+              reason,
+              allow_demo_activation: activateAllowDemo,
+            });
+            await refreshAll();
+            showToast(text('Đã kích hoạt cấu hình mới (transaction-safe).', 'Activated new config (transaction-safe).'), 'success');
+          });
+        }}
+      />
+
+      {/* Rollback Deployment ConfirmDialog */}
+      <ConfirmDialog
+        open={Boolean(rollbackTarget)}
+        onOpenChange={open => { if (!open) setRollbackTarget(null); }}
+        title={text(
+          `Rollback về deployment ${String(rollbackTarget?.deployment_id ?? '').slice(0, 8)}?`,
+          `Rollback to deployment ${String(rollbackTarget?.deployment_id ?? '').slice(0, 8)}?`,
+        )}
+        description={text(
+          `Cấu hình: ${String(rollbackTarget?.config_version_tag ?? '')}`,
+          `Configuration: ${String(rollbackTarget?.config_version_tag ?? '')}`,
+        )}
+        confirmLabel={text('Xác nhận Rollback', 'Confirm Rollback')}
+        cancelLabel={text('Hủy', 'Cancel')}
+        destructive
+        loading={busy}
+        onConfirm={() => {
+          if (!rollbackTarget) return;
+          const target = rollbackTarget;
+          const reason = activateReason.trim() || 'Rollback from Admin Registry';
+          setRollbackTarget(null);
+          void runAction(async () => {
+            await adminRankingApi.rollbackDeployment(travel, String(target.deployment_id), reason);
+            await refreshAll();
+            showToast(text('Đã rollback deployment thành công.', 'Deployment rolled back.'), 'success');
+          });
+        }}
+      />
     </section>
   );
 }

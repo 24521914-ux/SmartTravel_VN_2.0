@@ -190,7 +190,7 @@ try {
 
     // Tab A: Run Playground
     await page.getByRole('button', { name: 'Chạy Playground Debug' }).click();
-    await page.locator('.ark-card table.ark-table').first().waitFor({ state: 'visible', timeout: 15000 });
+    await page.locator('.ark-card table').first().waitFor({ state: 'visible', timeout: 15000 });
     await page.screenshot({ path: resolve(outDir, 'admin-ranking-playground.png'), fullPage: false });
     pass('admin_playground', 'Executed Admin Playground debug ranking with component breakdown table');
 

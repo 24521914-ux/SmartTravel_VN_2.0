@@ -53,6 +53,8 @@ const TARGETS = [
   ['disabled-btn', '[data-testid="ds-btn-disabled"]', 3.0],
   ['input-field', '#ds-name', 4.5],
   ['error-alert', '[data-testid="ds-playground"] [role="alert"]', 4.5],
+  ['datatable-header', '[data-testid="ds-datatable"] thead th', 4.5],
+  ['datatable-cell', '[data-testid="ds-datatable"] tbody td', 4.5],
 ];
 
 const browser = await chromium.launch();

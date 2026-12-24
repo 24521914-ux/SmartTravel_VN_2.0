@@ -316,14 +316,12 @@ export function AppContent() {
             : 'approval';
           const initialApprovalSubTab = params.get('sub') === 'contribute' ? 'contribute' : 'kyc';
           return (
-            <BackOfficeShell title={text('Quản trị', 'Administration')}>
-              <AdminWorkspace
-                travel={travelClient}
-                apiClient={apiClient}
-                initialTab={initialTab}
-                initialApprovalSubTab={initialApprovalSubTab}
-              />
-            </BackOfficeShell>
+            <AdminWorkspace
+              travel={travelClient}
+              apiClient={apiClient}
+              initialTab={initialTab}
+              initialApprovalSubTab={initialApprovalSubTab}
+            />
           );
         })()}
         {activeSection === 'Đóng góp' && (

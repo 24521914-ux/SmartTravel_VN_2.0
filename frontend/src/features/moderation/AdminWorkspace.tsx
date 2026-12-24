@@ -1,17 +1,15 @@
 import { useEffect, useState } from 'react';
-import type { ApiClient, TravelClient } from '../../shared/api';
-import { Icon } from '../../shared/ui';
+import { BackOfficeShell, type BackOfficeNavItem } from '../../app/layouts/BackOfficeShell';
 import { useAppPreferences } from '../../app/providers/AppPreferences';
+import type { ApiClient, TravelClient } from '../../shared/api';
 import { aiEnabled } from '../../shared/config/features';
-import { AdminApprovalDashboard } from './AdminApprovalDashboard';
-import { CatalogBusinessReviewAccordion } from './CatalogBusinessReviewAccordion';
-import { CommunityModerationPanel } from './CommunityModerationPanel';
 import { AdminUsersPanel } from '../account/AdminUsersPanel';
 import { AdminCatalogManager } from '../catalog/AdminCatalogManager';
-import { AdminIngestionConsole } from '../ingestion/AdminIngestionConsole';
 import { AdminMediaPanel } from '../catalog/AdminMediaPanel';
+import { AdminIngestionConsole } from '../ingestion/AdminIngestionConsole';
 import { AdminRankingDashboard } from '../recommendations/AdminRankingDashboard';
-import './admin-approval.css';
+import { CommunityModerationPanel } from './CommunityModerationPanel';
+import { UnifiedApprovalQueue } from './UnifiedApprovalQueue';
 
 export type AdminModuleTab =
   | 'approval'
@@ -95,49 +93,33 @@ export function AdminWorkspace({
     window.history.replaceState(null, '', url.pathname + url.search + url.hash);
   }
 
-  const navItems: Array<{ id: AdminModuleTab; icon: string; label: string }> = [
-    { id: 'approval', icon: 'shield', label: text('Duyệt Doanh nghiệp & Đóng góp', 'Business & Contribute') },
-    { id: 'moderation', icon: 'chat', label: text('Kiểm duyệt Cộng đồng', 'Community Moderation') },
-    { id: 'users', icon: 'user', label: text('Người dùng & Quyền', 'Users & Roles') },
-    { id: 'catalog', icon: 'pin', label: text('Danh mục Du lịch', 'Tourism Catalog') },
-    { id: 'ingestion', icon: 'database', label: text('Nguồn & Nhập liệu', 'Data Ingestion') },
-    { id: 'media', icon: 'image', label: text('Ảnh & Media', 'Media Quarantine') },
-    ...(aiEnabled ? [{ id: 'ranking' as const, icon: 'sparkle', label: text('AI Ranking', 'AI Ranking') }] : []),
-    { id: 'all', icon: 'layers', label: text('Tất cả phân hệ', 'All Modules') },
+  const navItems: BackOfficeNavItem[] = [
+    { id: 'approval', dataAdminTab: 'approval', icon: 'shield', label: text('Duyệt hồ sơ', 'Approvals') },
+    { id: 'moderation', dataAdminTab: 'moderation', icon: 'chat', label: text('Kiểm duyệt', 'Moderation') },
+    { id: 'users', dataAdminTab: 'users', icon: 'user', label: text('Người dùng', 'Users') },
+    { id: 'catalog', dataAdminTab: 'catalog', icon: 'pin', label: text('Danh mục', 'Catalog') },
+    { id: 'ingestion', dataAdminTab: 'ingestion', icon: 'database', label: text('Nhập liệu', 'Ingestion') },
+    { id: 'media', dataAdminTab: 'media', icon: 'image', label: text('Media', 'Media') },
+    ...(aiEnabled
+      ? [{ id: 'ranking', dataAdminTab: 'ranking', icon: 'sparkle', label: 'AI Ranking' }]
+      : []),
+    { id: 'all', dataAdminTab: 'all', icon: 'layers', label: text('Tổng hợp', 'All Modules') },
   ];
 
   return (
-    <div className="admin-workspace-shell">
-      <nav
-        className="admin-workspace-sidebar"
-        aria-label={text('Điều hướng phân hệ quản trị', 'Admin workspace navigation')}
-      >
-        <div style={{ padding: '4px 10px 8px', borderBottom: '1px solid var(--color-border)', marginBottom: 4 }}>
-          <strong style={{ fontSize: '0.78rem', textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--color-text-muted)' }}>
-            {text('Phân hệ Quản trị', 'Admin Modules')}
-          </strong>
-        </div>
-        {navItems.map(item => (
-          <button
-            key={item.id}
-            type="button"
-            data-admin-tab={item.id}
-            aria-current={activeTab === item.id ? 'page' : undefined}
-            className={`admin-workspace-nav-btn ${activeTab === item.id ? 'is-active' : ''}`}
-            onClick={() => selectTab(item.id)}
-          >
-            <Icon name={item.icon as never} size={16} />
-            <span>{item.label}</span>
-          </button>
-        ))}
-      </nav>
-
-      <div className="admin-workspace-content">
+    <BackOfficeShell
+      title={text('Quản trị', 'Administration')}
+      subtitle={text(
+        'Duyệt hồ sơ, kiểm duyệt cộng đồng, quản lý danh mục và hệ thống gợi ý.',
+        'Approvals, community moderation, catalog management, and ranking.',
+      )}
+      navItems={navItems}
+      activeNavId={activeTab}
+      onSelectNav={id => selectTab(id as AdminModuleTab)}
+    >
+      <div className="flex flex-col gap-6 text-[14px] leading-[20px]">
         {(activeTab === 'approval' || activeTab === 'all') && (
-          <>
-            <AdminApprovalDashboard travel={travel} apiClient={apiClient} defaultTab={approvalSubTab} />
-            <CatalogBusinessReviewAccordion travel={travel} />
-          </>
+          <UnifiedApprovalQueue travel={travel} apiClient={apiClient} defaultTab={approvalSubTab} />
         )}
         {(activeTab === 'moderation' || activeTab === 'all') && (
           <CommunityModerationPanel travel={travel} />
@@ -150,6 +132,6 @@ export function AdminWorkspace({
           <AdminRankingDashboard travel={travel} />
         )}
       </div>
-    </div>
+    </BackOfficeShell>
   );
 }

@@ -15,6 +15,7 @@ export interface BackOfficeNavItem {
   label: string;
   icon?: string;
   badge?: string | number;
+  dataAdminTab?: string;
 }
 
 export interface BackOfficeShellProps {
@@ -50,6 +51,7 @@ export function BackOfficeShell({
         return (
           <Button
             key={item.id}
+            data-admin-tab={item.dataAdminTab}
             variant={active ? 'secondary' : 'subtle'}
             size="sm"
             className={cn(

@@ -1,9 +1,37 @@
-import { useEffect, useRef, useState } from 'react';
-import { Badge, Icon, RoundedSelect, ShortId, formatRelativeTime, localizeModerationStatus } from '../../shared/ui';
-import type { TravelClient, Resource, Page } from '../../shared/api';
-import { apiClient, tokenStore } from '../../api/session';
-import { useToast } from '../../app/providers/ToastProvider';
+import { useEffect, useMemo, useState } from 'react';
+import { apiClient } from '../../api/session';
 import { useAppPreferences } from '../../app/providers/AppPreferences';
+import { useToast } from '../../app/providers/ToastProvider';
+import type { Page, Resource, TravelClient } from '../../shared/api';
+import { StatusBadge } from '../../shared/patterns';
+import { DataTable, type DataTableColumnMeta } from '../../shared/patterns/DataTable';
+import { ReasonRejectDialog } from '../../shared/patterns/ReasonRejectDialog';
+import {
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  Icon,
+  ProtectedImage,
+  ShortId,
+  formatRelativeTime,
+} from '../../shared/ui';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '../../shared/ui/Select';
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from '../../shared/ui/Sheet';
 
 export interface CommunityModerationPanelProps {
   travel: TravelClient;
@@ -15,68 +43,9 @@ const resourceId = (row: Resource) =>
 
 type ModerationKind = 'reviews' | 'approved-history' | 'hidden-reviews' | 'reports' | 'contributions' | 'places';
 
-function statusBadgeVariant(rawStatus: unknown): 'is-open' | 'is-pending' | 'is-approved' | 'is-hidden' | 'is-rejected' {
-  const code = String(rawStatus ?? '').trim().toUpperCase();
-  if (code === 'OPEN') return 'is-open';
-  if (code === 'APPROVED' || code === 'PUBLISHED' || code === 'RESOLVED' || code === 'APPLIED') return 'is-approved';
-  if (code === 'HIDDEN') return 'is-hidden';
-  if (code === 'REJECTED' || code === 'DISMISSED') return 'is-rejected';
-  return 'is-pending';
-}
-
-function ProtectedReviewImage({ src, alt }: { src: string; alt: string }) {
-  const [resolvedSrc, setResolvedSrc] = useState<string>(() =>
-    src.includes('/api/community/api/v1/admin/review-media/') ? '' : src,
-  );
-
-  useEffect(() => {
-    if (!src.includes('/api/community/api/v1/admin/review-media/')) {
-      setResolvedSrc(src);
-      return;
-    }
-    let revoked = false;
-    let objectUrl = '';
-    void (async () => {
-      try {
-        const access = tokenStore.get()?.access_token;
-        const resp = await fetch(src, {
-          headers: access ? { Authorization: `Bearer ${access}` } : {},
-        });
-        if (!resp.ok) return;
-        const blob = await resp.blob();
-        if (revoked) return;
-        objectUrl = URL.createObjectURL(blob);
-        setResolvedSrc(objectUrl);
-      } catch {
-        // Ignore preview fetch failure
-      }
-    })();
-    return () => {
-      revoked = true;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-    };
-  }, [src]);
-
-  if (!resolvedSrc) {
-    return (
-      <div
-        style={{
-          height: 88,
-          borderRadius: 6,
-          background: 'var(--color-surface)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          fontSize: '0.75rem',
-          color: 'var(--color-text-muted)',
-        }}
-      >
-        Media
-      </div>
-    );
-  }
-  return <img src={resolvedSrc} alt={alt} />;
-}
+type RejectState =
+  | { kind: 'item'; item: Resource; action: string; title: string }
+  | { kind: 'media'; reviewId: string; mediaId: string };
 
 export function CommunityModerationPanel({ travel, busy = false }: CommunityModerationPanelProps) {
   const { showToast } = useToast();
@@ -87,13 +56,11 @@ export function CommunityModerationPanel({ travel, busy = false }: CommunityMode
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [mode, setMode] = useState<ModerationKind>('reviews');
-  const [reasons, setReasons] = useState<Record<string, string>>({});
-  const [missingReasonId, setMissingReasonId] = useState<string | null>(null);
-  const reasonInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const [detailItem, setDetailItem] = useState<Resource | null>(null);
+  const [rejectState, setRejectState] = useState<RejectState | null>(null);
 
   const isReviewMode = mode === 'reviews' || mode === 'approved-history' || mode === 'hidden-reviews';
 
-  // Load user display_name map once for rich reporter / author labels
   useEffect(() => {
     let active = true;
     void travel
@@ -109,14 +76,11 @@ export function CommunityModerationPanel({ travel, busy = false }: CommunityMode
         setUserNames(prev => ({ ...prev, ...next }));
       })
       .catch(() => {
-        // Optional enrichment when identity user search is available
+        // Optional enrichment
       });
-    return () => {
-      active = false;
-    };
+    return () => { active = false; };
   }, [travel]);
 
-  // Resolve related place names for reviews, reports, and community edit suggestions
   useEffect(() => {
     let active = true;
     const needed = [
@@ -141,17 +105,13 @@ export function CommunityModerationPanel({ travel, busy = false }: CommunityMode
       if (!active) return;
       const resolved: Record<string, string> = {};
       for (const r of results) {
-        if (r.status === 'fulfilled' && r.value[1]) {
-          resolved[r.value[0]] = r.value[1];
-        }
+        if (r.status === 'fulfilled' && r.value[1]) resolved[r.value[0]] = r.value[1];
       }
       if (Object.keys(resolved).length > 0) {
         setPlaceNames(prev => ({ ...prev, ...resolved }));
       }
     });
-    return () => {
-      active = false;
-    };
+    return () => { active = false; };
   }, [items, placeNames, travel]);
 
   async function loadItems() {
@@ -193,7 +153,11 @@ export function CommunityModerationPanel({ travel, busy = false }: CommunityMode
       const data = await travel.readAll(service, endpoint);
       setItems(data.items ?? []);
     } catch (err) {
-      setError(err instanceof Error ? err.message : text('Không tải được hàng chờ kiểm duyệt.', 'Could not load moderation queue.'));
+      setError(
+        err instanceof Error
+          ? err.message
+          : text('Không tải được hàng chờ kiểm duyệt.', 'Could not load moderation queue.'),
+      );
     } finally {
       setLoading(false);
     }
@@ -201,24 +165,15 @@ export function CommunityModerationPanel({ travel, busy = false }: CommunityMode
 
   useEffect(() => {
     setItems([]);
-    setReasons({});
-    setMissingReasonId(null);
+    setDetailItem(null);
     void loadItems();
   }, [mode, travel]);
 
-  async function handleReviewMediaDecision(reviewId: string, mediaId: string, action: 'APPROVE' | 'REJECT') {
-    const customReason = (reasons[reviewId] ?? '').trim();
-    if (action === 'REJECT' && !customReason) {
-      setMissingReasonId(reviewId);
-      setError(text('Vui lòng nhập lý do từ chối ảnh đính kèm trước khi xác nhận.', 'Please enter a reason before rejecting the attached photo.'));
-      reasonInputRefs.current[reviewId]?.focus();
-      return;
-    }
+  async function handleReviewMediaDecision(reviewId: string, mediaId: string, action: 'APPROVE' | 'REJECT', reason = '') {
     setError('');
-    setMissingReasonId(null);
     setLoading(true);
     try {
-      const mediaReason = customReason || 'Ảnh hợp lệ';
+      const mediaReason = reason.trim() || 'Ảnh hợp lệ';
       const updated = await apiClient.request<Resource>(
         'community',
         `/api/v1/admin/review-media/${encodeURIComponent(mediaId)}/moderate`,
@@ -236,6 +191,16 @@ export function CommunityModerationPanel({ travel, busy = false }: CommunityMode
           };
         }),
       );
+      setDetailItem(prev => {
+        if (!prev || resourceId(prev) !== reviewId) return prev;
+        const mediaList = Array.isArray(prev.review_media) ? (prev.review_media as Resource[]) : [];
+        return {
+          ...prev,
+          review_media: mediaList.map(m =>
+            String(m.media_id) === mediaId ? { ...m, status: updated.status } : m,
+          ),
+        };
+      });
       showToast(
         action === 'APPROVE'
           ? text('Đã duyệt ảnh đính kèm đánh giá.', 'Approved attached review photo.')
@@ -243,21 +208,18 @@ export function CommunityModerationPanel({ travel, busy = false }: CommunityMode
         'success',
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : text('Không cập nhật được trạng thái ảnh đính kèm.', 'Could not moderate review media.'));
+      setError(
+        err instanceof Error
+          ? err.message
+          : text('Không cập nhật được trạng thái ảnh đính kèm.', 'Could not moderate review media.'),
+      );
     } finally {
       setLoading(false);
     }
   }
 
-  async function handleModerateItem(item: Resource, action: string) {
+  async function handleModerateItem(item: Resource, action: string, customReason = '') {
     const id = resourceId(item);
-    const customReason = (reasons[id] ?? '').trim();
-    if ((mode === 'reviews' || mode === 'contributions') && action === 'REJECT' && !customReason) {
-      setMissingReasonId(id);
-      setError(text('Vui lòng nhập lý do từ chối trước khi lưu quyết định.', 'Please enter a rejection reason before rejecting.'));
-      reasonInputRefs.current[id]?.focus();
-      return;
-    }
     const defaultReason =
       mode === 'reviews' && action === 'APPROVE'
         ? 'Đánh giá hợp lệ, đã duyệt'
@@ -274,21 +236,14 @@ export function CommunityModerationPanel({ travel, busy = false }: CommunityMode
                   : mode === 'reports' && action === 'REJECT'
                     ? 'Bỏ qua báo cáo không đủ căn cứ'
                     : '';
-    const trimmedReason = customReason || defaultReason;
+    const trimmedReason = customReason.trim() || defaultReason;
     const version = Number(item.version ?? 1);
     setError('');
-    setMissingReasonId(null);
     setLoading(true);
     try {
       if (mode === 'places') {
         await travel.mutate('catalog', `/admin/places/${encodeURIComponent(id)}/status`, { status: action }, 'PUT', version);
-        showToast(
-          text(
-            `Đã cập nhật trạng thái địa điểm sang ${localizeModerationStatus(action, text)}.`,
-            `Updated place status to ${action}.`,
-          ),
-          'success',
-        );
+        showToast(text('Đã cập nhật trạng thái địa điểm.', 'Updated place status.'), 'success');
       } else {
         if (isReviewMode && action === 'APPROVE' && Array.isArray(item.review_media)) {
           for (const media of item.review_media as Resource[]) {
@@ -326,15 +281,13 @@ export function CommunityModerationPanel({ travel, busy = false }: CommunityMode
         }
       }
       setItems(prev => prev.filter(r => resourceId(r) !== id));
-      setReasons(prev => {
-        if (!(id in prev)) return prev;
-        const next = { ...prev };
-        delete next[id];
-        return next;
-      });
-      setMissingReasonId(prev => (prev === id ? null : prev));
+      setDetailItem(prev => (prev && resourceId(prev) === id ? null : prev));
     } catch (err) {
-      setError(err instanceof Error ? err.message : text('Không lưu được quyết định.', 'Could not save moderation decision.'));
+      setError(
+        err instanceof Error
+          ? err.message
+          : text('Không lưu được quyết định.', 'Could not save moderation decision.'),
+      );
     } finally {
       setLoading(false);
     }
@@ -347,382 +300,390 @@ export function CommunityModerationPanel({ travel, busy = false }: CommunityMode
     return `#${raw.slice(0, 8)}`;
   }
 
-  return (
-    <div className="moderation-console-layout" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-      {error && (
-        <p role="alert" className="travel-error" style={{ margin: 0 }}>
-          {error}
-        </p>
-      )}
+  function summarizeRow(item: Resource) {
+    const relatedPlaceId = String(item.place_id ?? item.target_id ?? '').trim();
+    const resolvedPlaceName = relatedPlaceId ? placeNames[relatedPlaceId] : '';
+    const fields = item.fields as Resource | undefined;
+    let heading = '';
+    let quoteBody = '';
+    let extraDetail = '';
 
-      <section className="travel-panel" style={{ display: 'flex', flexDirection: 'column', gap: 14, padding: 24 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px' }}>
-          <div>
-            <span className="admin-service-pill">
-              <Icon name="star" size={13} />
-              {mode === 'places'
-                ? text('DỊCH VỤ DANH MỤC · ĐỊA ĐIỂM NHÁP', 'CATALOG SERVICE · DRAFT PLACES')
-                : text('DỊCH VỤ CỘNG ĐỒNG · ĐÁNH GIÁ & BÁO CÁO', 'COMMUNITY SERVICE · REVIEWS & REPORTS')}
-            </span>
-            <h2 style={{ margin: '0 0 4px', fontSize: '1.25rem', fontWeight: 800 }}>
-              {text(
-                'Kiểm duyệt Đánh giá, Lịch sử Đã duyệt & Báo cáo Cộng đồng',
-                'Community Reviews, Approved History & Violation Reports',
+    if (mode === 'reports') {
+      heading = String(item.reason ?? text('Báo cáo nội dung đánh giá', 'Reported review item'));
+      quoteBody = item.review_content != null ? String(item.review_content).trim() : '';
+      if (quoteBody === heading) quoteBody = '';
+    } else if (isReviewMode) {
+      const rawText = String(item.content ?? item.body ?? item.description ?? '').trim();
+      const explicitTitle = item.title != null ? String(item.title).trim() : '';
+      if (explicitTitle && explicitTitle !== rawText) {
+        heading = explicitTitle;
+        quoteBody = rawText;
+      } else if (resolvedPlaceName) {
+        heading = `${text('Đánh giá tại', 'Review at')} ${resolvedPlaceName}`;
+        quoteBody = rawText;
+      } else {
+        heading = explicitTitle || text('Đánh giá từ du khách', 'Traveler review');
+        quoteBody = rawText !== heading ? rawText : '';
+      }
+    } else if (mode === 'contributions') {
+      heading = String(
+        fields?.name ??
+          item.name ??
+          item.title ??
+          resolvedPlaceName ??
+          text('Đề xuất chỉnh sửa cộng đồng', 'Community edit suggestion'),
+      );
+      const parts: string[] = [];
+      if (item.type) {
+        parts.push(
+          String(item.type) === 'ADD'
+            ? text('Thêm địa điểm mới', 'New place')
+            : text('Cập nhật thông tin', 'Edit existing place'),
+        );
+      }
+      if (fields?.price != null) {
+        parts.push(formatCurrency(Number(fields.price), String(fields.currency ?? 'VND')));
+      }
+      extraDetail = parts.join(' · ');
+    } else {
+      heading = String(item.name ?? item.title ?? text('Địa điểm nháp', 'Draft place'));
+      const desc = String(item.description ?? item.address ?? '').trim();
+      if (desc && desc !== heading) extraDetail = desc;
+    }
+
+    return { heading, quoteBody, extraDetail, resolvedPlaceName };
+  }
+
+  const columns = useMemo(
+    () => [
+      {
+        id: 'content',
+        header: text('Nội dung', 'Content'),
+        enableSorting: false,
+        cell: ({ row }: { row: { original: Resource } }) => {
+          const item = row.original;
+          const id = resourceId(item);
+          const { heading, quoteBody, extraDetail, resolvedPlaceName } = summarizeRow(item);
+          const createdRel = formatRelativeTime(item.created_at ?? item.updated_at, locale);
+          const actorName =
+            mode === 'reports'
+              ? resolvePersonLabel(item.reporter_name ?? item.reporter_id)
+              : resolvePersonLabel(item.author_name ?? item.display_name ?? item.user_id);
+          const reviewMediaList = Array.isArray(item.review_media) ? (item.review_media as Resource[]) : [];
+
+          return (
+            <div className="flex min-w-[260px] max-w-[540px] flex-col gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5 text-[12px] text-[var(--color-text-secondary)]">
+                {item.rating != null && <Badge variant="neutral">{`★ ${String(item.rating)}/5`}</Badge>}
+                {resolvedPlaceName && !(isReviewMode && heading.includes(resolvedPlaceName)) && (
+                  <span className="inline-flex items-center gap-1">
+                    <Icon name="pin" size={12} />
+                    <span>{resolvedPlaceName}</span>
+                  </span>
+                )}
+                {actorName && <span>{actorName}</span>}
+                {createdRel && <span>· {createdRel}</span>}
+                <ShortId value={mode === 'reports' && item.review_id != null ? item.review_id : id} />
+              </div>
+              <p className="m-0 font-bold text-[var(--color-heading)]">{heading}</p>
+              {extraDetail && (
+                <p className="m-0 text-[13px] text-[var(--color-text-secondary)]">{extraDetail}</p>
               )}
-            </h2>
-          </div>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-            <div className="field-inline" style={{ gap: '10px' }}>
-              <label htmlFor="moderation-mode-select" style={{ margin: 0 }}>
-                <span>{text('Nội dung kiểm duyệt:', 'Moderation Queue:')}</span>
-              </label>
-              <RoundedSelect
-                id="moderation-mode-select"
-                fitContent
-                label={text('Nội dung kiểm duyệt:', 'Moderation Queue:')}
-                value={mode}
-                disabled={loading || busy}
-                onChange={val => setMode(val as ModerationKind)}
-                options={[
-                  { value: 'reviews', label: text('Đánh giá chờ duyệt', 'Pending Reviews') },
-                  { value: 'approved-history', label: text('Lịch sử đánh giá đã duyệt', 'Approved Reviews History') },
-                  { value: 'hidden-reviews', label: text('Đánh giá đang ẩn', 'Hidden Reviews') },
-                  { value: 'reports', label: text('Báo cáo vi phạm cộng đồng', 'Violation Reports') },
-                  { value: 'contributions', label: text('Đề xuất chỉnh sửa cộng đồng', 'Community Edit Suggestions') },
-                  { value: 'places', label: text('Địa điểm nháp', 'Catalog Draft Places') },
-                ]}
-              />
-            </div>
-
-            <button
-              type="button"
-              className="mod-btn mod-btn-dismiss"
-              onClick={() => void loadItems()}
-              disabled={loading || busy}
-            >
-              <Icon name="refresh" size={14} /> {text('Làm mới hàng đợi', 'Refresh Queue')}
-            </button>
-          </div>
-        </div>
-
-        {/* 1-Column Horizontal List View (70% Content Left · 30% Actions Right) */}
-        <div className="moderation-queue-list" role="list">
-          {items.map((item, idx) => {
-            const id = resourceId(item) || String(idx);
-            const rawStatus = item.report_status ?? item.status ?? 'PENDING';
-            const relatedPlaceId = String(item.place_id ?? item.target_id ?? '').trim();
-            const resolvedPlaceName = relatedPlaceId ? placeNames[relatedPlaceId] : '';
-            const createdRel = formatRelativeTime(item.created_at ?? item.updated_at, locale);
-            const reviewMediaList = Array.isArray(item.review_media) ? (item.review_media as Resource[]) : [];
-            const fields = item.fields as Resource | undefined;
-
-            // Build clean, non-duplicated heading + quote/detail for each moderation mode
-            let rowHeading = '';
-            let quoteBody = '';
-            let extraDetail = '';
-
-            if (mode === 'reports') {
-              rowHeading = String(item.reason ?? text('Báo cáo nội dung đánh giá', 'Reported review item'));
-              quoteBody = item.review_content != null ? String(item.review_content).trim() : '';
-              if (quoteBody === rowHeading) quoteBody = '';
-            } else if (isReviewMode) {
-              const rawReviewText = String(item.content ?? item.body ?? item.description ?? '').trim();
-              const explicitTitle = item.title != null ? String(item.title).trim() : '';
-              if (explicitTitle && explicitTitle !== rawReviewText) {
-                rowHeading = explicitTitle;
-                quoteBody = rawReviewText;
-              } else if (resolvedPlaceName) {
-                rowHeading = `${text('Đánh giá tại', 'Review at')} ${resolvedPlaceName}`;
-                quoteBody = rawReviewText;
-              } else {
-                rowHeading = explicitTitle || text('Đánh giá từ du khách', 'Traveler review');
-                quoteBody = rawReviewText !== rowHeading ? rawReviewText : '';
-              }
-            } else if (mode === 'contributions') {
-              rowHeading = String(
-                fields?.name ??
-                  item.name ??
-                  item.title ??
-                  resolvedPlaceName ??
-                  text('Đề xuất chỉnh sửa cộng đồng', 'Community edit suggestion'),
-              );
-              const detailParts: string[] = [];
-              if (item.type) {
-                detailParts.push(
-                  String(item.type) === 'ADD'
-                    ? text('Loại: Thêm địa điểm mới', 'Type: New place')
-                    : text('Loại: Cập nhật thông tin', 'Type: Edit existing place'),
-                );
-              }
-              if (fields?.latitude != null && fields?.longitude != null) {
-                detailParts.push(`${text('Tọa độ:', 'Coords:')} ${String(fields.latitude)}, ${String(fields.longitude)}`);
-              }
-              if (fields?.price != null) {
-                detailParts.push(`${text('Giá đề xuất:', 'Suggested price:')} ${formatCurrency(Number(fields.price), String(fields.currency ?? 'VND'))}`);
-              }
-              extraDetail = detailParts.join(' · ');
-            } else {
-              rowHeading = String(item.name ?? item.title ?? text('Địa điểm nháp', 'Draft place'));
-              const desc = String(item.description ?? item.address ?? '').trim();
-              if (desc && desc !== rowHeading) extraDetail = desc;
-            }
-
-            const actorName =
-              mode === 'reports'
-                ? resolvePersonLabel(item.reporter_name ?? item.reporter_id)
-                : resolvePersonLabel(item.author_name ?? item.display_name ?? item.user_id);
-
-            return (
-              <article
-                key={String(id)}
-                role="listitem"
-                className="moderation-card moderation-row"
-              >
-                {/* Left Column (70%): Status, Context Meta, Reason/Heading, Horizontal Quote */}
-                <div className="moderation-row-main">
-                  <div className="moderation-row-meta">
-                    <span className={`mod-status-badge ${statusBadgeVariant(rawStatus)}`}>
-                      {localizeModerationStatus(rawStatus, text)}
-                    </span>
-
-                    {item.rating != null && (
-                      <Badge variant="neutral">{`★ ${String(item.rating)}/5`}</Badge>
+              {quoteBody && (
+                <p className="m-0 line-clamp-2 border-l-2 border-[var(--color-border-control)] pl-2.5 text-[13px] italic text-[var(--color-text-secondary)]">
+                  “{quoteBody}”
+                </p>
+              )}
+              {isReviewMode && reviewMediaList.length > 0 && (
+                <div className="mt-1 flex flex-wrap items-center gap-2">
+                  <span className="text-[12px] font-semibold text-[var(--color-text-secondary)]">
+                    {text(
+                      `Ảnh đính kèm review_media (${reviewMediaList.length})`,
+                      `Attached review_media (${reviewMediaList.length})`,
                     )}
-
-                    {resolvedPlaceName && !(isReviewMode && rowHeading.includes(resolvedPlaceName)) && (
-                      <span className="moderation-place-tag">
-                        <Icon name="pin" size={13} />
-                        <span>{resolvedPlaceName}</span>
-                      </span>
-                    )}
-
-                    {actorName && (
-                      <>
-                        <span className="moderation-meta-dot" aria-hidden="true">•</span>
-                        <span>
-                          {mode === 'reports'
-                            ? `${text('Báo cáo bởi', 'Reported by')} ${actorName}`
-                            : `${text('Bởi', 'By')} ${actorName}`}
-                          {createdRel ? ` • ${createdRel}` : ''}
-                        </span>
-                      </>
-                    )}
-
-                    {!actorName && createdRel && (
-                      <>
-                        <span className="moderation-meta-dot" aria-hidden="true">•</span>
-                        <span>{createdRel}</span>
-                      </>
-                    )}
-
-                    {mode === 'reports' && item.review_id != null ? (
-                      <>
-                        <span className="moderation-meta-dot" aria-hidden="true">•</span>
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                          <span>{text('Đánh giá bị báo cáo:', 'Reported Review:')}</span>
-                          <ShortId value={item.review_id} />
-                        </span>
-                      </>
-                    ) : (
-                      <>
-                        <span className="moderation-meta-dot" aria-hidden="true">•</span>
-                        <ShortId value={id} />
-                      </>
-                    )}
-                  </div>
-
-                  <h3 className="moderation-row-title">{rowHeading}</h3>
-
-                  {extraDetail && (
-                    <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--color-text-secondary)' }}>
-                      {extraDetail}
-                    </p>
-                  )}
-
-                  {quoteBody && (
-                    <blockquote className="moderation-row-quote">
-                      “{quoteBody}”
-                    </blockquote>
-                  )}
-
-                  {/* Attached review_media gallery during moderation */}
-                  {isReviewMode && reviewMediaList.length > 0 && (
-                    <div style={{ marginTop: 4 }}>
-                      <strong style={{ fontSize: '0.78rem', color: 'var(--color-text-secondary)' }}>
-                        {text(
-                          `Ảnh đính kèm review_media (${reviewMediaList.length}):`,
-                          `Attached review_media (${reviewMediaList.length}):`,
-                        )}
-                      </strong>
-                      <div className="review-media-mod-list">
-                        {reviewMediaList.map(m => {
-                          const mid = String(m.media_id);
-                          const mStatus = String(m.status ?? 'PENDING');
-                          const previewSrc = String(m.admin_preview_url ?? m.public_url ?? '');
-                          return (
-                            <div key={mid} className="review-media-mod-item">
-                              <ProtectedReviewImage src={previewSrc} alt={`${text('Ảnh đánh giá', 'Review photo')} ${mid.slice(0, 8)}`} />
-                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                <span className={`mod-status-badge ${statusBadgeVariant(mStatus)}`}>
-                                  {localizeModerationStatus(mStatus, text)}
-                                </span>
-                              </div>
-                              {!m.external_catalog && mode === 'reviews' && (
-                                <div style={{ display: 'flex', gap: 4 }}>
-                                  <button
-                                    type="button"
-                                    className="mod-btn mod-btn-resolve"
-                                    style={{ height: 28, minHeight: 28, padding: '0 8px', fontSize: '0.73rem', flex: 1 }}
-                                    disabled={loading || mStatus === 'APPROVED'}
-                                    onClick={() => void handleReviewMediaDecision(String(id), mid, 'APPROVE')}
-                                  >
-                                    {text('Duyệt ảnh', 'Approve')}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="mod-btn mod-btn-hide"
-                                    style={{ height: 28, minHeight: 28, padding: '0 8px', fontSize: '0.73rem', flex: 1 }}
-                                    disabled={loading || mStatus === 'REJECTED'}
-                                    onClick={() => void handleReviewMediaDecision(String(id), mid, 'REJECT')}
-                                  >
-                                    {text('Từ chối', 'Reject')}
-                                  </button>
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                {/* Right Column (30%): Inline Reason Input & Action Buttons */}
-                <div className="moderation-row-actions">
-                  {mode !== 'places' && (
-                    <input
-                      ref={el => { reasonInputRefs.current[id] = el; }}
-                      type="text"
-                      className={`moderation-inline-reason${missingReasonId === id ? ' is-invalid' : ''}`}
-                      maxLength={1024}
-                      placeholder={
-                        mode === 'reviews' || mode === 'contributions'
-                          ? text('Lý do từ chối (bắt buộc khi từ chối)...', 'Rejection reason (required when rejecting)...')
-                          : mode === 'approved-history'
-                            ? text('Lý do ẩn đánh giá (tùy chọn)...', 'Reason to hide review (optional)...')
-                            : mode === 'hidden-reviews'
-                              ? text('Ghi chú khôi phục (tùy chọn)...', 'Restore note (optional)...')
-                              : text('Ghi chú xử lý báo cáo (tùy chọn)...', 'Report note (optional)...')
-                      }
-                      aria-label={`${text('Lý do kiểm duyệt cho', 'Moderation reason for')} ${rowHeading}`}
-                      aria-invalid={missingReasonId === id || undefined}
-                      value={reasons[id] ?? ''}
-                      onChange={e => {
-                        const val = e.target.value;
-                        setReasons(prev => ({ ...prev, [id]: val }));
-                        if (missingReasonId === id && val.trim()) {
-                          setMissingReasonId(null);
-                          setError('');
-                        }
-                      }}
+                  </span>
+                  {reviewMediaList.slice(0, 3).map(m => (
+                    <ProtectedImage
+                      key={String(m.media_id)}
+                      src={String(m.admin_preview_url ?? m.public_url ?? '')}
+                      alt={text('Ảnh đánh giá', 'Review photo')}
+                      className="h-10 w-10 rounded-[6px] object-cover"
                     />
-                  )}
-                  <div className="mod-action-group">
-                    {mode === 'approved-history' ? (
-                      <button
-                        type="button"
-                        className="mod-btn mod-btn-hide"
-                        disabled={loading || busy}
-                        onClick={() => void handleModerateItem(item, 'HIDE')}
-                      >
-                        <Icon name="shield" size={14} />
-                        <span>{text('Ẩn đánh giá', 'Hide Review')}</span>
-                      </button>
-                    ) : mode === 'hidden-reviews' ? (
-                      <button
-                        type="button"
-                        className="mod-btn mod-btn-resolve"
-                        disabled={loading || busy}
-                        onClick={() => void handleModerateItem(item, 'RESTORE')}
-                      >
-                        <Icon name="check" size={14} />
-                        <span>{text('Khôi phục', 'Restore')}</span>
-                      </button>
-                    ) : mode === 'reports' ? (
-                      <>
-                        <button
-                          type="button"
-                          className="mod-btn mod-btn-resolve"
-                          disabled={loading || busy}
-                          title={text('Chấp nhận xử lý báo cáo và giữ nguyên đánh giá', 'Resolve report and keep review')}
-                          onClick={() => void handleModerateItem(item, 'APPROVE')}
-                        >
-                          <Icon name="check" size={14} />
-                          <span>{text('Chấp nhận', 'Resolve')}</span>
-                        </button>
-                        <button
-                          type="button"
-                          className="mod-btn mod-btn-hide"
-                          disabled={loading || busy}
-                          title={text('Xác nhận vi phạm và ẩn đánh giá này', 'Confirm violation and hide review')}
-                          onClick={() => void handleModerateItem(item, 'HIDE')}
-                        >
-                          <Icon name="shield" size={14} />
-                          <span>{text('Ẩn đánh giá', 'Hide Review')}</span>
-                        </button>
-                        <button
-                          type="button"
-                          className="mod-btn mod-btn-dismiss"
-                          disabled={loading || busy}
-                          title={text('Bỏ qua báo cáo không hợp lệ', 'Dismiss report')}
-                          onClick={() => void handleModerateItem(item, 'REJECT')}
-                        >
-                          <Icon name="x" size={14} />
-                          <span>{text('Bỏ qua', 'Dismiss')}</span>
-                        </button>
-                      </>
-                    ) : (
-                      <>
-                        <button
-                          type="button"
-                          className="mod-btn mod-btn-resolve"
-                          disabled={loading || busy}
-                          onClick={() => void handleModerateItem(item, mode === 'places' ? 'PUBLISHED' : 'APPROVE')}
-                        >
-                          <Icon name="check" size={14} />
-                          <span>{text('Duyệt', 'Approve')}</span>
-                        </button>
-                        <button
-                          type="button"
-                          className="mod-btn mod-btn-hide"
-                          disabled={loading || busy}
-                          onClick={() => void handleModerateItem(item, mode === 'places' ? 'HIDDEN' : 'REJECT')}
-                        >
-                          <Icon name="x" size={14} />
-                          <span>{text('Từ chối', 'Reject')}</span>
-                        </button>
-                      </>
-                    )}
-                  </div>
+                  ))}
+                  <Button type="button" variant="subtle" size="sm" onClick={() => setDetailItem(item)}>
+                    {text('Xem ảnh', 'Inspect photos')}
+                  </Button>
                 </div>
-              </article>
-            );
-          })}
-        </div>
+              )}
+            </div>
+          );
+        },
+      },
+      {
+        id: 'status',
+        header: text('Trạng thái', 'Status'),
+        enableSorting: false,
+        cell: ({ row }: { row: { original: Resource } }) => (
+          <StatusBadge status={row.original.report_status ?? row.original.status ?? 'PENDING'} />
+        ),
+      },
+      {
+        id: 'actions',
+        header: text('Thao tác', 'Actions'),
+        enableSorting: false,
+        meta: { align: 'right', stickyRight: true } satisfies DataTableColumnMeta,
+        cell: ({ row }: { row: { original: Resource } }) => {
+          const item = row.original;
+          const { heading } = summarizeRow(item);
+          return (
+            <div className="mod-action-group flex flex-nowrap items-center justify-end gap-1.5">
+              {mode === 'approved-history' ? (
+                <Button
+                  type="button"
+                  variant="danger"
+                  size="sm"
+                  icon="shield"
+                  disabled={loading || busy}
+                  onClick={() => void handleModerateItem(item, 'HIDE')}
+                >
+                  {text('Ẩn đánh giá', 'Hide Review')}
+                </Button>
+              ) : mode === 'hidden-reviews' ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  icon="check"
+                  disabled={loading || busy}
+                  onClick={() => void handleModerateItem(item, 'RESTORE')}
+                >
+                  {text('Khôi phục', 'Restore')}
+                </Button>
+              ) : mode === 'reports' ? (
+                <>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    disabled={loading || busy}
+                    onClick={() => void handleModerateItem(item, 'APPROVE')}
+                  >
+                    {text('Chấp nhận', 'Resolve')}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="danger"
+                    size="sm"
+                    disabled={loading || busy}
+                    onClick={() => void handleModerateItem(item, 'HIDE')}
+                  >
+                    {text('Ẩn đánh giá', 'Hide Review')}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={loading || busy}
+                    onClick={() => void handleModerateItem(item, 'REJECT')}
+                  >
+                    {text('Bỏ qua', 'Dismiss')}
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    icon="check"
+                    disabled={loading || busy}
+                    onClick={() => void handleModerateItem(item, mode === 'places' ? 'PUBLISHED' : 'APPROVE')}
+                  >
+                    {text('Duyệt', 'Approve')}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="danger"
+                    size="sm"
+                    icon="x"
+                    disabled={loading || busy}
+                    onClick={() =>
+                      setRejectState({
+                        kind: 'item',
+                        item,
+                        action: mode === 'places' ? 'HIDDEN' : 'REJECT',
+                        title: `${text('Từ chối', 'Reject')}: ${heading}`,
+                      })
+                    }
+                  >
+                    {text('Từ chối', 'Reject')}
+                  </Button>
+                </>
+              )}
+            </div>
+          );
+        },
+      },
+    ],
+    [busy, isReviewMode, loading, locale, mode, placeNames, text, userNames],
+  );
 
-        {!loading && !error && items.length === 0 && (
-          <div className="empty-subtle" style={{ margin: '8px 0 0' }}>
-            <Icon name="check" size={34} />
-            <p>
+  const detailMedia = Array.isArray(detailItem?.review_media) ? (detailItem!.review_media as Resource[]) : [];
+
+  return (
+    <div className="moderation-console-layout flex flex-col gap-4">
+      <Card kind="panel">
+        <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <CardTitle>
               {text(
-                'Chưa có nội dung trong hàng đợi này. Mọi dữ liệu hiện đều tuân thủ quy chuẩn cộng đồng!',
-                'No items in this moderation queue.',
+                'Kiểm duyệt cộng đồng',
+                'Community Moderation',
+              )}
+            </CardTitle>
+            <p className="m-0 text-[13px] text-[var(--color-text-secondary)]">
+              {text(
+                'Quản lý 6 hàng đợi đánh giá, lịch sử, báo cáo vi phạm, đề xuất chỉnh sửa và địa điểm nháp.',
+                'Manage 6 queues for reviews, history, violation reports, edit proposals, and draft places.',
               )}
             </p>
           </div>
-        )}
-      </section>
+          <div className="flex flex-wrap items-center gap-2">
+            <Select value={mode} disabled={loading || busy} onValueChange={v => setMode(v as ModerationKind)}>
+              <SelectTrigger
+                id="moderation-mode-select"
+                aria-label={text('Nội dung kiểm duyệt:', 'Moderation Queue:')}
+                className="h-10 min-h-10 w-[240px]"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="reviews">{text('Đánh giá chờ duyệt', 'Pending Reviews')}</SelectItem>
+                <SelectItem value="approved-history">{text('Lịch sử đánh giá đã duyệt', 'Approved Reviews History')}</SelectItem>
+                <SelectItem value="hidden-reviews">{text('Đánh giá đang ẩn', 'Hidden Reviews')}</SelectItem>
+                <SelectItem value="reports">{text('Báo cáo vi phạm cộng đồng', 'Violation Reports')}</SelectItem>
+                <SelectItem value="contributions">{text('Đề xuất chỉnh sửa cộng đồng', 'Community Edit Suggestions')}</SelectItem>
+                <SelectItem value="places">{text('Địa điểm nháp', 'Catalog Draft Places')}</SelectItem>
+              </SelectContent>
+            </Select>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              icon="refresh"
+              disabled={loading || busy}
+              onClick={() => void loadItems()}
+            >
+              {text('Làm mới hàng đợi', 'Refresh Queue')}
+            </Button>
+          </div>
+        </CardHeader>
+
+        <CardContent className="flex flex-col gap-3">
+          {error && (
+            <p role="alert" className="m-0 rounded-[12px] border border-[var(--status-error-fg)] bg-[var(--status-error-bg)] px-4 py-2.5 font-medium text-[var(--status-error-fg)]">
+              {error}
+            </p>
+          )}
+
+          <DataTable
+            ariaLabel={text('Bảng hàng đợi kiểm duyệt cộng đồng', 'Community moderation queue table')}
+            data={items}
+            columns={columns}
+            getRowId={(r, i) => resourceId(r) || String(i)}
+            comfortable
+            loading={loading}
+            rowClassName={() => 'moderation-card moderation-row'}
+            selectionResetKey={mode}
+            emptyTitle={text('Hàng đợi trống', 'Queue is empty')}
+            emptyDescription={text(
+              'Chưa có nội dung trong hàng đợi này. Mọi dữ liệu hiện đều tuân thủ quy chuẩn cộng đồng!',
+              'No items in this moderation queue.',
+            )}
+          />
+        </CardContent>
+      </Card>
+
+      {/* Media & Details Sheet */}
+      <Sheet open={Boolean(detailItem)} onOpenChange={open => { if (!open) setDetailItem(null); }}>
+        <SheetContent side="right" closeLabel={text('Đóng chi tiết', 'Close details')} className="w-full max-w-[520px] overflow-y-auto">
+          <SheetHeader>
+            <SheetTitle>{text('Chi tiết & ảnh đính kèm', 'Details & attached media')}</SheetTitle>
+            <SheetDescription>
+              {text('Duyệt hoặc từ chối từng ảnh review_media.', 'Approve or reject each review_media attachment.')}
+            </SheetDescription>
+          </SheetHeader>
+          {detailItem && (
+            <div className="mt-5 flex flex-col gap-4">
+              <p className="m-0 text-[14px] leading-[22px] text-[var(--color-text-primary)]">
+                {String(detailItem.content ?? detailItem.body ?? detailItem.reason ?? '')}
+              </p>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {detailMedia.map(m => {
+                  const mid = String(m.media_id);
+                  const mStatus = String(m.status ?? 'PENDING');
+                  return (
+                    <div key={mid} className="flex flex-col gap-2 rounded-[12px] border border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-2.5">
+                      <ProtectedImage
+                        src={String(m.admin_preview_url ?? m.public_url ?? '')}
+                        alt={`${text('Ảnh đánh giá', 'Review photo')} ${mid.slice(0, 8)}`}
+                        className="h-32 w-full rounded-[8px] object-cover"
+                      />
+                      <StatusBadge status={mStatus} />
+                      {!m.external_catalog && mode === 'reviews' && (
+                        <div className="flex gap-1.5">
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            className="flex-1"
+                            disabled={loading || mStatus === 'APPROVED'}
+                            onClick={() => void handleReviewMediaDecision(resourceId(detailItem), mid, 'APPROVE')}
+                          >
+                            {text('Duyệt ảnh', 'Approve')}
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="danger"
+                            size="sm"
+                            className="flex-1"
+                            disabled={loading || mStatus === 'REJECTED'}
+                            onClick={() => setRejectState({ kind: 'media', reviewId: resourceId(detailItem), mediaId: mid })}
+                          >
+                            {text('Từ chối', 'Reject')}
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </SheetContent>
+      </Sheet>
+
+      <ReasonRejectDialog
+        open={Boolean(rejectState)}
+        onOpenChange={open => { if (!open) setRejectState(null); }}
+        title={
+          rejectState?.kind === 'media'
+            ? text('Từ chối ảnh đính kèm', 'Reject attached photo')
+            : rejectState?.title ?? text('Từ chối nội dung', 'Reject item')
+        }
+        description={text('Lý do từ chối là bắt buộc và được lưu vào lịch sử kiểm duyệt.', 'A rejection reason is required and recorded in the moderation log.')}
+        loading={loading}
+        onConfirm={async reason => {
+          if (!rejectState) return;
+          const target = rejectState;
+          setRejectState(null);
+          if (target.kind === 'media') {
+            await handleReviewMediaDecision(target.reviewId, target.mediaId, 'REJECT', reason);
+          } else {
+            await handleModerateItem(target.item, target.action, reason);
+          }
+        }}
+      />
     </div>
   );
 }

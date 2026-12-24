@@ -59,7 +59,7 @@ export const SelectContent = forwardRef<
         position={position}
         sideOffset={sideOffset}
         className={cn(
-          'relative z-[var(--z-popover)] max-h-80 min-w-[var(--radix-select-trigger-width)] overflow-hidden',
+          'relative z-[calc(var(--z-modal)+5)] max-h-80 min-w-[var(--radix-select-trigger-width)] overflow-hidden',
           'rounded-[16px] border border-[var(--color-border)] bg-[var(--color-surface-elevated)]',
           'text-[var(--color-text-primary)] shadow-[var(--shadow-dropdown)]',
           'origin-[var(--radix-select-content-transform-origin)]',

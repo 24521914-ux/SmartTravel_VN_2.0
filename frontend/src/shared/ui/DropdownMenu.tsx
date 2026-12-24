@@ -17,7 +17,7 @@ export const DropdownMenuContent = forwardRef<
         ref={ref}
         sideOffset={sideOffset}
         className={cn(
-          'z-[var(--z-popover)] min-w-[220px] overflow-hidden rounded-[16px] border border-[var(--color-border)]',
+          'z-[calc(var(--z-modal)+5)] min-w-[220px] overflow-hidden rounded-[16px] border border-[var(--color-border)]',
           'bg-[var(--color-surface-elevated)] p-1.5 text-[var(--color-text-primary)] shadow-[var(--shadow-dropdown)]',
           'origin-[var(--radix-dropdown-menu-content-transform-origin)]',
           'data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-[0.97] data-[state=open]:duration-[150ms] data-[state=open]:ease-[cubic-bezier(0.16,1,0.3,1)]',
