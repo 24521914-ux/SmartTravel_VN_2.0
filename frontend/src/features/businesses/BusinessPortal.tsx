@@ -161,7 +161,7 @@ export function BusinessPortal({ travel, busy = false }: BusinessPortalProps) {
             </button>
           </div>
 
-          {/* Sub Tab Bar with exact names tested by clay-ui-check.mjs */}
+          {/* Sub Tab Bar */}
           <div className="sub-tab-bar" role="tablist">
             <button
               type="button"
@@ -346,7 +346,6 @@ export function BusinessPortal({ travel, busy = false }: BusinessPortalProps) {
                 </div>
               </div>
 
-              {/* Exact button text expected by clay-ui-check.mjs */}
               <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 'auto', paddingTop: '12px', borderTop: '1px solid var(--color-border-subtle)' }}>
                 <button
                   type="button"

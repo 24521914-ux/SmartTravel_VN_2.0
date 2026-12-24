@@ -166,7 +166,6 @@ export function AdminIngestionConsole({ travel, busy = false }: AdminIngestionCo
               border: '1.5px solid var(--color-primary)'
             }}
           >
-            {/* Exact heading expected by clay-ui-check.mjs */}
             <h3 style={{ fontSize: '1.3rem', fontWeight: 800 }}>
               Kích hoạt nhập dữ liệu: {String(selected.name ?? 'Nguồn dữ liệu địa điểm')}
             </h3>

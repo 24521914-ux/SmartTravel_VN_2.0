@@ -1,4 +1,7 @@
-﻿# Cinematic Vietnam V3
+﻿> [!WARNING]
+> **ĐÃ HẾT HIỆU LỰC (24/12/2026)** — Tài liệu này được thay thế bởi [DESIGN_SYSTEM_V1.md](DESIGN_SYSTEM_V1.md) và [REDESIGN_PLAN.md](REDESIGN_PLAN.md). Chỉ giữ lại để tra cứu lịch sử; không dùng làm chuẩn triển khai giao diện mới.
+
+# Cinematic Vietnam V3
 
 Hướng thiết kế: landing du lịch Việt Nam cho người muốn khám phá và tự lập lịch trình; cinematic landscape, editorial, luxury minimalism. Taste Skill: DESIGN_VARIANCE 7 / MOTION_INTENSITY 6 / VISUAL_DENSITY 3.
 

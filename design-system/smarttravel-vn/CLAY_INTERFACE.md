@@ -1,4 +1,7 @@
-﻿# Giao diện claymorphism cho SmartTravel VN
+﻿> [!WARNING]
+> **ĐÃ HẾT HIỆU LỰC (24/12/2026)** — Tài liệu này được thay thế bởi [DESIGN_SYSTEM_V1.md](DESIGN_SYSTEM_V1.md) và [REDESIGN_PLAN.md](REDESIGN_PLAN.md). Chỉ giữ lại để tra cứu lịch sử; không dùng làm chuẩn triển khai giao diện mới.
+
+# Giao diện claymorphism cho SmartTravel VN
 
 Thiết kế theo mẫu người dùng cung cấp ngày 22/10/2026: nền kem, cam đào, khối bo tròn, viền sáng và bóng đổ mềm. Đây là hướng thẩm mỹ triển khai bằng CSS, không phải một thư viện giao diện chính thức.
 

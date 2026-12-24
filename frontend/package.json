@@ -29,10 +29,10 @@
     "test:browser:ai": "node scripts/browser-smoke.mjs",
     "test:browser:ranking": "node scripts/browser-ranking-e2e.mjs",
     "test:browser:ranking:smoke": "node scripts/browser-ranking-smoke.mjs",
-    "test:ui": "node scripts/clay-ui-check.mjs",
     "test:ui:editorial": "node scripts/editorial-ui-check.mjs",
     "test:ui:landing": "node scripts/landing-voyage-check.mjs",
-    "test:ui:trips": "node scripts/trip-planner-ux-check.mjs"
+    "test:ui:trips": "node scripts/trip-planner-ux-check.mjs",
+    "baseline:redesign": "node scripts/redesign-baseline.mjs"
   },
   "dependencies": {
     "@fontsource/be-vietnam-pro": "^5.3.0",
