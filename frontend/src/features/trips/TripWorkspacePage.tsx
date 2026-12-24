@@ -89,6 +89,7 @@ import { TripMap, placeName, rowId, snapshot } from './TripMap';
 import { placeImageCandidates } from '../places/media';
 import { TripStopSheet } from './TripStopSheet';
 import { TripAddPlaceSheet } from './TripAddPlaceSheet';
+import { TripOptimizeDialog } from './TripOptimizeDialog';
 import { TripSettingsSheet } from './TripSettingsSheet';
 
 const BADGE_STATUS_MAP: Record<string, string> = {
@@ -547,6 +548,7 @@ export function TripWorkspacePage({
   const [activeDragId, setActiveDragId] = useState<string | null>(null);
   const [draggedItemSnapshot, setDraggedItemSnapshot] = useState<Resource | null>(null);
   const [moveDialogItem, setMoveDialogItem] = useState<Resource | null>(null);
+  const [optimizeOpen, setOptimizeOpen] = useState(false);
   const [confirmClearDay, setConfirmClearDay] = useState(false);
   const [confirmDeleteTrip, setConfirmDeleteTrip] = useState(false);
   const [dayStartDraft, setDayStartDraft] = useState('08:00');
@@ -568,6 +570,14 @@ export function TripWorkspacePage({
     }
     return map;
   }, [ws.schedule]);
+
+  const itemNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const item of ws.items) {
+      map.set(rowId(item), placeName(item));
+    }
+    return map;
+  }, [ws.items]);
 
   const moveBtnRefs = useRef<Map<string, HTMLButtonElement | null>>(new Map());
   const dayTabRefs = useRef<Map<string, HTMLButtonElement | null>>(new Map());
@@ -1186,7 +1196,36 @@ export function TripWorkspacePage({
                       );
                     })()}
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex flex-col items-end gap-0.5">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        data-testid="trip-optimize-btn"
+                        disabled={ws.disabled || ws.items.length < 2 || ws.items.length > 20}
+                        title={
+                          ws.items.length > 20
+                            ? text('Tối đa 20 điểm dừng mỗi ngày để tối ưu.', 'Maximum 20 stops per day to optimize.')
+                            : ws.items.length < 2
+                              ? text('Cần ít nhất 2 điểm dừng để tối ưu.', 'Add at least 2 stops to optimize.')
+                              : undefined
+                        }
+                        className="min-h-8 gap-1.5 px-2.5 text-[12px]"
+                        onClick={() => setOptimizeOpen(true)}
+                      >
+                        <Icon name="sparkle" size={14} />
+                        <span>{text('Tối ưu lộ trình', 'Optimize route')}</span>
+                      </Button>
+                      {ws.items.length > 20 && (
+                        <span
+                          data-testid="trip-optimize-hint"
+                          className="text-[11px] leading-[14px] text-[var(--color-text-secondary)]"
+                        >
+                          {text('Tối đa 20 điểm/ngày để tối ưu', 'Max 20 stops/day to optimize')}
+                        </span>
+                      )}
+                    </div>
                     <label className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[var(--color-text-secondary)]">
                       <Icon name="clock" size={14} />
                       <span className="hidden sm:inline">{text('Bắt đầu', 'Start')}</span>
@@ -1591,6 +1630,34 @@ export function TripWorkspacePage({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <TripOptimizeDialog
+        open={optimizeOpen}
+        onOpenChange={setOptimizeOpen}
+        travel={travel}
+        tripId={tripId}
+        dayId={ws.dayId}
+        itemNameById={itemNameById}
+        disabled={ws.disabled}
+        onApplyOrder={async proposedIds => {
+          const previousIds = ws.items.map(rowId);
+          const outcome = await ws.applyOrder(proposedIds);
+          if (!outcome.ok) return false;
+          showToast(
+            text('Đã áp dụng lộ trình tối ưu.', 'Applied optimized route.'),
+            'success',
+            {
+              action: {
+                label: text('Hoàn tác', 'Undo'),
+                onClick: () => {
+                  void ws.applyOrder(previousIds);
+                },
+              },
+            },
+          );
+          return true;
+        }}
+      />
 
       {/* Clear All Stops in Day Confirm */}
       <ConfirmDialog

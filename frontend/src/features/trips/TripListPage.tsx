@@ -13,7 +13,7 @@ import {
   todayInVietnam,
   type TripListTab,
 } from './tripDateUtils';
-import { buildTemplateDraft, useTripList, type TemplateDraft } from './hooks/useTripList';
+import { useTripList } from './hooks/useTripList';
 import { TripCreateDialog } from './TripCreateDialog';
 import { TripSuggestionsSection, type TripSuggestionTemplate } from './TripSuggestionsSection';
 
@@ -42,10 +42,12 @@ export function TripListPage({
   const {
     trips,
     destinations,
+    catalogLoaded,
     loading,
     error,
     reload,
     createTrip,
+    createTripFromTemplate,
     pendingTemplate,
     clearPendingTemplate,
   } = useTripList(travel, locale);
@@ -53,7 +55,7 @@ export function TripListPage({
   const today = todayInVietnam();
   const [activeTab, setActiveTab] = useState<TripListTab>('upcoming');
   const [createOpen, setCreateOpen] = useState(false);
-  const [templateDraft, setTemplateDraft] = useState<TemplateDraft | null>(null);
+  const [selectedTemplate, setSelectedTemplate] = useState<TripSuggestionTemplate | null>(null);
 
   // Count per tab
   const counts = useMemo(() => {
@@ -72,13 +74,13 @@ export function TripListPage({
     }
   }, [loading, trips.length]);
 
-  // Open prefilled create dialog if guest selected a template before login
+  // Open focused 1-date template dialog only after Catalog places finish loading.
   useEffect(() => {
-    if (!pendingTemplate) return;
-    setTemplateDraft(buildTemplateDraft(pendingTemplate, destinations, locale));
+    if (!pendingTemplate || !catalogLoaded) return;
+    setSelectedTemplate(pendingTemplate);
     setCreateOpen(true);
     clearPendingTemplate();
-  }, [pendingTemplate, destinations, locale, clearPendingTemplate]);
+  }, [pendingTemplate, catalogLoaded, clearPendingTemplate]);
 
   useEffect(() => {
     if (focusSuggestionsToken > 0 || window.location.hash === '#goi-y-lich-trinh') {
@@ -95,12 +97,12 @@ export function TripListPage({
   );
 
   function handleStartFromTemplate(template: TripSuggestionTemplate) {
-    setTemplateDraft(buildTemplateDraft(template, destinations, locale));
+    setSelectedTemplate(template);
     setCreateOpen(true);
   }
 
   function openBlankCreate() {
-    setTemplateDraft(null);
+    setSelectedTemplate(null);
     setCreateOpen(true);
   }
 
@@ -108,6 +110,35 @@ export function TripListPage({
     const created = await createTrip(payload);
     const createdId = String(created.trip_id ?? created.id ?? '');
     showToast(text('Đã tạo chuyến đi mới.', 'Trip created.'), 'success');
+    if (createdId) onOpenTrip(createdId);
+  }
+
+  async function handleCreateFromTemplate(
+    template: TripSuggestionTemplate,
+    startDate: string,
+    idempotencyKey: string,
+  ) {
+    const outcome = await createTripFromTemplate(template, startDate, idempotencyKey);
+    const createdId = String(outcome.trip.trip_id ?? outcome.trip.id ?? '');
+    if (outcome.skippedNames.length > 0 || outcome.addedCount < outcome.totalRequested) {
+      const suffix = outcome.skippedNames.length > 0 ? `: ${outcome.skippedNames.join(', ')}` : '';
+      showToast(
+        text(
+          `Đã thêm ${outcome.addedCount}/${outcome.totalRequested} địa điểm${suffix}`,
+          `Added ${outcome.addedCount}/${outcome.totalRequested} places${suffix}`,
+        ),
+        'warning',
+        { durationMs: 8000 },
+      );
+    } else {
+      showToast(
+        text(
+          `Đã thêm ${outcome.addedCount}/${outcome.totalRequested} địa điểm.`,
+          `Added ${outcome.addedCount}/${outcome.totalRequested} places.`,
+        ),
+        'success',
+      );
+    }
     if (createdId) onOpenTrip(createdId);
   }
 
@@ -245,8 +276,9 @@ export function TripListPage({
         open={createOpen}
         onOpenChange={setCreateOpen}
         destinations={destinations}
-        initialDraft={templateDraft}
+        template={selectedTemplate}
         onSubmit={handleCreateSubmit}
+        onSubmitTemplate={handleCreateFromTemplate}
       />
     </div>
   );

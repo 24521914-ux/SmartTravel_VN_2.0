@@ -3,13 +3,31 @@ import { Button, Card, Icon } from '../../shared/ui';
 import { Collapsible, CollapsibleContent } from '../../shared/ui/Collapsible';
 import { useAppPreferences } from '../../app/providers/AppPreferences';
 import { cn } from '../../shared/lib/cn';
+import type { ActivityType } from './tripDateUtils';
+import templateStopsRaw from './template-stops.json';
 
 export const PENDING_TRIP_TEMPLATE_KEY = 'smarttravel.pendingTripTemplate';
+
+export interface TemplateStopSpec {
+  id: string;
+  name_vi: string;
+  name_en: string;
+  province: string;
+  region_key: string;
+  latitude: number;
+  longitude: number;
+  category_code: string;
+  duration_minutes: number;
+  planned_start: string;
+  activity_type: ActivityType;
+}
 
 export interface TripTemplateDay {
   day: number;
   focusVi: string;
   focusEn: string;
+  startTime: string;
+  stops: TemplateStopSpec[];
   stopsVi: string[];
   stopsEn: string[];
 }
@@ -30,142 +48,107 @@ export interface TripSuggestionTemplate {
   days: TripTemplateDay[];
 }
 
-export const TRIP_SUGGESTION_TEMPLATES: TripSuggestionTemplate[] = [
+interface RawTemplateDay {
+  day_no: number;
+  title_vi: string;
+  title_en: string;
+  start_time: string;
+  stops: TemplateStopSpec[];
+}
+
+interface RawTemplate {
+  id: string;
+  title_vi: string;
+  title_en: string;
+  match_keywords: string[];
+  region_key: string;
+  days: RawTemplateDay[];
+}
+
+const TEMPLATE_UI_META: Record<
+  string,
   {
-    id: 'ninh-binh-2d',
-    titleVi: 'Ninh Bình 2 ngày — Tràng An & Tam Cốc',
-    titleEn: '2 Days in Ninh Binh — Trang An & Tam Coc',
+    regionVi: string;
+    regionEn: string;
+    summaryVi: string;
+    summaryEn: string;
+    image: string;
+    altVi: string;
+    altEn: string;
+  }
+> = {
+  'ninh-binh-2d': {
     regionVi: 'Ninh Bình · Miền Bắc',
     regionEn: 'Ninh Binh · Northern Vietnam',
-    daysCount: 2,
-    summaryVi: 'Kết hợp tuyến thuyền danh thắng Tràng An, đỉnh Hang Múa và không gian đồng lúa Tam Cốc.',
-    summaryEn: 'Combine Trang An scenic river caves, Hang Mua viewpoint, and Tam Coc rice valleys.',
+    summaryVi: 'Kết hợp tuyến thuyền danh thắng Tràng An, cố đô Hoa Lư và sông nước Tam Cốc.',
+    summaryEn: 'Combine Trang An scenic river caves, Hoa Lu Ancient Capital, and Tam Coc river valleys.',
     image: '/images/editorial/ninh-binh.webp',
     altVi: 'Thung lũng núi đá vôi và dòng sông tại Ninh Bình',
     altEn: 'Limestone karst mountains and river valley in Ninh Binh',
-    matchKeywords: ['ninh bình', 'ninh binh', 'tràng an', 'tam cốc'],
-    days: [
-      {
-        day: 1,
-        focusVi: 'Di sản Tràng An & Cố đô',
-        focusEn: 'Trang An Heritage & Ancient Capital',
-        stopsVi: ['Cố đô Hoa Lư', 'Quần thể danh thắng Tràng An', 'Đỉnh Hang Múa đón chiều'],
-        stopsEn: ['Hoa Lu Ancient Capital', 'Trang An Landscape Complex', 'Hang Mua Viewpoint'],
-      },
-      {
-        day: 2,
-        focusVi: 'Sông nước Tam Cốc & chùa cổ',
-        focusEn: 'Tam Coc River & Pagoda',
-        stopsVi: ['Bến thuyền Tam Cốc', 'Chùa Bích Động', 'Dạo làng quê và đặc sản địa phương'],
-        stopsEn: ['Tam Coc Boat Wharf', 'Bich Dong Pagoda', 'Village walk & local specialties'],
-      },
-    ],
   },
-  {
-    id: 'da-nang-hoi-an-3d',
-    titleVi: 'Đà Nẵng – Hội An 3 ngày — Biển xanh & Phố cổ',
-    titleEn: '3 Days in Da Nang & Hoi An — Coast & Old Town',
+  'da-nang-hoi-an-3d': {
     regionVi: 'Đà Nẵng · Quảng Nam',
     regionEn: 'Da Nang · Quang Nam',
-    daysCount: 3,
-    summaryVi: 'Hành trình cân bằng giữa biển Mỹ Khê, bán đảo Sơn Trà, Ngũ Hành Sơn và phố cổ Hội An.',
-    summaryEn: 'A balanced coastal and heritage route spanning My Khe Beach, Son Tra, Marble Mountains, and Hoi An.',
+    summaryVi: 'Hành trình cân bằng giữa biển Mỹ Khê, Cầu Rồng, Ngũ Hành Sơn và phố cổ Hội An.',
+    summaryEn: 'A balanced coastal and heritage route spanning My Khe Beach, Dragon Bridge, Marble Mountains, and Hoi An.',
     image: '/images/editorial/hoi-an.webp',
     altVi: 'Phố cổ Hội An rực sáng đèn lồng bên sông Thu Bồn',
     altEn: 'Lantern-lit Hoi An Old Town along the Thu Bon River',
-    matchKeywords: ['đà nẵng', 'da nang', 'hội an', 'hoi an'],
-    days: [
-      {
-        day: 1,
-        focusVi: 'Biển Mỹ Khê & bán đảo Sơn Trà',
-        focusEn: 'My Khe Beach & Son Tra Peninsula',
-        stopsVi: ['Bãi biển Mỹ Khê', 'Chùa Linh Ứng – Bán đảo Sơn Trà', 'Dạo bờ sông Hàn & Cầu Rồng'],
-        stopsEn: ['My Khe Beach', 'Linh Ung Pagoda on Son Tra Peninsula', 'Han Riverfront & Dragon Bridge'],
-      },
-      {
-        day: 2,
-        focusVi: 'Ngũ Hành Sơn & đêm phố cổ Hội An',
-        focusEn: 'Marble Mountains & Hoi An Evening',
-        stopsVi: ['Danh thắng Ngũ Hành Sơn', 'Chùa Cầu & phố cổ Hội An', 'Dạo ven sông Hoài buổi tối'],
-        stopsEn: ['Marble Mountains', 'Japanese Covered Bridge & Hoi An Old Town', 'Hoai River evening stroll'],
-      },
-      {
-        day: 3,
-        focusVi: 'Làng nghề & ẩm thực miền Trung',
-        focusEn: 'Craft Villages & Central Cuisine',
-        stopsVi: ['Biển An Bàng hoặc Làng rau Trà Quế', 'Chợ Hội An thưởng thức đặc sản', 'Quay về trung tâm Đà Nẵng'],
-        stopsEn: ['An Bang Beach or Tra Que Vegetable Village', 'Hoi An Market local dishes', 'Return to central Da Nang'],
-      },
-    ],
   },
-  {
-    id: 'hue-2d',
-    titleVi: 'Cố đô Huế 2 ngày — Di sản & Sông Hương',
-    titleEn: '2 Days in Imperial Hue — Heritage & Perfume River',
+  'hue-2d': {
     regionVi: 'Thừa Thiên Huế · Miền Trung',
     regionEn: 'Hue · Central Vietnam',
-    daysCount: 2,
     summaryVi: 'Khám phá quần thể di tích triều Nguyễn, chùa Thiên Mụ, lăng tẩm và ẩm thực cố đô.',
     summaryEn: 'Explore the Imperial Citadel, Thien Mu Pagoda, royal tombs, and Hue culinary traditions.',
     image: '/images/editorial/hue.webp',
     altVi: 'Cổng thành cổ kính tại Đại Nội Huế',
     altEn: 'Historic gate of the Imperial City of Hue',
-    matchKeywords: ['huế', 'hue'],
-    days: [
-      {
-        day: 1,
-        focusVi: 'Đại Nội & dòng Hương Giang',
-        focusEn: 'Imperial Citadel & Perfume River',
-        stopsVi: ['Hoàng thành Huế (Đại Nội)', 'Chùa Thiên Mụ', 'Dạo cầu Trường Tiền & phố đi bộ'],
-        stopsEn: ['Imperial City of Hue', 'Thien Mu Pagoda', 'Truong Tien Bridge & riverside promenade'],
-      },
-      {
-        day: 2,
-        focusVi: 'Lăng tẩm & đồi Vọng Cảnh',
-        focusEn: 'Royal Tombs & Scenic Hills',
-        stopsVi: ['Lăng Tự Đức hoặc Lăng Minh Mạng', 'Làng hương Thủy Xuân', 'Chợ Đông Ba mua quà địa phương'],
-        stopsEn: ['Tomb of Tu Duc or Minh Mang', 'Thuy Xuan Incense Village', 'Dong Ba Market'],
-      },
-    ],
   },
-  {
-    id: 'da-lat-3d',
-    titleVi: 'Đà Lạt 3 ngày — Cao nguyên thông & Hồ sớm',
-    titleEn: '3 Days in Da Lat — Pine Highlands & Lakes',
+  'da-lat-3d': {
     regionVi: 'Lâm Đồng · Tây Nguyên',
     regionEn: 'Lam Dong · Central Highlands',
-    daysCount: 3,
-    summaryVi: 'Nhịp đi chậm giữa trung tâm hồ Xuân Hương, đồi chè Cầu Đất và không gian kiến trúc cao nguyên.',
+    summaryVi: 'Nhịp đi chậm giữa hồ Xuân Hương, đồi chè Cầu Đất và không gian kiến trúc cao nguyên.',
     summaryEn: 'A relaxed highland itinerary around Xuan Huong Lake, Cau Dat tea hills, and historic villas.',
     image: '/images/editorial/da-lat.webp',
     altVi: 'Hồ nước và rừng thông trong sương tại Đà Lạt',
     altEn: 'Lake and pine forest in morning mist, Da Lat',
-    matchKeywords: ['đà lạt', 'da lat', 'lâm đồng'],
-    days: [
-      {
-        day: 1,
-        focusVi: 'Trung tâm hồ Xuân Hương & phố dốc',
-        focusEn: 'Xuan Huong Lake & Town Center',
-        stopsVi: ['Hồ Xuân Hương & Quảng trường Lâm Viên', 'Ga Đà Lạt', 'Chợ đêm Đà Lạt'],
-        stopsEn: ['Xuan Huong Lake & Lam Vien Square', 'Da Lat Railway Station', 'Da Lat Night Market'],
-      },
-      {
-        day: 2,
-        focusVi: 'Đồi chè & hồ Tuyền Lâm',
-        focusEn: 'Tea Hills & Tuyen Lam Lake',
-        stopsVi: ['Đồi chè Cầu Đất buổi sáng', 'Thiền viện Trúc Lâm & hồ Tuyền Lâm', 'Thưởng thức cà phê rang xay'],
-        stopsEn: ['Cau Dat Tea Hills', 'Truc Lam Monastery & Tuyen Lam Lake', 'Local highland coffee stop'],
-      },
-      {
-        day: 3,
-        focusVi: 'Kiến trúc cổ & dạo vườn hoa',
-        focusEn: 'Heritage Architecture & Gardens',
-        stopsVi: ['Dinh Bảo Đại hoặc Nhà thờ Con Gà', 'Khu Hòa Bình & vườn hoa thành phố', 'Mua đặc sản nông sản cao nguyên'],
-        stopsEn: ['Bao Dai Palace or Da Lat Cathedral', 'Hoa Binh quarter & city gardens', 'Highland produce market'],
-      },
-    ],
   },
-];
+};
+
+export const TRIP_SUGGESTION_TEMPLATES: TripSuggestionTemplate[] = (templateStopsRaw as RawTemplate[]).map(raw => {
+  const meta = TEMPLATE_UI_META[raw.id] ?? {
+    regionVi: raw.title_vi,
+    regionEn: raw.title_en,
+    summaryVi: '',
+    summaryEn: '',
+    image: '/images/editorial/ninh-binh.webp',
+    altVi: raw.title_vi,
+    altEn: raw.title_en,
+  };
+  return {
+    id: raw.id,
+    titleVi: raw.title_vi,
+    titleEn: raw.title_en,
+    regionVi: meta.regionVi,
+    regionEn: meta.regionEn,
+    daysCount: raw.days.length,
+    summaryVi: meta.summaryVi,
+    summaryEn: meta.summaryEn,
+    image: meta.image,
+    altVi: meta.altVi,
+    altEn: meta.altEn,
+    matchKeywords: raw.match_keywords,
+    days: raw.days.map(day => ({
+      day: day.day_no,
+      focusVi: day.title_vi,
+      focusEn: day.title_en,
+      startTime: day.start_time || '08:00',
+      stops: day.stops,
+      stopsVi: day.stops.map(s => s.name_vi),
+      stopsEn: day.stops.map(s => s.name_en),
+    })),
+  };
+});
 
 export interface TripSuggestionsSectionProps {
   isAuthenticated: boolean;
@@ -208,12 +191,12 @@ export function TripSuggestionsSection({
         <p className="m-0 text-[16px] leading-[24px] text-[var(--color-text-secondary)]">
           {isEmptyTrips
             ? text(
-                'Chưa biết bắt đầu từ đâu? Xem trước khung hành trình tham khảo theo từng ngày, rồi mở hộp thoại tạo chuyến đi với thông tin điền sẵn.',
-                'Not sure where to start? Preview day-by-day sample outlines, then open the create-trip dialog pre-filled with the basics.',
+                'Chưa biết bắt đầu từ đâu? Xem trước khung hành trình tham khảo theo từng ngày, rồi chọn ngày khởi hành để tạo lịch trình sẵn điểm dừng.',
+                'Not sure where to start? Preview day-by-day sample outlines, then pick a start date to create a seeded itinerary.',
               )
             : text(
-                'Các khung hành trình tham khảo do biên tập tổng hợp. Chuyến đi chỉ được tạo khi bạn xác nhận lưu.',
-                'Editorially curated reference outlines. Nothing is saved until you confirm in the create-trip dialog.',
+                'Các khung hành trình tham khảo do biên tập tổng hợp. Chuyến đi chỉ được tạo khi bạn chọn ngày bắt đầu và xác nhận.',
+                'Editorially curated reference outlines. Nothing is saved until you choose a start date and confirm.',
               )}
         </p>
       </div>
@@ -228,6 +211,7 @@ export function TripSuggestionsSection({
             <article
               key={template.id}
               role="listitem"
+              data-testid={`trip-template-card-${template.id}`}
               className={cn(
                 'flex flex-col overflow-hidden rounded-[20px] border bg-[var(--color-surface)] p-2 shadow-[var(--shadow-card)]',
                 isPreviewing ? 'border-[var(--color-link)]' : 'border-[var(--color-border)]',
@@ -332,10 +316,10 @@ export function TripSuggestionsSection({
                       </strong>
                     </div>
                     <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-[13px] text-[var(--color-text-primary)]">
-                      {(locale === 'en' ? day.stopsEn : day.stopsVi).map(stop => (
-                        <li key={stop} className="flex items-start gap-1.5">
+                      {day.stops.map(stop => (
+                        <li key={stop.id} className="flex items-start gap-1.5">
                           <Icon name="pin" size={13} className="mt-0.5 shrink-0 text-[var(--color-link)]" />
-                          <span>{stop}</span>
+                          <span>{locale === 'en' ? stop.name_en : stop.name_vi}</span>
                         </li>
                       ))}
                     </ul>

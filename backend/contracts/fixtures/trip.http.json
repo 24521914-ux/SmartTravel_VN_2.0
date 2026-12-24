@@ -43,7 +43,23 @@
       "timezone": "Asia/Ho_Chi_Minh",
       "currency": "VND",
       "budget": 0,
-      "default_transport_mode": "MOTORBIKE"
+      "default_transport_mode": "MOTORBIKE",
+      "days": [
+        {
+          "date": "2026-10-08",
+          "day_offset": 0,
+          "start_time": "09:00",
+          "items": [
+            {
+              "place_id": "10000000-0000-4000-8000-000000000001",
+              "duration_minutes": 0,
+              "planned_start": null,
+              "activity_type": "VISIT",
+              "note": "synthetic"
+            }
+          ]
+        }
+      ]
     },
     "response": {
       "trip_id": "40000000-0000-4000-8000-000000000001",
@@ -56,7 +72,15 @@
       "budget": 0,
       "default_transport_mode": "MOTORBIKE",
       "state": "DRAFT",
-      "version": 1
+      "version": 1,
+      "requested_count": 0,
+      "added_count": 0,
+      "skipped_places": [
+        {
+          "place_id": "10000000-0000-4000-8000-000000000001",
+          "name": "synthetic"
+        }
+      ]
     }
   },
   "getTrip": {

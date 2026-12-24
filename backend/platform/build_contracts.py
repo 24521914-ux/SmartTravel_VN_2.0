@@ -237,8 +237,13 @@ for resource, model in [('reviews',REVIEW),('contributions',CONTRIBUTION),('repo
 op('community','/internal/v1/ratings/batch','post','ratingsBatch',IDS,batch(RATING),scope='community:ratings:read')
 op('community','/internal/v1/ratings/snapshot','get','ratingSnapshot',response=page(RATING),scope='community:ratings:read')
 # Trip parent version/owner governs nested modifications.
+TRIP_SEED_ITEM = obj({'place_id':U,'duration_minutes':{'type':'integer','minimum':0,'maximum':1440},'planned_start':NULLABLE_TIME,'activity_type':ACTIVITY_TYPE,'note':{'type':'string','minLength':0,'maxLength':1024}}, ['place_id'])
+TRIP_SEED_DAY = obj({'date':D,'day_offset':{'type':'integer','minimum':0,'maximum':59},'start_time':TIME,'items':arr(TRIP_SEED_ITEM, 100)}, [])
+TRIP_CREATE = obj({**{k:v for k,v in TRIP['properties'].items() if k in ['name','start_date','end_date','timezone','currency','budget','default_transport_mode']},'days':arr(TRIP_SEED_DAY, 60)}, ['name','start_date','end_date','timezone','currency'])
+SKIPPED_PLACE = obj({'place_id':U,'name':{'type':'string','minLength':0,'maxLength':1024}})
+TRIP_CREATE_RESPONSE = obj({**TRIP['properties'],'requested_count':{'type':'integer','minimum':0},'added_count':{'type':'integer','minimum':0},'skipped_places':arr(SKIPPED_PLACE, 500)}, TRIP['required'])
 op('trip','/api/v1/me/trips','get','listTrips',response=page(TRIP))
-op('trip','/api/v1/me/trips','post','createTrip',obj({k:v for k,v in TRIP['properties'].items() if k in ['name','start_date','end_date','timezone','currency','budget','default_transport_mode']}, ['name','start_date','end_date','timezone','currency']),TRIP,201,idem=True)
+op('trip','/api/v1/me/trips','post','createTrip',TRIP_CREATE,TRIP_CREATE_RESPONSE,201,idem=True)
 TRIP_PATCH = patch(TRIP, ['trip_id', 'owner_id', 'state'])
 TRIP_PATCH['properties']['out_of_range_policy'] = enum('MOVE_TO_LAST_DAY', 'DELETE_ITEMS')
 for method in ['get','patch','delete']:

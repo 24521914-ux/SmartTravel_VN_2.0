@@ -315,6 +315,60 @@
         }
       }
     },
+    "/api/v1/trips/{trip}/days/{day}/optimize": {
+      "post": {
+        "operationId": "optimizeTripDayRoute",
+        "parameters": [
+          {
+            "name": "trip",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "day",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OptimizeDayRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Non-mutating single-day route proposal (exact B&B <= 9 movable stops, heuristic 10..20 stops). Itinerary items are unchanged until the client applies proposed_item_ids via PUT .../items/order.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OptimizeDayResult"
+                }
+              }
+            }
+          },
+          "400": { "description": "Invalid request body" },
+          "401": { "description": "Authentication required" },
+          "403": { "description": "trip:write scope required" },
+          "404": { "description": "Trip/day not owned or not found" },
+          "422": { "description": "DAY_TOO_LARGE_FOR_OPTIMIZE (>20 stops) or invalid coordinates" },
+          "429": { "description": "ROUTING_QUOTA_EXCEEDED (user 5/day or shared matrix reserve)" },
+          "503": { "description": "ROUTING_UNAVAILABLE (provider down, timeout, or invalid matrix)" }
+        }
+      }
+    },
     "/api/v1/trips/{trip}/items/{item}/move": {
       "post": {
         "operationId": "moveTripItem",
@@ -502,6 +556,39 @@
           "total_wait_minutes": { "type": "integer", "minimum": 0 },
           "items": { "type": "array", "items": { "$ref": "#/components/schemas/DayScheduleItem" } },
           "version": { "type": "integer", "minimum": 1 }
+        }
+      },
+      "OptimizeDayRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "keep_first": { "type": "boolean" },
+          "keep_last": { "type": "boolean" }
+        }
+      },
+      "OptimizeSummary": {
+        "type": "object",
+        "required": ["total_distance_m", "total_duration_seconds", "total_wait_minutes", "warning_count"],
+        "additionalProperties": false,
+        "properties": {
+          "total_distance_m": { "type": ["integer", "null"], "minimum": 0 },
+          "total_duration_seconds": { "type": ["integer", "null"], "minimum": 0 },
+          "total_wait_minutes": { "type": "integer", "minimum": 0 },
+          "warning_count": { "type": "integer", "minimum": 0 }
+        }
+      },
+      "OptimizeDayResult": {
+        "type": "object",
+        "required": ["improved", "algorithm", "before", "after", "proposed_item_ids", "proposed_schedule", "credits_used"],
+        "additionalProperties": false,
+        "properties": {
+          "improved": { "type": "boolean" },
+          "algorithm": { "type": "string", "enum": ["EXACT", "HEURISTIC"] },
+          "before": { "$ref": "#/components/schemas/OptimizeSummary" },
+          "after": { "$ref": "#/components/schemas/OptimizeSummary" },
+          "proposed_item_ids": { "type": "array", "items": { "type": "string", "format": "uuid" }, "maxItems": 20 },
+          "proposed_schedule": { "$ref": "#/components/schemas/DaySchedule" },
+          "credits_used": { "type": "integer", "minimum": 0 }
         }
       },
       "DayTravelLeg": {

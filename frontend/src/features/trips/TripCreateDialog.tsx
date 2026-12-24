@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { Resource } from '../../shared/api';
 import { useAppPreferences } from '../../app/providers/AppPreferences';
 import { Button, FormField, Icon, Input } from '../../shared/ui';
@@ -17,16 +17,29 @@ import {
   SelectTrigger,
   SelectValue,
 } from '../../shared/ui/Select';
-import { MAX_TRIP_DAYS, countInclusiveDays, todayInVietnam, addDaysIso, type TransportMode } from './tripDateUtils';
+import {
+  MAX_TRIP_DAYS,
+  addDaysIso,
+  countInclusiveDays,
+  formatDateRangeCompact,
+  todayInVietnam,
+  type TransportMode,
+} from './tripDateUtils';
 import { formatTripError } from './hooks/useTripWorkspace';
-import type { TemplateDraft, TripCreatePayload } from './hooks/useTripList';
+import type { TripCreatePayload } from './hooks/useTripList';
+import type { TripSuggestionTemplate } from './TripSuggestionsSection';
 
 export interface TripCreateDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   destinations: Resource[];
-  initialDraft?: TemplateDraft | null;
+  template?: TripSuggestionTemplate | null;
   onSubmit: (payload: TripCreatePayload) => Promise<void>;
+  onSubmitTemplate?: (
+    template: TripSuggestionTemplate,
+    startDate: string,
+    idempotencyKey: string,
+  ) => Promise<void>;
 }
 
 const NONE_DEST = '__none__';
@@ -35,8 +48,9 @@ export function TripCreateDialog({
   open,
   onOpenChange,
   destinations,
-  initialDraft,
+  template = null,
   onSubmit,
+  onSubmitTemplate,
 }: TripCreateDialogProps) {
   const { locale, text } = useAppPreferences();
   const [name, setName] = useState('');
@@ -47,30 +61,60 @@ export function TripCreateDialog({
   const [destinationId, setDestinationId] = useState<string>(NONE_DEST);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const idempotencyKeyRef = useRef('');
+  const inFlightRef = useRef(false);
 
   useEffect(() => {
-    if (!open) return;
-    if (initialDraft) {
-      setName(initialDraft.name);
-      setStartDate(initialDraft.start_date);
-      setEndDate(initialDraft.end_date);
-      setDestinationId(initialDraft.initialDestination || NONE_DEST);
+    if (!open) {
+      inFlightRef.current = false;
+      return;
+    }
+    // Generate one stable Idempotency-Key per dialog opening.
+    idempotencyKeyRef.current = crypto.randomUUID();
+    if (template) {
+      const tomorrow = addDaysIso(todayInVietnam(), 1);
+      setStartDate(tomorrow);
+      setEndDate(addDaysIso(tomorrow, Math.max(0, template.days.length - 1)));
     } else {
       setName('');
       const start = todayInVietnam();
       setStartDate(start);
       setEndDate(addDaysIso(start, 2));
       setDestinationId(NONE_DEST);
+      setDefaultTransportMode('MOTORBIKE');
+      setBudgetText('');
     }
-    setDefaultTransportMode('MOTORBIKE');
-    setBudgetText('');
     setErrorMsg('');
-  }, [open, initialDraft]);
+    setSubmitting(false);
+    inFlightRef.current = false;
+  }, [open, template]);
 
   const dayCount = countInclusiveDays(startDate, endDate);
 
+  async function handleTemplateSubmit(event: FormEvent) {
+    event.preventDefault();
+    if (!template || !onSubmitTemplate || inFlightRef.current) return;
+    if (!startDate) {
+      setErrorMsg(text('Vui lòng chọn ngày bắt đầu.', 'Please choose a start date.'));
+      return;
+    }
+    inFlightRef.current = true;
+    setSubmitting(true);
+    setErrorMsg('');
+    try {
+      await onSubmitTemplate(template, startDate, idempotencyKeyRef.current);
+      onOpenChange(false);
+    } catch (err) {
+      setErrorMsg(formatTripError(err, locale));
+    } finally {
+      inFlightRef.current = false;
+      setSubmitting(false);
+    }
+  }
+
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
+    if (inFlightRef.current) return;
     const trimmed = name.trim();
     if (!trimmed) {
       setErrorMsg(text('Vui lòng nhập tên chuyến đi.', 'Please enter a trip name.'));
@@ -96,6 +140,7 @@ export function TripCreateDialog({
       return;
     }
 
+    inFlightRef.current = true;
     setSubmitting(true);
     setErrorMsg('');
     try {
@@ -112,8 +157,78 @@ export function TripCreateDialog({
     } catch (err) {
       setErrorMsg(formatTripError(err, locale));
     } finally {
+      inFlightRef.current = false;
       setSubmitting(false);
     }
+  }
+
+  if (template) {
+    const computedEnd = addDaysIso(startDate, Math.max(0, template.days.length - 1));
+    const stopTotal = template.days.reduce((sum, day) => sum + day.stops.length, 0);
+    return (
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent
+          closeLabel={text('Đóng hộp thoại', 'Close dialog')}
+          className="max-w-[440px]"
+          data-testid="template-create-dialog"
+        >
+          <DialogHeader>
+            <DialogTitle>{locale === 'en' ? template.titleEn : template.titleVi}</DialogTitle>
+            <DialogDescription>
+              {text(
+                `Chọn ngày bắt đầu để tạo lịch trình ${template.days.length} ngày với ${stopTotal} địa điểm gợi ý (phương tiện mặc định: Xe máy).`,
+                `Pick a start date to create a ${template.days.length}-day itinerary with ${stopTotal} suggested stops (default mode: Motorbike).`,
+              )}
+            </DialogDescription>
+          </DialogHeader>
+
+          <form onSubmit={e => void handleTemplateSubmit(e)} className="mt-4 flex flex-col gap-4">
+            <FormField id="template-start-date" label={text('Ngày bắt đầu', 'Start date')} required>
+              <Input
+                id="template-start-date"
+                data-testid="template-start-date-input"
+                type="date"
+                value={startDate}
+                onChange={e => setStartDate(e.target.value)}
+                required
+              />
+            </FormField>
+
+            <p className="m-0 inline-flex items-center gap-1.5 text-[13px] font-medium text-[var(--color-link)]">
+              <Icon name="calendar" size={14} />
+              <span>
+                {formatDateRangeCompact(startDate, computedEnd, locale)} ·{' '}
+                {text(`${template.days.length} ngày`, `${template.days.length} days`)}
+              </span>
+            </p>
+
+            {errorMsg && (
+              <p
+                role="alert"
+                className="m-0 rounded-[12px] bg-[var(--status-error-bg)] px-3 py-2 text-[13px] font-medium text-[var(--status-error-fg)]"
+              >
+                {errorMsg}
+              </p>
+            )}
+
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={submitting}>
+                {text('Hủy', 'Cancel')}
+              </Button>
+              <Button
+                type="submit"
+                variant="primary"
+                loading={submitting}
+                disabled={submitting}
+                data-testid="template-create-submit"
+              >
+                {text('Tạo lịch trình', 'Create itinerary')}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    );
   }
 
   return (
@@ -255,7 +370,7 @@ export function TripCreateDialog({
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={submitting}>
               {text('Hủy', 'Cancel')}
             </Button>
-            <Button type="submit" variant="primary" loading={submitting} data-testid="trip-create-submit">
+            <Button type="submit" variant="primary" loading={submitting} disabled={submitting} data-testid="trip-create-submit">
               {text('Tạo chuyến đi', 'Create trip')}
             </Button>
           </DialogFooter>
