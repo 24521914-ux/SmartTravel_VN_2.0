@@ -419,7 +419,7 @@ try {
     currentSessionMode = 'BIZ_PENDING';
     await page.locator('[name=password]').fill('StrongBusinessPass123!');
     await page.locator('.auth-form-body button[type=submit]').click();
-    await page.getByRole('button', { name: 'Đăng xuất khỏi hệ thống' }).waitFor();
+    await page.getByTestId('header-avatar-menu').waitFor();
 
     await page.goto(`${baseUrl}/dong-gop`);
     await page.getByText(/Hồ sơ doanh nghiệp của bạn đang chờ Admin phê duyệt/i).waitFor();
@@ -541,21 +541,24 @@ try {
     assert.ok(rowText.includes('#77777777'), 'Reported review ID must be shortened to #77777777');
     assert.ok(!rowText.includes('77777777-7777-4777-8777-777777777777'), 'Raw 36-char UUID must not be printed in row body');
     assert.ok(rowText.includes('CHỜ XỬ LÝ'), 'Status badge must be localized to CHỜ XỬ LÝ when VI is active');
-    assert.equal((await page.locator('.preference-locale').innerText()).trim(), 'VI', 'Active language pill must show VI when locale=vi');
+    await page.getByTestId('header-avatar-menu').click();
+    assert.ok((await page.getByTestId('menu-locale-toggle').innerText()).includes('VI'), 'Active language item must show VI when locale=vi');
+    await page.keyboard.press('Escape');
 
     const resolveBox = await reportRow.getByRole('button', { name: 'Chấp nhận', exact: true }).boundingBox();
     const hideBox = await reportRow.getByRole('button', { name: 'Ẩn đánh giá', exact: true }).boundingBox();
     const dismissBox = await reportRow.getByRole('button', { name: 'Bỏ qua', exact: true }).boundingBox();
     assert.ok(Math.abs(resolveBox.y - hideBox.y) <= 2 && Math.abs(resolveBox.y - dismissBox.y) <= 2, 'All 3 report buttons must stay on a single horizontal row');
 
-    // Toggle to EN -> verify EN labels + pill shows EN, then toggle back to VI!
-    await page.locator('.preference-locale').click();
-    assert.equal((await page.locator('.preference-locale').innerText()).trim(), 'EN');
+    // Toggle to EN -> verify EN labels + menu item shows EN, then toggle back to VI!
+    await page.getByTestId('header-avatar-menu').click();
+    await page.getByTestId('menu-locale-toggle').click();
     await reportRow.getByRole('button', { name: 'Hide Review', exact: true }).waitFor();
     await reportRow.getByRole('button', { name: 'Resolve', exact: true }).waitFor();
     await reportRow.getByRole('button', { name: 'Dismiss', exact: true }).waitFor();
-    await page.locator('.preference-locale').click();
-    assert.equal((await page.locator('.preference-locale').innerText()).trim(), 'VI');
+    await page.getByTestId('header-avatar-menu').click();
+    assert.ok((await page.getByTestId('menu-locale-toggle').innerText()).includes('EN'));
+    await page.getByTestId('menu-locale-toggle').click();
 
     await reportRow.getByRole('button', { name: 'Ẩn đánh giá', exact: true }).click();
     await page.getByText(/Nội dung vi phạm bị báo cáo/).first().waitFor({ state: 'detached' });

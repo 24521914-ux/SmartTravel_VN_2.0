@@ -530,7 +530,8 @@ try {
       const overflowLight = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
       assert.equal(overflowLight, false, `Light horizontal overflow at ${width}px`);
     }
-    await page.locator('.preference-theme').click();
+    await page.getByTestId('header-avatar-menu').click();
+    await page.getByTestId('menu-theme-toggle').click();
     await page.waitForTimeout(150);
     const overflowDark = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
     assert.equal(overflowDark, false, 'Dark horizontal overflow at 1440px');

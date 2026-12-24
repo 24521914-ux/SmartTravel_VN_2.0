@@ -1,6 +1,5 @@
 {
   "hex": [
-    "src/app/layouts/LayoutShell.tsx",
     "src/features/account/AccountPanel.tsx",
     "src/features/account/GoogleSignInDialog.tsx",
     "src/features/account/account-auth.css",
@@ -18,7 +17,6 @@
     "src/features/recommendations/admin-ranking.css",
     "src/features/recommendations/recommendations.css",
     "src/features/trips/TripMap.tsx",
-    "src/features/trips/trip-auth-gate.css",
     "src/features/trips/trip-planner.css",
     "src/features/trips/trip-suggestions.css",
     "src/shared/media/normalizeImageForUpload.ts",
@@ -26,7 +24,6 @@
     "src/shared/styles/cinematic.css",
     "src/shared/styles/components.css",
     "src/shared/styles/editorial.css",
-    "src/shared/styles/liquid-glass.css",
     "src/shared/styles/preferences.css",
     "src/shared/styles/tokens.css"
   ],
@@ -49,7 +46,6 @@
     "src/features/places/ExploreSection.tsx",
     "src/features/places/InteractiveMap.tsx",
     "src/features/places/MapPanel.tsx",
-    "src/features/places/PlaceCard.tsx",
     "src/features/places/PlaceDetailPage.tsx",
     "src/features/recommendations/AddToTripModal.tsx",
     "src/features/recommendations/AdminRankingDashboard.tsx",
@@ -81,7 +77,6 @@
     "src/shared/styles/cinematic.css",
     "src/shared/styles/components.css",
     "src/shared/styles/editorial.css",
-    "src/shared/styles/liquid-glass.css",
     "src/shared/styles/preferences.css"
   ]
 }

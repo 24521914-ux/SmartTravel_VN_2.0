@@ -228,6 +228,16 @@
 }
 
 @layer base {
+  /* WCAG 2.2 AA: sticky header does not obscure focused elements */
+  html {
+    scroll-padding-top: 72px;
+  }
+  @media (min-width: 1024px) {
+    html {
+      scroll-padding-top: 88px;
+    }
+  }
+
   /* Temporary Leaflet margin compensation while legacy `* { margin: 0; padding: 0 }` is active */
   .leaflet-top .leaflet-control { margin-top: 10px; }
   .leaflet-bottom .leaflet-control { margin-bottom: 10px; }
@@ -396,6 +406,43 @@
     animation: st-tab-underline 150ms ease forwards;
   }
 
+  /* Header navigation underline (Section 3.3.2 c: scaleX 0->1 from left, 150ms) */
+  .st-nav-item-underline {
+    position: relative;
+  }
+  .st-nav-item-underline::after {
+    content: '';
+    position: absolute;
+    left: 12px;
+    right: 12px;
+    bottom: 0;
+    height: 2px;
+    border-radius: 1px;
+    background-color: var(--color-link);
+    transform: scaleX(0);
+    transform-origin: left center;
+    transition: transform 150ms ease;
+  }
+  .st-nav-item-underline[aria-current="page"]::after {
+    transform: scaleX(1);
+  }
+
+  /* Unified PlaceCard hover (Section 3.3.2 c: shadow + img scale 1.03, no lift, no scrim) */
+  .st-place-card {
+    transition: box-shadow 240ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .st-place-card-img {
+    transition: transform 240ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  @media (hover: hover) {
+    .st-place-card:hover {
+      box-shadow: var(--shadow-dropdown);
+    }
+    .st-place-card:hover .st-place-card-img {
+      transform: scale(1.03);
+    }
+  }
+
   /* Reduced motion for non-press-glass UI animations (keeps press-glass opacity 150ms) */
   @media (prefers-reduced-motion: reduce) {
     .animate-in,
@@ -405,6 +452,14 @@
     .st-skeleton,
     .st-tab-trigger[data-state="active"]::after {
       animation: none;
+    }
+    .st-nav-item-underline::after {
+      transition: none;
+    }
+    .st-place-card:hover .st-place-card-img,
+    .st-place-card-img {
+      transform: none;
+      transition: none;
     }
     .st-skeleton {
       opacity: 1;

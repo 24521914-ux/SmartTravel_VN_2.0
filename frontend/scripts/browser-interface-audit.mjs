@@ -27,8 +27,8 @@ async function inspect(page, name) {
       }
       if (el.matches('button:not([class])') && style.borderRadius === '0px') issues.push('unstyled native button');
     }
-    const bar = document.querySelector('.liquid-glass-container').getBoundingClientRect();
-    for (const selector of ['.brand-badge', '.header-account', '.header-logout']) {
+    const bar = document.querySelector('header').getBoundingClientRect();
+    for (const selector of ['.brand-badge', '[data-testid="header-avatar-menu"]', '.mobile-menu-btn']) {
       const el = document.querySelector(selector);
       if (!el || !visible(el)) continue;
       const rect = el.getBoundingClientRect();
@@ -53,7 +53,7 @@ try {
     await page.getByLabel('Email', { exact: true }).fill(account.email);
     await page.getByLabel('Mật khẩu', { exact: true }).fill(credentials.password);
     await page.locator('form').getByRole('button', { name: 'Đăng nhập', exact: true }).click();
-    await page.getByRole('button', { name: 'Đăng xuất khỏi hệ thống', exact: true }).waitFor();
+    await page.getByTestId('header-avatar-menu').waitFor();
     for (const route of routes) {
       await page.goto(`${base}/${route}`);
       await page.waitForLoadState('networkidle');

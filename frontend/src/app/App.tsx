@@ -1,8 +1,8 @@
 import { lazy, Suspense, useState, useEffect, useTransition, type FormEvent } from 'react';
 import { AppPreferencesProvider, AuthProvider, ToastProvider, useAppPreferences, useAuth, useToast } from './providers';
-import { AppHeader, AppFooter } from './layouts/LayoutShell';
+import { AppHeader, AppFooter, BackOfficeShell } from './layouts/LayoutShell';
 import { ExploreSection } from '../features/places/ExploreSection';
-import { AuthGate } from '../shared/ui/AuthGate';
+import { AuthGate } from '../shared/patterns/AuthGate';
 import { Button } from '../shared/ui/Button';
 import { Icon } from '../shared/ui/Icon';
 import { travelClient, apiClient, tokenStore } from '../api/session';
@@ -15,7 +15,6 @@ import {
   TripSuggestionsSection,
   type TripSuggestionTemplate,
 } from '../features/trips/TripSuggestionsSection';
-import '../features/trips/trip-auth-gate.css';
 import '../features/collections/collections.css';
 const preloadTripPlanner = () => import('../features/trips/TripPlanner');
 const RecommendationSection = lazy(() => import('../features/recommendations/RecommendationSection').then(m => ({ default: m.RecommendationSection })));
@@ -212,13 +211,19 @@ export function AppContent() {
 
   const isTripStudio = activeSection === 'Chuyến đi' && isAuthenticated;
   const isAccountSettings = activeSection === 'Tài khoản' && isAuthenticated;
+  const isBackOffice = activeSection === 'Doanh nghiệp' || activeSection === 'Quản trị';
   const isRecommendationCatalog = activeSection === 'Gợi ý';
   const isMapDirectory = activeSection === 'Bản đồ';
 
   return (
     <div className={`app-container ${activeSection === 'Khám phá' ? 'explore-page-active ' : ''}${isRecommendationCatalog ? 'rec-catalog-page ' : ''}${isMapDirectory ? 'map-directory-page ' : ''}${isTripStudio ? 'trip-studio-active ' : ''}${isAccountSettings ? 'account-settings-active ' : ''}${activeSection === 'Tài khoản' && !isAuthenticated ? 'account-guest-page' : ''}`} aria-busy={isPending}>
-      <a className="skip-link" href="#main-content">{text('Chuyển đến nội dung chính', 'Skip to main content')}</a>
-      {/* Top Liquid Glass Header Navigation */}
+      <a
+        className="skip-link fixed left-4 top-2 z-[var(--z-toast)] -translate-y-[200%] rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-5 py-3 text-[14px] font-semibold text-[var(--color-heading)] shadow-[var(--shadow-dropdown)] focus:translate-y-0 focus:outline-2 focus:outline-[var(--color-focus)] focus:outline-offset-[2px]"
+        href="#main-content"
+      >
+        {text('Chuyển đến nội dung chính', 'Skip to main content')}
+      </a>
+      {/* Top solid Design System v1.0 header */}
       <AppHeader
         activeSection={activeSection ?? ''}
         onNavigate={handleNavigate}
@@ -226,13 +231,16 @@ export function AppContent() {
         setIsMenuOpen={setIsMenuOpen}
       />
 
-      <main className={`main-content ${activeSection === 'Khám phá' || activeSection === 'Gợi ý' || activeSection === 'Bản đồ' || activeSection === 'Bộ sưu tập' || isTripStudio || activeSection === 'Tài khoản' ? 'main-content-landing' : ''}`} id="main-content" tabIndex={-1}>
+      <main className={`main-content ${activeSection === 'Khám phá' || activeSection === 'Gợi ý' || activeSection === 'Bản đồ' || activeSection === 'Bộ sưu tập' || isTripStudio || activeSection === 'Tài khoản' || isBackOffice ? 'main-content-landing !p-0 !max-w-none' : ''}`} id="main-content" tabIndex={-1}>
         {activeSection === null && <section className="travel-panel">
           <h1>{text('Không tìm thấy trang', 'Page not found')}</h1>
           <p>{text('Đường dẫn này không tồn tại. Bạn có thể quay lại trang khám phá.', 'This page does not exist. You can return to Explore.')}</p>
-          <button type="button" className="btn-subtle" onClick={() => handleNavigate('Khám phá')}>{text('Về trang khám phá', 'Back to Explore')}</button>
+          <Button variant="outline" onClick={() => handleNavigate('Khám phá')}>{text('Về trang khám phá', 'Back to Explore')}</Button>
         </section>}
-        {activeSection && activeSection !== 'Khám phá' && activeSection !== 'Gợi ý' && activeSection !== 'Bản đồ' && activeSection !== 'Bộ sưu tập' && !isTripStudio && activeSection !== 'Tài khoản' && <div style={{ marginBottom: '24px' }}>
+        {activeSection === 'Tài khoản' && !isAuthenticated && (
+          <h1 className="sr-only">{text('Tài khoản', 'Account')}</h1>
+        )}
+        {activeSection && activeSection !== 'Khám phá' && activeSection !== 'Gợi ý' && activeSection !== 'Bản đồ' && !(activeSection === 'Bộ sưu tập' && isAuthenticated) && !isTripStudio && activeSection !== 'Tài khoản' && !isBackOffice && <div style={{ marginBottom: '24px' }}>
           <h1 style={{ fontSize: '2.1rem', fontWeight: 800, color: 'var(--color-text-primary)' }}>
             {text(activeSection, ({ 'Gợi ý': 'Recommendations', 'Bản đồ': 'Map', 'Bộ sưu tập': 'Collections', 'Chuyến đi': 'Trips', 'Tài khoản': 'Account', 'Thông báo': 'Notifications', 'Đóng góp': 'Contribute', 'Doanh nghiệp': 'Business', 'Quản trị': 'Administration' } as Record<string, string>)[activeSection] ?? activeSection)}
           </h1>
@@ -330,7 +338,9 @@ export function AppContent() {
         )}
 
         {activeSection === 'Doanh nghiệp' && (
-          <BusinessPortal travel={travelClient} />
+          <BackOfficeShell title={text('Doanh nghiệp', 'Business')}>
+            <BusinessPortal travel={travelClient} />
+          </BackOfficeShell>
         )}
 
         {activeSection === 'Quản trị' && (() => {
@@ -341,12 +351,14 @@ export function AppContent() {
             : 'approval';
           const initialApprovalSubTab = params.get('sub') === 'contribute' ? 'contribute' : 'kyc';
           return (
-            <AdminWorkspace
-              travel={travelClient}
-              apiClient={apiClient}
-              initialTab={initialTab}
-              initialApprovalSubTab={initialApprovalSubTab}
-            />
+            <BackOfficeShell title={text('Quản trị', 'Administration')}>
+              <AdminWorkspace
+                travel={travelClient}
+                apiClient={apiClient}
+                initialTab={initialTab}
+                initialApprovalSubTab={initialApprovalSubTab}
+              />
+            </BackOfficeShell>
           );
         })()}
         {activeSection === 'Đóng góp' && (
@@ -375,8 +387,8 @@ export function AppContent() {
         </Suspense>
       </main>
 
-      {/* Global Footer */}
-      {!isTripStudio && !isAccountSettings && <AppFooter onNavigate={handleNavigate} />}
+      {/* Global Footer (hidden on Trip Studio, Account Settings, and BackOffice routes) */}
+      {!isTripStudio && !isAccountSettings && !isBackOffice && <AppFooter onNavigate={handleNavigate} />}
     </div>
   );
 }

@@ -272,7 +272,7 @@ try {
   await check('plain-surface text stays readable in light and dark themes', async () => {
     const selectors = '.brand-badge span:first-child, .journey-section-heading h2, .journey-section-heading h2 em, .journey-section-heading p, .journey-section-heading .journey-text-button, .editorial-lead-copy h3, .editorial-lead-copy p, .editorial-support-copy h3, .editorial-support-copy p, .editorial-location-label, .journey-data-note';
     await page.locator('#diem-den').scrollIntoViewIfNeeded();
-    await expect(page.locator('.liquid-glass-header')).toHaveClass(/is-scrolled/);
+    await expect(page.locator('header')).toBeVisible();
     await assertTextContrast(page, selectors);
     await page.locator('.preference-theme').click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');

@@ -6,7 +6,6 @@ import '@fontsource/be-vietnam-pro/700.css';
 import '@fontsource/be-vietnam-pro/800.css';
 import './shared/styles/theme.css';
 import './shared/styles/tokens.css';
-import './shared/styles/liquid-glass.css';
 import './shared/styles/app.css';
 import './shared/styles/editorial.css';
 import './shared/styles/cinematic.css';

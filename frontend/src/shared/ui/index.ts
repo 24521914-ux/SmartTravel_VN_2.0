@@ -1,5 +1,4 @@
 export * from './Icon';
-export * from './LiquidGlassNav';
 export * from './Button';
 export * from './Input';
 export * from './Textarea';
@@ -14,7 +13,6 @@ export * from './ErrorState';
 export * from './Badge';
 export * from './RoundedSelect';
 export * from './ShortId';
-export * from './AuthGate';
 export * from './ProtectedImage';
 export * from './SmoothCollapse';
 export * from './usePressGlass';

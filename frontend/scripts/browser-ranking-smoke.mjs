@@ -42,7 +42,7 @@ try {
   await page.getByLabel('Email', { exact: true }).first().fill('fixture-admin@example.invalid');
   await page.getByLabel('Mật khẩu', { exact: true }).fill(secrets.IDENTITY_FIXTURE_PASSWORD);
   await page.locator('form').getByRole('button', { name: 'Đăng nhập', exact: true }).click();
-  await page.getByRole('button', { name: 'Đăng xuất khỏi hệ thống', exact: true }).waitFor();
+  await page.getByTestId('header-avatar-menu').waitFor();
 
   await page.goto(`${baseUrl}/quan-tri?tab=ranking`, { waitUntil: 'domcontentloaded' });
   await page.locator('#ark-heading').waitFor({ state: 'visible', timeout: 20000 });

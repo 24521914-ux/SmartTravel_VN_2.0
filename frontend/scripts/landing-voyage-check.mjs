@@ -236,7 +236,7 @@ try {
   const headerAudit = await page.evaluate(() => {
     const header = document.querySelector('header');
     const h1 = document.getElementById('journey-title');
-    const primaryLabels = [...document.querySelectorAll('.liquid-nav-primary button[data-tab-id]')].map(el => el.textContent?.trim());
+    const primaryLabels = [...document.querySelectorAll('header nav button')].map(el => el.textContent?.trim());
     const headerRect = header?.getBoundingClientRect();
     const h1Rect = h1?.getBoundingClientRect();
     return {
@@ -253,12 +253,8 @@ try {
   check('header-does-not-overlap-hero-title', headerAudit.headerBottom <= headerAudit.h1Top,
     `headerBottom=${headerAudit.headerBottom} h1Top=${headerAudit.h1Top}`);
 
-  // Overflow "Thêm" menu also has NO "Bản đồ"
-  await page.locator('.more-toggle').click();
-  await page.waitForTimeout(150);
-  const moreItems = await page.locator('#additional-navigation button').allInnerTexts();
-  check('header-more-dropdown-excludes-map', !moreItems.some(t => /Bản đồ|Map/i.test(t)), JSON.stringify(moreItems));
-  await page.keyboard.press('Escape');
+  // Header keeps strictly 4 primary links and no legacy overflow "Thêm" dropdown
+  check('header-no-legacy-more-dropdown', (await page.locator('.more-toggle').count()) === 0);
 
   // Old Ha Long hero & removed sections are completely gone
   const removedAudit = await page.evaluate(() => ({
@@ -409,10 +405,10 @@ try {
 
   await page.reload({ waitUntil: 'networkidle' });
   await page.locator('#diem-den[aria-busy="false"]').waitFor();
-  const initialGridCards = await page.locator('#diem-den .place-card-voyage').count();
+  const initialGridCards = await page.locator('#diem-den .place-card').count();
   await page.locator('.journey-more .ev-pill-dark').click();
   await page.waitForTimeout(300);
-  const expandedGridCards = await page.locator('#diem-den .place-card-voyage').count();
+  const expandedGridCards = await page.locator('#diem-den .place-card').count();
   check('load-more-expands-grid-in-place',
     new URL(page.url()).pathname === '/kham-pha' && expandedGridCards > initialGridCards,
     `${initialGridCards} -> ${expandedGridCards}`);
@@ -495,11 +491,11 @@ try {
 
   await page.locator('.preference-locale').click();
   await page.waitForTimeout(250);
-  const moreEn = (await page.locator('.more-toggle').innerText()).trim();
+  const navEn = await page.locator('header nav button').allInnerTexts();
   const heroBtnsEn = await page.locator('.ev-hero-actions > a, .ev-hero-actions > button').allInnerTexts();
   check('locale-en-translates-header-and-hero',
-    moreEn === 'More' && heroBtnsEn.some(t => /Explore Destinations/i.test(t)),
-    `more="${moreEn}" btns=${JSON.stringify(heroBtnsEn)}`);
+    navEn.some(t => /Explore/i.test(t)) && heroBtnsEn.some(t => /Explore Destinations/i.test(t)),
+    `nav=${JSON.stringify(navEn)} btns=${JSON.stringify(heroBtnsEn)}`);
   await page.locator('.preference-locale').click();
   await page.waitForTimeout(200);
 
@@ -683,13 +679,13 @@ try {
       // Mobile menu has no "Bản đồ" and closes on Escape
       await p.locator('.mobile-menu-btn').click();
       await p.waitForTimeout(200);
-      const mobileItems = await p.locator('#app-navigation button').allInnerTexts();
+      const mobileItems = await p.locator('#mobile-navigation-sheet nav button').allInnerTexts();
       check('bp-375-mobile-menu-excludes-map',
-        (await p.locator('#app-navigation').isVisible()) && !mobileItems.some(t => /Bản đồ|Map/i.test(t)),
+        (await p.locator('#mobile-navigation-sheet').isVisible()) && !mobileItems.some(t => /Bản đồ|Map/i.test(t)),
         JSON.stringify(mobileItems));
       await p.keyboard.press('Escape');
-      await p.waitForTimeout(150);
-      check('bp-375-mobile-menu-closes-on-escape', !(await p.locator('#app-navigation').isVisible()));
+      await p.waitForTimeout(250);
+      check('bp-375-mobile-menu-closes-on-escape', !(await p.locator('#mobile-navigation-sheet').isVisible()));
 
       // Mobile gallery Next advances cleanly without horizontal overflow
       await p.locator('.ev-gallery-arrow').nth(1).click();
@@ -727,7 +723,7 @@ try {
   });
   await stalePage.goto(BASE + '/kham-pha', { waitUntil: 'networkidle' });
   await stalePage.locator('#diem-den[aria-busy="false"]').waitFor({ timeout: 10000 });
-  const staleCards = await stalePage.locator('#diem-den .place-card-voyage').count();
+  const staleCards = await stalePage.locator('#diem-den .place-card').count();
   check('stale-jwt-recovers-public-landing-catalog', staleCards > 0, `cards=${staleCards}`);
   await stalePage.close();
 

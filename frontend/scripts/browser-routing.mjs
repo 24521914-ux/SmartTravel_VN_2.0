@@ -47,7 +47,11 @@ async function goto(path) {
 }
 
 async function select(label) {
-  await page.locator('.liquid-nav-primary').getByRole('button', { name: label, exact: true }).click();
+  if (label === 'Bản đồ') {
+    await page.getByRole('contentinfo').getByRole('button', { name: 'Bản đồ du lịch', exact: true }).click();
+    return;
+  }
+  await page.locator('header nav').getByRole('button', { name: label, exact: true }).click();
 }
 
 try {
