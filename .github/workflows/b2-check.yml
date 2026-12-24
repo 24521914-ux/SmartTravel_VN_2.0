@@ -41,3 +41,4 @@ jobs:
             sleep 1
           done
           node scripts/browser-b2-preview.mjs
+          node scripts/browser-progressive-ranking.mjs

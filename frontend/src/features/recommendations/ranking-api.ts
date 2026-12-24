@@ -94,8 +94,9 @@ export interface RankingRequestPayload {
 export function fetchRanking(
   travel: TravelClient,
   payload: RankingRequestPayload,
+  signal?: AbortSignal,
 ): Promise<RankingResponse> {
-  return travel.mutate<RankingResponse>('intelligence', '/recommendations/rank', payload, 'POST');
+  return travel.mutate<RankingResponse>('intelligence', '/recommendations/rank', payload, 'POST', undefined, undefined, signal);
 }
 
 export function fetchRankingStats(travel: TravelClient): Promise<RankingStats> {

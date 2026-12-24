@@ -405,6 +405,7 @@ export function haversineKm(lat1: number, lon1: number, lat2: number, lon2: numb
 }
 
 export function rankAndFilterPlaces(params: {
+  budgetBasis?: string;
   places: Resource[];
   categories: Resource[];
   tags: Resource[];
@@ -519,9 +520,12 @@ export function rankAndFilterPlaces(params: {
       ? null : Number(rawMaxPrice);
 
     if (hasBudgetFilter) {
-      if (minPrice === null) continue;
-      if (parsedMin !== undefined && Number.isFinite(parsedMin) && minPrice < parsedMin) continue;
-      if (parsedMax !== undefined && Number.isFinite(parsedMax) && minPrice > parsedMax) continue;
+      if (params.budgetBasis && place.price_basis && place.price_basis !== params.budgetBasis) continue;
+      if (place.currency && place.currency !== 'VND') continue;
+      const effectivePrice = minPrice ?? maxPrice;
+      if (effectivePrice === null) continue;
+      if (parsedMin !== undefined && Number.isFinite(parsedMin) && effectivePrice < parsedMin) continue;
+      if (parsedMax !== undefined && Number.isFinite(parsedMax) && effectivePrice > parsedMax) continue;
     }
 
     // Hard Filter 4: Minimum Rating (unified 3.0+, 3.5+, 4.0+, 4.5+)

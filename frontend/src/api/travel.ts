@@ -50,12 +50,14 @@ export class TravelClient {
     method: RequestOptions["method"] = "POST",
     version?: number,
     idempotencyKey: string = crypto.randomUUID(),
+    signal?: AbortSignal,
   ): Promise<T> {
     const result = await this.api.request<T>(service, `/api/v1${path}`, {
       method,
       body,
       ifMatch: version,
       idempotencyKey,
+      signal,
     });
     for (const listener of this.mutateListeners) listener(service);
     return result;
