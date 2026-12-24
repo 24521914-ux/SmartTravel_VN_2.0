@@ -56,7 +56,7 @@ function NavTabButton({
   label: string;
   onClick: () => void;
 }) {
-  const press = usePressGlass();
+  const { pressProps: press } = usePressGlass();
   return (
     <button
       type="button"
@@ -88,7 +88,7 @@ export function AppHeader({
   const { user, isAuthenticated, isAdmin, isBusiness, logout } = useAuth();
   const { showToast } = useToast();
   const { theme, locale, toggleTheme, toggleLocale, text } = useAppPreferences();
-  const brandPress = usePressGlass();
+  const { pressProps: brandPress } = usePressGlass();
 
   const displayName = user?.display_name ?? user?.email?.split('@')[0] ?? text('Tài khoản', 'Account');
   const initial = (user?.display_name ?? user?.email ?? 'U').trim().charAt(0).toUpperCase() || 'U';

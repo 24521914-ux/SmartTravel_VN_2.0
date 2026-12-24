@@ -22,7 +22,7 @@ export const AccordionTrigger = React.forwardRef<
   React.ElementRef<typeof AccordionPrimitive.Trigger>,
   React.ComponentPropsWithoutRef<typeof AccordionPrimitive.Trigger>
 >(({ className, children, disabled, ...props }, ref) => {
-  const press = usePressGlass({ disabled: Boolean(disabled) });
+  const { pressProps: press } = usePressGlass({ disabled: Boolean(disabled) });
   return (
     <AccordionPrimitive.Header className="m-0 flex">
       <AccordionPrimitive.Trigger
