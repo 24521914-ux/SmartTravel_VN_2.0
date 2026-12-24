@@ -113,10 +113,12 @@ try {
   // Trip workspace regression lives in browser-trip-timeline.mjs.
   await navigate('Bộ sưu tập');
   const collectionName = `${name} collection`;
-  await page.getByLabel('Tên bộ sưu tập', { exact: true }).fill(collectionName);
-  await page.getByLabel('Chế độ hiển thị', { exact: true }).click();
-  await page.getByRole('listbox', { name: 'Chế độ hiển thị' }).locator('[role="option"][data-value="PUBLIC"]').click();
-  const collection = await action('POST', communityPath('/me/collections'), () => button('Tạo bộ sưu tập').click(), 201);
+  await button('Tạo bộ sưu tập').click();
+  const createDialog = page.getByRole('dialog');
+  await createDialog.getByLabel('Tên bộ sưu tập', { exact: true }).fill(collectionName);
+  await createDialog.getByLabel('Chế độ hiển thị', { exact: true }).click();
+  await page.getByRole('listbox').locator('[role="option"][data-value="PUBLIC"]').click();
+  const collection = await action('POST', communityPath('/me/collections'), () => button('Tạo bộ sưu tập', createDialog).click(), 201);
   const collectionId = collection.data.collection_id;
   await action('GET', communityPath(`/me/collections/${collectionId}`), () => button('Xem chi tiết', article(collectionName)).click());
   const detail = page.getByRole('region', { name: 'Chi tiết bộ sưu tập', exact: true });
@@ -129,16 +131,16 @@ try {
   assert.equal(await detail.getByLabel('Ghi chú', { exact: true }).isDisabled(), true);
   assert.equal(await button('Tìm địa điểm', detail).isDisabled(), true);
   await provincePicker.click();
-  const provinceIds = await detail.getByRole('listbox').getByRole('option').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-value')).filter(Boolean));
+  const provinceIds = await page.getByRole('listbox').getByRole('option').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-value')).filter(v => v && v !== '__NONE__'));
   await page.keyboard.press('Escape');
   let places = [];
   for (const provinceId of provinceIds) {
     await provincePicker.click();
-    await detail.getByRole('listbox').locator(`[role="option"][data-value="${provinceId}"]`).click();
+    await page.getByRole('listbox').locator(`[role="option"][data-value="${provinceId}"]`).click();
     assert.equal(await placePicker.isDisabled(), true, 'Province changes invalidate previous place results');
     await button('Tìm địa điểm', detail).click(); await idle();
     await placePicker.click();
-    places = await detail.getByRole('listbox').getByRole('option').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-value')).filter(Boolean));
+    places = await page.getByRole('listbox').getByRole('option').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-value')).filter(v => v && v !== '__NONE__'));
     await page.keyboard.press('Escape');
     if (places.length >= 2) break;
   }
@@ -148,7 +150,7 @@ try {
   const collectionItemIds = [];
   for (let index = 0; index < 2; index++) {
     await detail.getByLabel(/^Địa điểm/).click();
-    await detail.getByRole('listbox').locator(`[role="option"][data-value="${places[index]}"]`).click();
+    await page.getByRole('listbox').locator(`[role="option"][data-value="${places[index]}"]`).click();
     await detail.getByLabel('Ghi chú', { exact: true }).fill(`Stored collection note ${index}`);
     const item = await action('POST', collectionItemsPath, () => button('Thêm địa điểm vào bộ sưu tập', detail).click(), 201);
     collectionItemIds.push(item.data.item_id); assert.equal(item.data.place_id, places[index]);
@@ -160,24 +162,30 @@ try {
   const collectionOrder = page.waitForResponse(response => response.request().method() === 'GET' && new URL(response.url()).pathname === collectionItemsPath);
   await action('PUT', `${collectionItemsPath}/order`, () => button('Xuống', detail).nth(0).click());
   assert.deepEqual((await (await collectionOrder).json()).items.map(item => item.item_id), [...collectionItemIds].reverse());
-  await page.getByLabel('Mã bộ sưu tập', { exact: true }).fill(collectionId);
-  const shared = await action('GET', communityPath(`/collections/${collectionId}`), () => button('Mở bộ sưu tập chia sẻ').click());
+  await button('Mở bộ sưu tập chia sẻ').click();
+  const sharedDialog = page.getByRole('dialog');
+  await sharedDialog.getByLabel('Mã bộ sưu tập', { exact: true }).fill(collectionId);
+  const shared = await action('GET', communityPath(`/collections/${collectionId}`), () => button('Mở bộ sưu tập chia sẻ', sharedDialog).click());
   assert.equal(shared.data.visibility, 'PUBLIC');
   mark('collection_crud_items_order_share', 'Public collection create/read/rename, actual catalog items add/read/edit/reorder, shared read returns persisted data');
 
   // Same browser UI with a different account proves ownership/privacy, without replacing HTTP or injecting a token.
   await logout(); await login('u2'); await navigate('Bộ sưu tập');
-  await page.getByLabel('Mã bộ sưu tập', { exact: true }).fill(collectionId);
-  const otherShared = await action('GET', communityPath(`/collections/${collectionId}`), () => button('Mở bộ sưu tập chia sẻ').click());
+  await button('Mở bộ sưu tập chia sẻ').click();
+  const otherSharedDialog = page.getByRole('dialog');
+  await otherSharedDialog.getByLabel('Mã bộ sưu tập', { exact: true }).fill(collectionId);
+  const otherShared = await action('GET', communityPath(`/collections/${collectionId}`), () => button('Mở bộ sưu tập chia sẻ', otherSharedDialog).click());
   assert.equal(otherShared.data.name, `${collectionName} edited`);
   await logout(); await login('u1'); await navigate('Bộ sưu tập');
   await button('Xem chi tiết', article(`${collectionName} edited`)).click(); await idle();
   await detail.getByLabel(/^Chế độ hiển thị/).click();
-  await detail.getByRole('listbox', { name: 'Chế độ hiển thị' }).locator('[role="option"][data-value="PRIVATE"]').click();
+  await page.getByRole('listbox').locator('[role="option"][data-value="PRIVATE"]').click();
   await action('PATCH', communityPath(`/me/collections/${collectionId}`), () => button('Lưu bộ sưu tập', detail).click());
   await logout(); await login('u2'); await navigate('Bộ sưu tập');
-  await page.getByLabel('Mã bộ sưu tập', { exact: true }).fill(collectionId);
-  await action('GET', communityPath(`/collections/${collectionId}`), () => button('Mở bộ sưu tập chia sẻ').click(), 404);
+  await button('Mở bộ sưu tập chia sẻ').click();
+  const privateSharedDialog = page.getByRole('dialog');
+  await privateSharedDialog.getByLabel('Mã bộ sưu tập', { exact: true }).fill(collectionId);
+  await action('GET', communityPath(`/collections/${collectionId}`), () => button('Mở bộ sưu tập chia sẻ', privateSharedDialog).click(), 404);
   assert.equal(await page.getByRole('heading', { name: `${collectionName} edited`, exact: true }).count(), 0);
   mark('collection_private_access', 'Second authenticated user can read PUBLIC, then receives 404 after owner changes PRIVATE; no false shared content displayed');
   await logout(); await login('u1'); await navigate('Bộ sưu tập');

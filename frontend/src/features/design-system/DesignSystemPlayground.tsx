@@ -57,6 +57,9 @@ import { Pagination } from '../../shared/ui/Pagination';
 import { Popover, PopoverContent, PopoverTrigger } from '../../shared/ui/Popover';
 import { RadioGroup, RadioGroupItem } from '../../shared/ui/RadioGroup';
 import { Slider } from '../../shared/ui/Slider';
+import { Switch } from '../../shared/ui/Switch';
+import { FileUpload } from '../../shared/ui/FileUpload';
+import { FacebookLogo, GoogleLogo } from '../../shared/ui/BrandLogos';
 import { ConfirmDialog, EmptyState, ErrorState, PageHeader, StatusBadge } from '../../shared/patterns';
 import { FilterSheet } from '../../shared/patterns/FilterSheet';
 
@@ -71,6 +74,8 @@ export function DesignSystemPlayground() {
   const [priceRange, setPriceRange] = useState<number[]>([100000, 800000]);
   const [pageNum, setPageNum] = useState(2);
   const [filterOpen, setFilterOpen] = useState(false);
+  const [switchSample, setSwitchSample] = useState(true);
+  const [sampleFiles, setSampleFiles] = useState<File[]>([]);
 
   return (
     <TooltipProvider>
@@ -361,6 +366,42 @@ export function DesignSystemPlayground() {
               </Accordion>
 
               <Pagination currentPage={pageNum} totalPages={9} onPageChange={setPageNum} />
+            </CardContent>
+          </Card>
+
+          <Card kind="panel">
+            <CardHeader>
+              <CardTitle>{text('Thành phần Đợt 5 (Tài khoản & Biểu mẫu)', 'Dot 5 Controls (Account & Forms)')}</CardTitle>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-5">
+              <div className="flex flex-wrap items-center gap-6">
+                <label className="flex min-h-11 cursor-pointer items-center gap-3 text-[14px]">
+                  <Switch checked={switchSample} onCheckedChange={setSwitchSample} />
+                  <span>{text('Cá nhân hóa gợi ý', 'Personalized recommendations')}</span>
+                </label>
+
+                <div className="flex items-center gap-3">
+                  <Button variant="outline" size="sm">
+                    <GoogleLogo size={16} />
+                    <span>Google</span>
+                  </Button>
+                  <Button variant="outline" size="sm">
+                    <FacebookLogo size={16} />
+                    <span>Facebook</span>
+                  </Button>
+                </div>
+              </div>
+
+              <FileUpload
+                id="ds-sample-upload"
+                accept=".pdf,.jpg,.jpeg,.png"
+                files={sampleFiles}
+                onFilesChange={setSampleFiles}
+                buttonLabel={text('Chọn tệp', 'Choose file')}
+                changeLabel={text('Đổi tệp', 'Change file')}
+                removeLabel={text('Xóa', 'Remove')}
+                emptyLabel={text('Chọn tệp PDF, JPG hoặc PNG (tối đa 10MB)', 'Choose PDF, JPG, or PNG file (max 10MB)')}
+              />
             </CardContent>
           </Card>
 

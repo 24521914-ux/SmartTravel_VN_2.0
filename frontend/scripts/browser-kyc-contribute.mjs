@@ -494,9 +494,16 @@ try {
     assert.equal(kycDecisionBody.kyc_status, 'APPROVED');
     assert.equal(await page.locator('.kyc-review-accordion').count(), 1, 'Catalog claim accordion must live under approval tab');
 
-    // Verify top clearance below floating navbar (pt-28 / 112px)
-    const mainPaddingTop = await page.locator('main.main-content').evaluate(el => parseFloat(getComputedStyle(el).paddingTop));
-    assert.ok(mainPaddingTop >= 96, `Expected main-content paddingTop >= 96px, got ${mainPaddingTop}`);
+    // Verify top clearance below AppHeader (BackOfficeShell sits cleanly below sticky header without overlap)
+    const headerOverlap = await page.evaluate(() => {
+      const header = document.querySelector('header');
+      const main = document.querySelector('main.main-content');
+      if (!header || !main) return { ok: false, reason: 'missing header or main' };
+      const hRect = header.getBoundingClientRect();
+      const mRect = main.getBoundingClientRect();
+      return { ok: mRect.top >= hRect.bottom - 1, headerBottom: hRect.bottom, mainTop: mRect.top };
+    });
+    assert.ok(headerOverlap.ok, `Expected main.main-content top >= header bottom, got ${JSON.stringify(headerOverlap)}`);
 
     // Switch back to Moderation tab -> verify per-card inline reason (reject requires reason, approve does not), review_media, approved-history & reports!
     await page.locator('[data-admin-tab="moderation"]').click();

@@ -14,6 +14,7 @@ try {
     const { default: React } = await import('/node_modules/.vite/deps/react.js');
     const { default: ReactDOM } = await import('/node_modules/.vite/deps/react-dom_client.js');
     const { CollectionsPanel } = await import('/src/features/collections/CollectionsPanel.tsx');
+    const { AppPreferencesProvider } = await import('/src/app/providers/AppPreferences.tsx');
     const { ToastProvider } = await import('/src/app/providers/ToastProvider.tsx');
     const { ApiClient } = await import('/src/api/client.ts');
     const { TravelClient } = await import('/src/api/travel.ts');
@@ -47,7 +48,7 @@ try {
     };
     document.querySelector('#root').style.display = 'none';
     const host = document.createElement('div'); host.id = 'collection-test-root'; document.body.append(host);
-    ReactDOM.createRoot(host).render(React.createElement(ToastProvider, null, React.createElement(CollectionsPanel, { travel: new TravelClient(new ApiClient({ fetchImpl })) })));
+    ReactDOM.createRoot(host).render(React.createElement(AppPreferencesProvider, null, React.createElement(ToastProvider, null, React.createElement(CollectionsPanel, { travel: new TravelClient(new ApiClient({ fetchImpl })) }))));
   });
   const host = page.locator('#collection-test-root');
   await host.getByRole('button', { name: 'Xem chi tiết', exact: true }).click();
@@ -58,19 +59,19 @@ try {
   const add = host.getByRole('button', { name: 'Thêm địa điểm vào bộ sưu tập', exact: true });
   const choose = async (combo, value) => {
     await combo.click();
-    await host.getByRole('listbox').locator(`[role="option"][data-value="${value}"]`).click();
+    await page.getByRole('listbox').locator(`[role="option"][data-value="${value}"]`).click();
   };
   await province.click();
-  await expect(host.getByRole('listbox').getByRole('option')).toHaveCount(4);
+  await expect(page.getByRole('listbox').getByRole('option')).toHaveCount(4);
   await page.keyboard.press('Escape');
   await expect(place).toBeDisabled(); await expect(note).toBeDisabled(); await expect(search).toBeDisabled(); await expect(add).toBeDisabled();
   passed++; console.log('PASS initial province-only choices and disabled fields');
   await choose(province, 'province-a'); await expect(place).toBeDisabled();
   await search.click();
   await place.click();
-  await expect(host.getByRole('listbox').getByRole('option')).toHaveCount(3);
+  await expect(page.getByRole('listbox').getByRole('option')).toHaveCount(3);
   await page.keyboard.press('Escape');
-  await expect(host.getByRole('status')).toContainText('2 địa điểm');
+  await expect(host.locator('p[role="status"]')).toContainText('2 địa điểm');
   assert.ok((await page.evaluate(() => window.collectionTest.requests)).some(url => url.includes('geographicUnitId=province-a') && url.includes('cursor=opaque%2Bcursor')));
   passed++; console.log('PASS province filter, full pagination and count');
   await choose(place, 'place-1'); await note.fill('Synthetic selected place note'); await add.click();
@@ -78,7 +79,7 @@ try {
   assert.deepEqual(await page.evaluate(() => window.collectionTest.writes), [{ place_id: 'place-1', note: 'Synthetic selected place note' }]);
   passed++; console.log('PASS selected place and note posted together');
   await choose(province, 'province-empty'); await expect(place).toBeDisabled(); await expect(note).toHaveValue('');
-  await search.click(); await expect(host.getByRole('status')).toContainText('Chưa có địa điểm'); await expect(place).toBeDisabled();
+  await search.click(); await expect(host.locator('p[role="status"]')).toContainText('Chưa có địa điểm'); await expect(place).toBeDisabled();
   passed++; console.log('PASS province change clears selection and empty results stay disabled');
   await choose(province, 'province-error'); await search.click();
   await expect(host.getByRole('alert').filter({ hasText: 'Synthetic search failure' })).toBeVisible();

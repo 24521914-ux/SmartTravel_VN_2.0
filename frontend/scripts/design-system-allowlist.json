@@ -1,14 +1,6 @@
 {
   "hex": [
-    "src/features/account/AccountPanel.tsx",
-    "src/features/account/GoogleSignInDialog.tsx",
-    "src/features/account/account-auth.css",
-    "src/features/account/account-settings.css",
-    "src/features/collections/collections.css",
-    "src/features/contributions/ContributionsPanel.tsx",
-    "src/features/contributions/contributions.css",
     "src/features/moderation/admin-approval.css",
-    "src/features/notifications/NotificationPanel.tsx",
     "src/features/recommendations/AdminRankingDashboard.tsx",
     "src/features/recommendations/admin-ranking.css",
     "src/shared/media/normalizeImageForUpload.ts",
@@ -18,30 +10,20 @@
     "src/shared/styles/tokens.css"
   ],
   "rawButton": [
-    "src/features/account/AccountPanel.tsx",
     "src/features/account/AdminUsersPanel.tsx",
-    "src/features/account/GoogleSignInDialog.tsx",
     "src/features/businesses/BusinessPortal.tsx",
     "src/features/catalog/AdminCatalogManager.tsx",
     "src/features/catalog/PlaceLocationEditor.tsx",
-    "src/features/collections/CollectionsPanel.tsx",
-    "src/features/contributions/ContributionsPanel.tsx",
     "src/features/ingestion/AdminIngestionConsole.tsx",
     "src/features/moderation/AdminApprovalDashboard.tsx",
     "src/features/moderation/AdminWorkspace.tsx",
     "src/features/moderation/CommunityModerationPanel.tsx",
-    "src/features/notifications/NotificationPanel.tsx",
     "src/features/recommendations/AdminRankingDashboard.tsx"
   ],
   "playfair": [
-    "src/features/collections/collections.css",
     "src/shared/styles/tokens.css"
   ],
   "important": [
-    "src/features/account/account-auth.css",
-    "src/features/account/account-settings.css",
-    "src/features/collections/collections.css",
-    "src/features/trips/integration-layout.css",
     "src/shared/styles/app.css",
     "src/shared/styles/components.css",
     "src/shared/styles/preferences.css"

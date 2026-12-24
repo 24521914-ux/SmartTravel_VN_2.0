@@ -158,8 +158,10 @@ try {
   await page.getByRole('button', { name: /^(Lưu yêu thích|Đã lưu yêu thích)$/ }).click(); await idle();
   await navigate('Bộ sưu tập');
   const name = 'P03 browser ' + Date.now();
-  await page.getByLabel('Tên bộ sưu tập', { exact: true }).fill(name);
-  await page.getByRole('button', { name: 'Tạo bộ sưu tập', exact: true }).click(); await idle();
+  await page.getByRole('button', { name: 'Tạo bộ sưu tập', exact: true }).click();
+  const createColDialog = page.getByRole('dialog');
+  await createColDialog.getByLabel('Tên bộ sưu tập', { exact: true }).fill(name);
+  await createColDialog.getByRole('button', { name: 'Tạo bộ sưu tập', exact: true }).click(); await idle();
   await createdArticle(name);
   await navigate('Chuyến đi');
   await page.getByRole('button', { name: '+ Chuyến đi mới', exact: true }).first().click();

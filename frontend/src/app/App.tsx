@@ -1,10 +1,9 @@
-import { lazy, Suspense, useState, useEffect, useTransition, type FormEvent } from 'react';
+import { lazy, Suspense, useState, useEffect, useTransition } from 'react';
 import { AppPreferencesProvider, AuthProvider, ToastProvider, useAppPreferences, useAuth, useToast } from './providers';
 import { AppHeader, AppFooter, BackOfficeShell } from './layouts/LayoutShell';
 import { ExploreSection } from '../features/places/ExploreSection';
 import { AuthGate } from '../shared/patterns/AuthGate';
 import { Button } from '../shared/ui/Button';
-import { Icon } from '../shared/ui/Icon';
 import { travelClient, apiClient, tokenStore } from '../api/session';
 import type { Resource } from '../shared/api';
 import { isSection, resolveRoute, SECTION_PATHS, type ResolvedRoute } from './routes';
@@ -15,7 +14,7 @@ import {
   TripSuggestionsSection,
   type TripSuggestionTemplate,
 } from '../features/trips/TripSuggestionsSection';
-import '../features/collections/collections.css';
+import { GuestPublicCollectionLookup } from '../features/collections/GuestPublicCollectionLookup';
 const preloadTripList = () => import('../features/trips/TripListPage');
 const preloadTripWorkspace = () => import('../features/trips/TripWorkspacePage');
 const RecommendationSection = lazy(() => import('../features/recommendations/RecommendationSection').then(m => ({ default: m.RecommendationSection })));
@@ -32,77 +31,6 @@ const DesignSystemPlayground =
   import.meta.env.DEV || import.meta.env.VITE_SHOW_DS_PLAYGROUND === 'true'
     ? lazy(() => import('../features/design-system/DesignSystemPlayground').then(m => ({ default: m.DesignSystemPlayground })))
     : null;
-
-function GuestPublicCollectionLookup() {
-  const { text } = useAppPreferences();
-  const { showToast } = useToast();
-  const [loading, setLoading] = useState(false);
-  const [publicCollection, setPublicCollection] = useState<Resource | null>(null);
-  const [publicItems, setPublicItems] = useState<Resource[]>([]);
-  const [placeNames, setPlaceNames] = useState<Record<string, string>>({});
-
-  async function openPublic(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const collectionId = String(new FormData(event.currentTarget).get('collection_id')).trim();
-    if (!collectionId) return;
-    setLoading(true);
-    setPublicCollection(null);
-    setPublicItems([]);
-    try {
-      const collection = await travelClient.read('community', `/collections/${encodeURIComponent(collectionId)}`);
-      const list = await travelClient.readAll('community', `/collections/${encodeURIComponent(collectionId)}/items`);
-      setPublicCollection(collection);
-      setPublicItems(list.items);
-      const ids = [...new Set(list.items.map(item => String(item.place_id)))];
-      if (ids.length > 0) {
-        const results = await Promise.allSettled(ids.map(async pid => [pid, String((await travelClient.place(pid)).name)] as const));
-        setPlaceNames(Object.fromEntries(results.map((r, i) => r.status === 'fulfilled' ? r.value : [ids[i], text('Địa điểm hiện không khả dụng', 'Place unavailable')])));
-      }
-    } catch (err) {
-      showToast((err as Error).message, 'error');
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  return (
-    <section className="col-shared-bar" aria-label={text('Xem bộ sưu tập được chia sẻ', 'View a shared collection')} style={{ maxWidth: 720, margin: '0 auto' }}>
-      <div className="col-shared-head">
-        <Icon name="share" size={15} />
-        <h2>{text('Xem bộ sưu tập được chia sẻ', 'View a shared collection')}</h2>
-      </div>
-      <form className="col-shared-form" onSubmit={e => void openPublic(e)}>
-        <label className="col-shared-field">
-          <span>{text('Mã bộ sưu tập', 'Collection ID')}</span>
-          <input name="collection_id" required placeholder={text('Nhập mã bộ sưu tập công khai...', 'Enter public collection ID...')} />
-        </label>
-        <Button type="submit" disabled={loading} className="col-shared-submit">
-          {text('Mở bộ sưu tập chia sẻ', 'Open shared collection')}
-        </Button>
-      </form>
-      {publicCollection && (
-        <div className="col-shared-preview">
-          <div className="col-shared-preview-head">
-            <h3>{String(publicCollection.name)}</h3>
-            <span className="col-vis-tag is-public">{text('Công khai', 'Public')}</span>
-          </div>
-          {publicItems.length > 0 ? (
-            <ul className="col-shared-list">
-              {publicItems.map((item, idx) => (
-                <li key={String(item.id ?? item.item_id ?? idx)}>
-                  <span className="col-shared-idx">{idx + 1 < 10 ? `0${idx + 1}` : `${idx + 1}`}</span>
-                  <p>{placeNames[String(item.place_id)] ?? text('Đang tải tên địa điểm…', 'Loading place name…')} · {String(item.note)}</p>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="col-muted-line">{text('Bộ sưu tập chia sẻ này hiện chưa có địa điểm nào.', 'This shared collection has no places yet.')}</p>
-          )}
-        </div>
-      )}
-    </section>
-  );
-}
 
 export function AppContent() {
   if (DesignSystemPlayground && window.location.pathname === '/__design-system') {
@@ -257,7 +185,7 @@ export function AppContent() {
         setIsMenuOpen={setIsMenuOpen}
       />
 
-      <main className={`main-content ${activeSection === 'Khám phá' || activeSection === 'Gợi ý' || activeSection === 'Bản đồ' || activeSection === 'Bộ sưu tập' || isTripStudio || activeSection === 'Tài khoản' || isBackOffice ? 'main-content-landing !p-0 !max-w-none' : ''}`} id="main-content" tabIndex={-1}>
+      <main className={`main-content ${activeSection === 'Khám phá' || activeSection === 'Gợi ý' || activeSection === 'Bản đồ' || activeSection === 'Bộ sưu tập' || activeSection === 'Thông báo' || (activeSection === 'Đóng góp' && isAuthenticated) || isTripStudio || activeSection === 'Tài khoản' || isBackOffice ? 'main-content-landing !p-0 !max-w-none' : ''}`} id="main-content" tabIndex={-1}>
         {activeSection === null && <section className="travel-panel">
           <h1>{text('Không tìm thấy trang', 'Page not found')}</h1>
           <p>{text('Đường dẫn này không tồn tại. Bạn có thể quay lại trang khám phá.', 'This page does not exist. You can return to Explore.')}</p>
@@ -266,8 +194,8 @@ export function AppContent() {
         {activeSection === 'Tài khoản' && !isAuthenticated && (
           <h1 className="sr-only">{text('Tài khoản', 'Account')}</h1>
         )}
-        {activeSection && activeSection !== 'Khám phá' && activeSection !== 'Gợi ý' && activeSection !== 'Bản đồ' && !(activeSection === 'Bộ sưu tập' && isAuthenticated) && !isTripStudio && activeSection !== 'Tài khoản' && !isBackOffice && <div style={{ marginBottom: '24px' }}>
-          <h1 style={{ fontSize: '2.1rem', fontWeight: 800, color: 'var(--color-text-primary)' }}>
+        {activeSection && activeSection !== 'Khám phá' && activeSection !== 'Gợi ý' && activeSection !== 'Bản đồ' && !(activeSection === 'Bộ sưu tập' && isAuthenticated) && activeSection !== 'Thông báo' && !(activeSection === 'Đóng góp' && isAuthenticated) && !isTripStudio && activeSection !== 'Tài khoản' && !isBackOffice && <div className="mb-6">
+          <h1 className="m-0 text-[32px] leading-[40px] font-bold tracking-[-0.02em] text-[var(--color-heading)]">
             {text(activeSection, ({ 'Gợi ý': 'Recommendations', 'Bản đồ': 'Map', 'Bộ sưu tập': 'Collections', 'Chuyến đi': 'Trips', 'Tài khoản': 'Account', 'Thông báo': 'Notifications', 'Đóng góp': 'Contribute', 'Doanh nghiệp': 'Business', 'Quản trị': 'Administration' } as Record<string, string>)[activeSection] ?? activeSection)}
           </h1>
         </div>}

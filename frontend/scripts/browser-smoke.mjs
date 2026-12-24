@@ -49,8 +49,10 @@ try {
   await page.getByRole('button', { name: 'Dùng gợi ý trong lịch trình', exact: true }).click(); await waitIdle();
   await navigate('Bộ sưu tập');
   const suffix = Date.now();
-  await page.getByLabel('Tên bộ sưu tập', { exact: true }).fill(`Browser smoke ${suffix}`);
-  await page.getByRole('button', { name: 'Tạo bộ sưu tập', exact: true }).click(); await waitIdle();
+  await page.getByRole('button', { name: 'Tạo bộ sưu tập', exact: true }).click();
+  const createColDialog = page.getByRole('dialog');
+  await createColDialog.getByLabel('Tên bộ sưu tập', { exact: true }).fill(`Browser smoke ${suffix}`);
+  await createColDialog.getByRole('button', { name: 'Tạo bộ sưu tập', exact: true }).click(); await waitIdle();
   await page.getByRole('heading', { name: `Browser smoke ${suffix}`, exact: true }).waitFor();
   await navigate('Chuyến đi');
   await page.getByLabel('Tên chuyến đi', { exact: true }).fill(`Browser journey ${suffix}`);
