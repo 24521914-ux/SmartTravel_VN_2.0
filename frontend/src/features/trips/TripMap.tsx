@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from "react";
-import L from "leaflet";
-import "leaflet/dist/leaflet.css";
-import type { Resource } from "../../shared/api";
-import { Icon } from "../../shared/ui";
-import { placeImageCandidates } from "../places/media";
+import { useEffect, useRef, useState } from 'react';
+import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
+import type { Resource } from '../../shared/api';
+import { useAppPreferences } from '../../app/providers/AppPreferences';
+import { Button, Icon } from '../../shared/ui';
+import { placeImageCandidates } from '../places/media';
+import { cn } from '../../shared/lib/cn';
 
 export const rowId = (row: Resource) =>
   String(
@@ -13,28 +15,17 @@ export const rowId = (row: Resource) =>
       row.trip_id ??
       row.day_id ??
       row.id ??
-      "",
+      '',
   );
 
 export const snapshot = (item: Resource): Resource =>
   (item.snapshot ?? item) as Resource;
 
 export const placeName = (item: Resource) =>
-  String(item.place_name ?? snapshot(item).name ?? "Địa điểm đã lưu");
+  String(item.place_name ?? snapshot(item).name ?? 'Địa điểm đã lưu');
 
 export function imageUrl(row: Resource): string | undefined {
   return placeImageCandidates(row)[0] || undefined;
-}
-
-function formatShortDuration(raw: unknown): string {
-  if (raw === null || raw === undefined || raw === "") return "Chưa xác định";
-  const minutes = Number(raw);
-  if (!Number.isFinite(minutes) || minutes < 0) return "Chưa xác định";
-  if (minutes === 0) return "0 phút";
-  if (minutes < 60) return `${minutes} phút`;
-  const hours = Math.floor(minutes / 60);
-  const rem = minutes % 60;
-  return rem ? `${hours} giờ ${rem} phút` : `${hours} giờ`;
 }
 
 export interface TripMapProps {
@@ -43,12 +34,15 @@ export interface TripMapProps {
   selected: string;
   onSelect: (id: string) => void;
   dayNumber?: number;
-  disabled?: boolean;
-  onToggleLock?: (item: Resource) => void;
   visible?: boolean;
   layoutKey?: string | number;
   expanded?: boolean;
   onToggleExpand?: () => void;
+}
+
+function readToken(name: string, fallback: string): string {
+  if (typeof window === 'undefined') return fallback;
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
 }
 
 export function TripMap({
@@ -57,13 +51,12 @@ export function TripMap({
   selected,
   onSelect,
   dayNumber = 1,
-  disabled = false,
-  onToggleLock,
   visible = true,
   layoutKey,
   expanded = false,
   onToggleExpand,
 }: TripMapProps) {
+  const { locale, text } = useAppPreferences();
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map | null>(null);
   const layer = useRef<L.LayerGroup | null>(null);
@@ -74,13 +67,9 @@ export function TripMap({
   const tileLoadedRef = useRef(false);
   const tileErrorCountRef = useRef(0);
   const [tilesFailed, setTilesFailed] = useState(false);
-  const [cardDismissed, setCardDismissed] = useState(false);
-  const [photoIndex, setPhotoIndex] = useState(0);
 
   const attachTileProvider = (instance: L.Map, startIdx: number) => {
-    const localDevelopment = ["localhost", "127.0.0.1", "[::1]"].includes(
-      window.location.hostname,
-    );
+    const localDevelopment = ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname);
     const customUrl = import.meta.env.VITE_MAP_TILE_URL;
     const providers: Array<{ url: string; attribution: string; subdomains?: string }> = [];
     if (customUrl) {
@@ -93,21 +82,20 @@ export function TripMap({
     }
     if (localDevelopment) {
       providers.push({
-        url: "https://tiles.stadiamaps.com/tiles/alidade_smooth/{z}/{x}/{y}.png",
+        url: 'https://tiles.stadiamaps.com/tiles/alidade_smooth/{z}/{x}/{y}.png',
         attribution:
           '&copy; <a href="https://stadiamaps.com/">Stadia Maps</a> &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
       });
     }
     providers.push({
-      url: "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png",
-      subdomains: "abcd",
+      url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
+      subdomains: 'abcd',
       attribution:
         '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
     });
     providers.push({
-      url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
-      attribution:
-        '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+      url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
     });
 
     const idx = Math.max(0, Math.min(startIdx, providers.length - 1));
@@ -127,13 +115,13 @@ export function TripMap({
       ...(spec.subdomains ? { subdomains: spec.subdomains } : {}),
     });
 
-    nextLayer.on("tileload", () => {
+    nextLayer.on('tileload', () => {
       tileLoadedRef.current = true;
       tileErrorCountRef.current = 0;
       setTilesFailed(false);
     });
 
-    nextLayer.on("tileerror", () => {
+    nextLayer.on('tileerror', () => {
       tileErrorCountRef.current += 1;
       if (!tileLoadedRef.current || tileErrorCountRef.current >= 2) {
         if (providerIdxRef.current + 1 < providers.length) {
@@ -149,10 +137,6 @@ export function TripMap({
   };
 
   useEffect(() => {
-    setCardDismissed(false);
-  }, [selected, items.length]);
-
-  useEffect(() => {
     if (!container.current) return;
     const instance = L.map(container.current, {
       scrollWheelZoom: false,
@@ -162,7 +146,7 @@ export function TripMap({
     map.current = instance;
     attachTileProvider(instance, 0);
     layer.current = L.layerGroup().addTo(instance);
-    const observer = new ResizeObserver((entries) => {
+    const observer = new ResizeObserver(entries => {
       const rect = entries[0]?.contentRect;
       const w = Math.round(rect?.width ?? 0);
       const h = Math.round(rect?.height ?? 0);
@@ -171,12 +155,9 @@ export function TripMap({
       if (w <= 0 || h <= 0) return;
       instance.invalidateSize({ animate: false });
       const becameVisible = prev.w === 0 || prev.h === 0;
-      const changedSignificantly =
-        Math.abs(w - prev.w) > 16 || Math.abs(h - prev.h) > 16;
+      const changedSignificantly = Math.abs(w - prev.w) > 16 || Math.abs(h - prev.h) > 16;
       if (becameVisible || changedSignificantly) {
-        requestAnimationFrame(() => {
-          fitRef.current?.();
-        });
+        requestAnimationFrame(() => fitRef.current?.());
       }
     });
     observer.observe(container.current);
@@ -192,8 +173,8 @@ export function TripMap({
   const points = items
     .map((item, index) => {
       const data = snapshot(item);
-      const lat = Number(data.latitude),
-        lon = Number(data.longitude);
+      const lat = Number(data.latitude);
+      const lon = Number(data.longitude);
       return data.latitude != null &&
         data.longitude != null &&
         Number.isFinite(lat) &&
@@ -203,80 +184,71 @@ export function TripMap({
         ? { item, index, lat, lon }
         : null;
     })
-    .filter((point) => point != null);
+    .filter((p): p is NonNullable<typeof p> => p != null);
 
   useEffect(() => {
-    const instance = map.current,
-      group = layer.current;
+    const instance = map.current;
+    const group = layer.current;
     if (!instance || !group) return;
     group.clearLayers();
 
+    const routeColor = readToken('--brand-navy', 'currentColor');
+    const selectedBg = readToken('--action-primary-bg', 'currentColor');
+    const selectedFg = readToken('--action-primary-fg', 'white');
+    const defaultBg = readToken('--brand-navy', 'black');
+    const defaultFg = readToken('--footer-fg', 'white');
+
     let drawnRoute = false;
-    legs.forEach((leg) => {
-      const geometry = leg.geometry as {
-        type?: string;
-        coordinates?: number[][];
-      } | null;
-      if (
-        geometry?.type === "LineString" &&
-        Array.isArray(geometry.coordinates)
-      ) {
+    legs.forEach(leg => {
+      const geometry = leg.geometry as { type?: string; coordinates?: number[][] } | null;
+      if (geometry?.type === 'LineString' && Array.isArray(geometry.coordinates)) {
         const line = geometry.coordinates
           .filter(
-            (p) =>
+            p =>
               p.length >= 2 &&
               Number.isFinite(p[0]) &&
               Number.isFinite(p[1]) &&
               Math.abs(p[1]) <= 90 &&
               Math.abs(p[0]) <= 180,
           )
-          .map((p) => [p[1], p[0]] as L.LatLngTuple);
+          .map(p => [p[1], p[0]] as L.LatLngTuple);
         if (line.length > 1) {
           drawnRoute = true;
-          L.polyline(line, {
-            color: "#072b3b",
-            weight: 3,
-            dashArray: "8 8",
-            opacity: 0.88,
-          }).addTo(group);
+          L.polyline(line, { color: routeColor, weight: 3, dashArray: '8 8', opacity: 0.85 }).addTo(group);
         }
       }
     });
 
     if (!drawnRoute && points.length > 1) {
       L.polyline(
-        points.map((p) => [p.lat, p.lon] as L.LatLngTuple),
-        {
-          color: "#072b3b",
-          weight: 3,
-          dashArray: "8 8",
-          opacity: 0.78,
-        },
+        points.map(p => [p.lat, p.lon] as L.LatLngTuple),
+        { color: routeColor, weight: 3, dashArray: '8 8', opacity: 0.7 },
       ).addTo(group);
     }
 
-    points.forEach((point) => {
-      const isSelected = selected === rowId(point.item);
+    points.forEach(point => {
+      const id = rowId(point.item);
+      const isSelected = selected === id;
+      const bg = isSelected ? selectedBg : defaultBg;
+      const fg = isSelected ? selectedFg : defaultFg;
+      const ring = isSelected ? '3px solid var(--color-surface)' : '2px solid var(--color-surface)';
+      const size = isSelected ? 36 : 30;
       const marker = L.marker([point.lat, point.lon], {
         title: `${point.index + 1}. ${placeName(point.item)}`,
         zIndexOffset: isSelected ? 400 : 0,
         icon: L.divIcon({
-          className: `tp-map-marker ${isSelected ? "is-selected" : ""}`,
-          html: `<span>${point.index + 1}</span>`,
-          iconSize: [36, 36],
-          iconAnchor: [18, 18],
+          className: cn('tp-map-marker', isSelected && 'is-selected'),
+          html: `<span style="display:flex;width:${size}px;height:${size}px;align-items:center;justify-content:center;border-radius:9999px;background:${bg};color:${fg};border:${ring};font-size:13px;font-weight:700;box-shadow:var(--shadow-card);">${point.index + 1}</span>`,
+          iconSize: [size, size],
+          iconAnchor: [size / 2, size / 2],
         }),
       }).addTo(group);
+
       marker.bindTooltip(
-        document.createTextNode(
-          placeName(point.item),
-        ) as unknown as HTMLElement,
-        { direction: "top", offset: [0, -14] },
+        document.createTextNode(placeName(point.item)) as unknown as HTMLElement,
+        { direction: 'top', offset: [0, -16] },
       );
-      marker.on("click", () => {
-        setCardDismissed(false);
-        onSelect(rowId(point.item));
-      });
+      marker.on('click', () => onSelect(id));
     });
 
     const fit = () => {
@@ -286,8 +258,8 @@ export function TripMap({
       if (points.length === 1) {
         instance.setView([points[0].lat, points[0].lon], 15, { animate: false });
       } else if (points.length > 1) {
-        instance.fitBounds(L.latLngBounds(points.map((p) => [p.lat, p.lon])), {
-          padding: [56, 56],
+        instance.fitBounds(L.latLngBounds(points.map(p => [p.lat, p.lon])), {
+          padding: [48, 48],
           maxZoom: 15,
           animate: false,
         });
@@ -305,19 +277,11 @@ export function TripMap({
 
   useEffect(() => {
     if (!visible) return;
-    const rafId = requestAnimationFrame(() => {
-      fitRef.current?.();
-    });
-    const timer1 = window.setTimeout(() => {
-      fitRef.current?.();
-    }, 220);
-    const timer2 = window.setTimeout(() => {
-      fitRef.current?.();
-    }, 360);
+    const rafId = requestAnimationFrame(() => fitRef.current?.());
+    const t1 = window.setTimeout(() => fitRef.current?.(), 240);
     return () => {
       cancelAnimationFrame(rafId);
-      window.clearTimeout(timer1);
-      window.clearTimeout(timer2);
+      window.clearTimeout(t1);
     };
   }, [visible, layoutKey]);
 
@@ -325,228 +289,126 @@ export function TripMap({
     (sum, leg) => sum + (leg.distance_m != null ? Number(leg.distance_m) : 0),
     0,
   );
-  const hasDistance = legs.some((leg) => leg.distance_m != null);
-
-  const activeStopIndex = items.findIndex((i) => rowId(i) === selected);
-  const resolvedIndex = activeStopIndex >= 0 ? activeStopIndex : 0;
-  const activeStop = items[resolvedIndex];
-  const activeStopId = activeStop ? rowId(activeStop) : "";
-  const activeSnapshot = activeStop ? snapshot(activeStop) : null;
-  const activeCandidates = activeSnapshot ? placeImageCandidates(activeSnapshot) : [];
-  const activeCandidateKey = activeCandidates.join("|");
-  const activePhoto = activeCandidates[photoIndex] ?? "";
-
-  useEffect(() => {
-    setPhotoIndex(0);
-  }, [activeStopId, activeCandidateKey]);
-  const activeLat = activeSnapshot ? Number(activeSnapshot.latitude) : NaN;
-  const activeLon = activeSnapshot ? Number(activeSnapshot.longitude) : NaN;
-  const hasActiveCoords =
-    activeSnapshot?.latitude != null &&
-    activeSnapshot?.longitude != null &&
-    Number.isFinite(activeLat) &&
-    Number.isFinite(activeLon);
-  const activeRating =
-    activeSnapshot?.rating ?? activeSnapshot?.average_rating ?? activeSnapshot?.rating_avg;
-  const ratingNumber =
-    activeRating != null && activeRating !== "" && Number.isFinite(Number(activeRating))
-      ? Number(activeRating)
-      : null;
-
-  const incomingLeg = activeStop
-    ? legs.find((l) => String(l.to_item_id) === rowId(activeStop))
-    : undefined;
-  const outgoingLeg = activeStop
-    ? legs.find((l) => String(l.from_item_id) === rowId(activeStop))
-    : undefined;
-  const refLeg = incomingLeg ?? outgoingLeg;
+  const hasDistance = legs.some(leg => leg.distance_m != null);
 
   return (
-    <div className="tp-map-stage">
+    <div className="relative h-full min-h-[380px] w-full overflow-hidden rounded-[16px] border border-[var(--color-border)] bg-[var(--color-surface-subtle)]">
       <div
         ref={container}
-        className="tp-map-canvas"
-        aria-label="Bản đồ lịch trình tương tác"
+        className="h-full min-h-[380px] w-full"
+        aria-label={text('Bản đồ lịch trình tương tác', 'Interactive itinerary map')}
       />
 
       {!points.length && (
-        <div className="tp-map-empty">
-          <div className="tp-map-empty-inner">
-            <Icon name="map" size={34} />
-            <strong>Chưa có tọa độ trên bản đồ</strong>
-            <span>Thêm địa điểm có vị trí để xem tuyến đường và ghim thứ tự.</span>
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6">
+          <div className="flex max-w-[260px] flex-col items-center gap-2 rounded-[16px] border border-[var(--color-border)] bg-[var(--color-surface)]/95 p-4 text-center shadow-[var(--shadow-card)]">
+            <Icon name="map" size={28} className="text-[var(--color-text-secondary)]" />
+            <strong className="text-[14px] text-[var(--color-heading)]">
+              {text('Chưa có tọa độ trên bản đồ', 'No coordinates on map yet')}
+            </strong>
+            <span className="text-[12px] text-[var(--color-text-secondary)]">
+              {text(
+                'Thêm địa điểm có vị trí để xem tuyến và ghim thứ tự.',
+                'Add places with coordinates to preview pins and route order.',
+              )}
+            </span>
           </div>
         </div>
       )}
 
-      {/* Top-Left Floating Route Summary Pill */}
-      <div className="tp-map-route-pill">
-        <span className="tp-map-route-dash" aria-hidden="true" />
+      {/* Top-left compact route summary */}
+      <div className="pointer-events-none absolute left-3 top-3 z-[var(--z-table-sticky)] flex items-center gap-2 rounded-full border border-[var(--color-border)] bg-[var(--color-surface)]/95 px-3 py-1.5 text-[12px] font-semibold text-[var(--color-heading)] shadow-[var(--shadow-card)]">
+        <Icon name="route" size={14} className="text-[var(--color-link)]" />
         <span>
-          Tuyến Ngày {dayNumber} · {items.length} điểm dừng
+          {text(`Ngày ${dayNumber} · ${items.length} điểm`, `Day ${dayNumber} · ${items.length} stops`)}
           {hasDistance && totalDistanceMeters > 0
-            ? ` · ${(totalDistanceMeters / 1000).toLocaleString("vi-VN", { maximumFractionDigits: 1 })} km`
-            : ""}
+            ? ` · ${(totalDistanceMeters / 1000).toLocaleString(locale === 'en' ? 'en-US' : 'vi-VN', { maximumFractionDigits: 1 })} km`
+            : ''}
         </span>
       </div>
 
-      {/* Top-Right Floating Size & Zoom Controls */}
-      <div className="tp-map-top-controls">
+      {/* Top-right expand & zoom controls */}
+      <div className="absolute right-3 top-3 z-[var(--z-table-sticky)] flex items-center gap-1.5">
         {onToggleExpand && (
-          <button
-            type="button"
-            className="tp-map-expand-btn"
+          <Button
+            variant="outline"
+            size="sm"
+            className="bg-[var(--color-surface)]/95"
             aria-expanded={expanded}
-            aria-label={expanded ? "Thu nhỏ khung bản đồ" : "Phóng to khung bản đồ"}
+            aria-label={
+              expanded
+                ? text('Thu nhỏ khung bản đồ', 'Collapse map panel')
+                : text('Phóng to khung bản đồ', 'Expand map panel')
+            }
             onClick={onToggleExpand}
           >
-            <Icon name={expanded ? "arrow" : "arrowLeft"} size={14} />
-            <span>{expanded ? "Thu nhỏ" : "Phóng to"}</span>
-          </button>
+            <Icon name={expanded ? 'arrow' : 'arrowLeft'} size={14} />
+            <span className="hidden sm:inline">
+              {expanded ? text('Thu nhỏ', 'Shrink') : text('Mở rộng', 'Expand')}
+            </span>
+          </Button>
         )}
         {points.length > 0 && (
-          <div className="tp-map-zoom" role="group" aria-label="Điều khiển thu phóng bản đồ">
-            <button
-              type="button"
-              aria-label="Phóng to bản đồ"
+          <div
+            role="group"
+            aria-label={text('Điều khiển thu phóng bản đồ', 'Map zoom controls')}
+            className="flex overflow-hidden rounded-[12px] border border-[var(--color-border)] bg-[var(--color-surface)]/95 shadow-[var(--shadow-card)]"
+          >
+            <Button
+              variant="subtle"
+              size="sm"
+              className="rounded-none px-2.5"
+              aria-label={text('Phóng to bản đồ', 'Zoom in')}
               onClick={() => map.current?.zoomIn()}
             >
               +
-            </button>
-            <button
-              type="button"
-              aria-label="Thu nhỏ bản đồ"
+            </Button>
+            <Button
+              variant="subtle"
+              size="sm"
+              className="rounded-none border-l border-[var(--color-border)] px-2.5"
+              aria-label={text('Thu nhỏ bản đồ', 'Zoom out')}
               onClick={() => map.current?.zoomOut()}
             >
               −
-            </button>
+            </Button>
           </div>
         )}
       </div>
 
-      {/* Bottom-Left Subtle Tile Status / Attribution Hint */}
       {(tilesFailed || (items.length > 0 && items.length - points.length > 0)) && (
-        <div className="tp-map-status-note" role="status">
+        <div
+          role="status"
+          className="absolute bottom-3 left-3 z-[var(--z-table-sticky)] flex items-center gap-2 rounded-[12px] border border-[var(--color-border)] bg-[var(--color-surface)]/95 px-3 py-1.5 text-[12px] text-[var(--color-text-secondary)] shadow-[var(--shadow-card)]"
+        >
           {tilesFailed ? (
             <>
-              <span>Không tải được nền bản đồ. Các vị trí đã lưu vẫn hiển thị.</span>
-              <button
-                type="button"
-                className="tp-map-retry-btn"
+              <span>
+                {text(
+                  'Không tải được nền bản đồ. Các ghim đã lưu vẫn hiển thị.',
+                  'Map tiles failed to load. Saved pins remain visible.',
+                )}
+              </span>
+              <Button
+                variant="outline"
+                size="sm"
                 onClick={() => {
                   setTilesFailed(false);
                   if (map.current) attachTileProvider(map.current, 0);
                 }}
               >
-                Thử lại
-              </button>
+                {text('Thử lại', 'Retry')}
+              </Button>
             </>
           ) : (
-            `${items.length - points.length} địa điểm chưa có tọa độ.`
+            <span>
+              {text(
+                `${items.length - points.length} địa điểm chưa có tọa độ.`,
+                `${items.length - points.length} stop(s) missing coordinates.`,
+              )}
+            </span>
           )}
         </div>
-      )}
-
-      {/* Bottom-Right Floating Selected Stop Detail Card */}
-      {activeStop && !cardDismissed && (
-        <article className="tp-map-stop-card" aria-label={`Chi tiết ${placeName(activeStop)}`}>
-          <button
-            type="button"
-            className="tp-map-stop-close"
-            aria-label="Đóng thẻ xem nhanh"
-            onClick={() => setCardDismissed(true)}
-          >
-            <Icon name="x" size={14} />
-          </button>
-
-          {activePhoto ? (
-            <div className="tp-map-stop-media">
-              <img
-                src={activePhoto}
-                alt={placeName(activeStop)}
-                loading="lazy"
-                referrerPolicy="no-referrer"
-                onError={() => setPhotoIndex((curr) => curr + 1)}
-              />
-            </div>
-          ) : (
-            <div className="tp-map-stop-media tp-map-stop-placeholder">
-              <Icon name="pin" size={26} />
-            </div>
-          )}
-
-          <div className="tp-map-stop-body">
-            <div className="tp-map-stop-title-row">
-              <h4>{placeName(activeStop)}</h4>
-              {ratingNumber !== null && (
-                <span className="tp-map-stop-rating">
-                  <Icon name="star" size={13} weight="fill" />
-                  {ratingNumber.toLocaleString("vi-VN")}
-                </span>
-              )}
-            </div>
-
-            <div className="tp-map-stop-chips">
-              <span>Điểm dừng #{resolvedIndex + 1}</span>
-              <span>
-                <Icon name="clock" size={12} />
-                {formatShortDuration(activeStop.duration_minutes)}
-              </span>
-              {refLeg?.distance_m != null && (
-                <span>
-                  {(Number(refLeg.distance_m) / 1000).toLocaleString("vi-VN", {
-                    maximumFractionDigits: 1,
-                  })}{" "}
-                  km
-                </span>
-              )}
-            </div>
-
-            <div className="tp-map-stop-note">
-              <Icon name="sparkle" size={14} />
-              <p>
-                {typeof activeStop.note === "string" && activeStop.note.trim()
-                  ? activeStop.note
-                  : typeof activeSnapshot?.address === "string" && activeSnapshot.address
-                    ? activeSnapshot.address
-                    : "Bấm vào điểm dừng ở cột trái để chỉnh sửa ghi chú hoặc thời lượng."}
-              </p>
-            </div>
-
-            <div className="tp-map-stop-actions">
-              {hasActiveCoords ? (
-                <a
-                  className="tp-map-btn-outline"
-                  href={`https://www.google.com/maps/dir/?api=1&destination=${activeLat},${activeLon}`}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  <Icon name="route" size={14} />
-                  <span>Chỉ đường</span>
-                </a>
-              ) : (
-                <button
-                  type="button"
-                  className="tp-map-btn-outline"
-                  onClick={() => onSelect(rowId(activeStop))}
-                >
-                  <Icon name="pin" size={14} />
-                  <span>Xem điểm dừng</span>
-                </button>
-              )}
-
-              <button
-                type="button"
-                className={`tp-map-btn-solid ${activeStop.locked ? "is-locked" : ""}`}
-                disabled={disabled || !onToggleLock}
-                onClick={() => onToggleLock?.(activeStop)}
-              >
-                <Icon name={activeStop.locked ? "check" : "lock"} size={14} />
-                <span>{activeStop.locked ? "Đã khóa điểm" : "Khóa điểm dừng"}</span>
-              </button>
-            </div>
-          </div>
-        </article>
       )}
     </div>
   );

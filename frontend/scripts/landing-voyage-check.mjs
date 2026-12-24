@@ -509,15 +509,22 @@ try {
 
   await saveShot(page, 'trips-guest-suggestions-1440');
 
-  // Guest preview "Xem lịch trình" shows Day 1 / Day 2 details without leaving
-  await page.locator('#goi-y-lich-trinh .ts-card .ts-btn-outline').first().click();
-  await page.waitForTimeout(250);
-  check('guest-trip-suggestion-preview-opens',
-    (await page.locator('.ts-detail-panel').isVisible()) &&
-    (await page.locator('.ts-detail-day').count()) >= 2);
+  // Guest /chuyen-di shows #goi-y-lich-trinh BEFORE #trip-auth-title (AuthGate)
+  const guestOrder = await page.evaluate(() => {
+    const sug = document.getElementById('goi-y-lich-trinh');
+    const gate = document.getElementById('trip-auth-title');
+    if (!sug || !gate) return false;
+    return Boolean(sug.compareDocumentPosition(gate) & Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+  check('guest-suggestions-before-auth-gate', guestOrder);
 
-  // Guest clicks "Bắt đầu lên kế hoạch" -> saves pending template, shows toast, navigates to /tai-khoan
-  await page.locator('.ts-detail-panel .ts-btn-primary').click();
+  // Guest clicks "Xem lịch trình" on first sample template
+  await page.locator('#goi-y-lich-trinh button', { hasText: /Xem lịch trình/i }).first().click();
+  await page.locator('#ts-preview-heading').waitFor({ state: 'visible', timeout: 5000 });
+  check('guest-trip-suggestion-preview-opens', await page.locator('#ts-preview-heading').isVisible());
+
+  // Guest clicks "Bắt đầu lên kế hoạch" inside preview -> saves pending template, shows toast, navigates to /tai-khoan
+  await page.locator('#ts-preview-heading').locator('xpath=ancestor::div[@role="region"]').getByRole('button', { name: /Bắt đầu lên kế hoạch/i }).click();
   await page.waitForTimeout(350);
   const guestIntent = await page.evaluate(() => sessionStorage.getItem('smarttravel.pendingTripTemplate'));
   const guestToast = await page.locator('[role="alert"], [role="status"]').filter({ hasText: /đăng nhập/i }).count();
@@ -556,56 +563,27 @@ try {
   check('auth-long-name-header-no-overflow',
     await authEmpty.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
   check('auth-empty-trips-shows-reference-suggestions',
-    (await authEmpty.locator('#goi-y-lich-trinh .ts-badge-ref').first().innerText()).includes('MẪU THAM KHẢO') ||
-    (await authEmpty.locator('#goi-y-lich-trinh .ts-badge-ref').first().innerText()).includes('Mẫu tham khảo'));
+    (await authEmpty.locator('#goi-y-lich-trinh').innerText()).includes('Mẫu tham khảo'));
 
   // Preview does NOT call POST /me/trips
-  await authEmpty.locator('#goi-y-lich-trinh .ts-card .ts-btn-outline').first().click();
-  await authEmpty.waitForTimeout(200);
-  check('auth-preview-does-not-mutate-trips', postTripCalls === 0 && (await authEmpty.locator('.ts-detail-panel').isVisible()));
+  await authEmpty.locator('#goi-y-lich-trinh button', { hasText: /Xem lịch trình/i }).first().click();
+  await authEmpty.locator('#ts-preview-heading').waitFor({ state: 'visible', timeout: 5000 });
+  check('auth-preview-does-not-mutate-trips', postTripCalls === 0 && (await authEmpty.locator('#ts-preview-heading').isVisible()));
 
-  // Clicking "Bắt đầu lên kế hoạch" from a scrolled-down suggestions section scrolls smoothly back to the pre-filled form WITHOUT calling POST /me/trips yet
-  await authEmpty.evaluate(() => {
-    const scroller = document.querySelector('.tp-suggestions-scroll');
-    if (scroller) scroller.scrollTop = scroller.scrollHeight;
-  });
-  await authEmpty.locator('.ts-detail-panel .ts-btn-primary').click();
-  await authEmpty.waitForFunction(() => {
-    const scroller = document.querySelector('.tp-suggestions-scroll');
-    return !scroller || scroller.scrollTop <= 4;
-  }, { timeout: 3000 });
-  await authEmpty.waitForTimeout(150);
-  const prefill = await authEmpty.evaluate(() => {
-    const form = document.querySelector('.tp-create .tp-form');
-    const scroller = document.querySelector('.tp-suggestions-scroll');
-    const card = document.querySelector('.tp-create-card');
-    const cardRect = card?.getBoundingClientRect();
-    const destBtn = document.querySelector('#tp-new-destination');
-    return {
-      visible: Boolean(form),
-      name: form?.querySelector('input[name="name"]')?.value ?? '',
-      start: form?.querySelector('input[name="start_date"]')?.value ?? '',
-      end: form?.querySelector('input[name="end_date"]')?.value ?? '',
-      destinationLabel: destBtn?.textContent?.trim() ?? '',
-      scrollTop: scroller ? Math.round(scroller.scrollTop) : -1,
-      cardTop: cardRect ? Math.round(cardRect.top) : -999,
-      nameFocused: document.activeElement?.getAttribute('name') === 'name',
-    };
-  });
+  // Clicking "Bắt đầu lên kế hoạch" opens TripCreateDialog prefilled WITHOUT calling POST /me/trips
+  await authEmpty.locator('#ts-preview-heading').locator('xpath=ancestor::div[@role="region"]').getByRole('button', { name: /Bắt đầu lên kế hoạch/i }).click();
+  await authEmpty.locator('#trip-create-name').waitFor({ state: 'visible', timeout: 5000 });
+  const prefill = await authEmpty.evaluate(() => ({
+    name: document.getElementById('trip-create-name')?.value ?? '',
+    start: document.getElementById('trip-create-start')?.value ?? '',
+    end: document.getElementById('trip-create-end')?.value ?? '',
+  }));
   check('auth-start-plan-prefills-form-without-auto-creating',
-    prefill.visible &&
-    prefill.name.includes('Ninh Bình') &&
-    prefill.end > prefill.start &&
-    prefill.destinationLabel.includes('Ninh Bình') &&
-    prefill.scrollTop <= 20 &&
-    prefill.cardTop >= 40 &&
-    prefill.cardTop < 320 &&
-    prefill.nameFocused &&
-    postTripCalls === 0,
+    prefill.name.includes('Ninh Bình') && prefill.end > prefill.start && postTripCalls === 0,
     JSON.stringify({ ...prefill, postTripCalls }));
   await authEmpty.close();
 
-  // Authenticated WITH existing trip -> tabs clearly separate "Chuyến đi của tôi" and "Gợi ý lịch trình"
+  // Authenticated WITH existing trip -> Tier 1 shows trip card AND #goi-y-lich-trinh below
   const authHasTrips = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   authHasTrips.on('pageerror', e => pageErrors.push('authHasTrips:' + e.message));
   await setupMockApi(authHasTrips, {
@@ -636,14 +614,11 @@ try {
   });
   await authHasTrips.goto(BASE + '/chuyen-di#goi-y-lich-trinh', { waitUntil: 'networkidle' });
   await authHasTrips.locator('#goi-y-lich-trinh').waitFor({ timeout: 10000 });
-  await authHasTrips.waitForTimeout(250);
-  check('auth-existing-trips-hash-opens-suggestions-tab',
-    (await authHasTrips.locator('.tp-view-tab').nth(1).getAttribute('aria-selected')) === 'true');
+  await authHasTrips.getByTestId('trip-tab-draft').waitFor({ state: 'visible', timeout: 5000 });
+  check('auth-existing-trips-hash-shows-suggestions-and-preserves-trip',
+    (await authHasTrips.locator('[data-testid="trip-list-card"]').count()) === 1 &&
+    (await authHasTrips.locator('#goi-y-lich-trinh').isVisible()));
   await saveShot(authHasTrips, 'trips-auth-suggestions-1440');
-  await authHasTrips.locator('.tp-view-tab').nth(0).click();
-  await authHasTrips.waitForTimeout(250);
-  check('auth-existing-trips-mine-tab-preserves-trip',
-    (await authHasTrips.locator('.tp-view-tab').nth(0).getAttribute('aria-selected')) === 'true');
   await authHasTrips.close();
 
   // === 3. RESPONSIVE BREAKPOINTS (1024, 768, 375) LIGHT + DARK ===

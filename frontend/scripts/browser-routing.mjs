@@ -208,6 +208,22 @@ try {
     await expect(page.locator('main h1')).toBeVisible();
   });
 
+  await check('deep-link /chuyen-di/:tripId?ngay=:dayId renders guest view, reloads, and supports Back/Forward', async () => {
+    await goto('/kham-pha');
+    await screen('/kham-pha', 'Khám phá');
+    await goto('/chuyen-di/demo-trip-1?ngay=day-1');
+    await expect(page).toHaveURL(url => url.pathname === '/chuyen-di/demo-trip-1' && url.search === '?ngay=day-1');
+    await expect(page.locator('#goi-y-lich-trinh')).toBeVisible();
+    await expect(page.locator('#trip-auth-title')).toBeVisible();
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(page).toHaveURL(url => url.pathname === '/chuyen-di/demo-trip-1' && url.search === '?ngay=day-1');
+    await expect(page.locator('#goi-y-lich-trinh')).toBeVisible();
+    await page.goBack();
+    await screen('/kham-pha', 'Khám phá');
+    await page.goForward();
+    await expect(page).toHaveURL(url => url.pathname === '/chuyen-di/demo-trip-1' && url.search === '?ngay=day-1');
+  });
+
   await check('zero uncaught browser errors', async () => {
     assert.deepEqual(pageErrors, []);
   });

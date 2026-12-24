@@ -1,9 +1,12 @@
-import type { Resource } from "../../shared/api";
-import { Icon, SmoothCollapse } from "../../shared/ui";
-import { placeName, rowId } from "./TripMap";
-import { formatDateDayMonth, formatShortDayPillDate } from "./tripDateUtils";
+import type { Resource } from '../../shared/api';
+import { useAppPreferences } from '../../app/providers/AppPreferences';
+import { Button, Card, Icon } from '../../shared/ui';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../shared/ui/Collapsible';
+import { placeName, rowId } from './TripMap';
+import { formatDateDayMonth, formatDurationShort, formatShortDayPillDate } from './tripDateUtils';
+import { cn } from '../../shared/lib/cn';
 
-export type DaySummaryStatus = "idle" | "loading" | "loaded" | "error";
+export type DaySummaryStatus = 'idle' | 'loading' | 'loaded' | 'error';
 
 export interface DaySummaryCacheEntry {
   status: DaySummaryStatus;
@@ -18,14 +21,14 @@ export interface BatchCreateState {
   rangeKey: string;
   done: number;
   total: number;
-  status: "idle" | "running" | "error" | "reconciling";
+  status: 'idle' | 'running' | 'error' | 'reconciling';
   message?: string;
 }
 
 interface TripOverviewPanelProps {
   trip: Resource;
   days: Resource[];
-  daysStatus: "loading" | "error" | "ready";
+  daysStatus: 'loading' | 'error' | 'ready';
   expectedDates: string[];
   missingDates: string[];
   activeDayId: string;
@@ -41,21 +44,13 @@ interface TripOverviewPanelProps {
   onRetryDaySummary: (day: Resource) => void;
 }
 
-function formatDurationKnown(minutes: number): string {
-  if (minutes <= 0) return "0 phút";
-  if (minutes < 60) return `${minutes} phút`;
-  const hours = Math.floor(minutes / 60);
-  const rem = minutes % 60;
-  return rem ? `${hours}g ${rem}p` : `${hours} giờ`;
-}
-
 function summarizeDayItems(items: Resource[]) {
   let knownMinutes = 0;
   let unknownCount = 0;
   for (const item of items) {
     const raw = item.duration_minutes;
     const num = Number(raw);
-    if (raw === null || raw === undefined || raw === "" || !Number.isFinite(num) || num < 0) {
+    if (raw === null || raw === undefined || raw === '' || !Number.isFinite(num) || num < 0) {
       unknownCount += 1;
     } else {
       knownMinutes += num;
@@ -82,231 +77,226 @@ export function TripOverviewPanel({
   onSelectDay,
   onRetryDaySummary,
 }: TripOverviewPanelProps) {
+  const { locale, text } = useAppPreferences();
   const savedByDate = new Map<string, Resource>();
-  for (const d of days) {
-    savedByDate.set(String(d.date), d);
-  }
+  for (const d of days) savedByDate.set(String(d.date), d);
 
-  // Merge expected dates with any saved date that might fall outside (defensive)
   const timelineDates = Array.from(
-    new Set([...expectedDates, ...days.map((d) => String(d.date))]),
+    new Set([...expectedDates, ...days.map(d => String(d.date))]),
   ).sort((a, b) => a.localeCompare(b));
 
-  const isBatchRunning = batchState?.status === "running" || batchState?.status === "reconciling";
-  const hasMissing = daysStatus === "ready" && missingDates.length > 0;
-  const initButtonLabel = isBatchRunning
-    ? batchState?.status === "reconciling"
-      ? "Đang đối soát ngày…"
-      : `Đã tạo ${batchState.done}/${batchState.total} ngày…`
+  const isBatchRunning = batchState?.status === 'running' || batchState?.status === 'reconciling';
+  const hasMissing = daysStatus === 'ready' && missingDates.length > 0;
+  const initLabel = isBatchRunning
+    ? batchState?.status === 'reconciling'
+      ? text('Đang đối soát ngày…', 'Reconciling days…')
+      : text(`Đã tạo ${batchState.done}/${batchState.total} ngày…`, `Created ${batchState.done}/${batchState.total}…`)
     : days.length === 0
-      ? `Khởi tạo đủ ${expectedDates.length} ngày`
-      : `Tạo ${missingDates.length} ngày còn thiếu`;
+      ? text(`Khởi tạo đủ ${expectedDates.length} ngày`, `Initialize all ${expectedDates.length} days`)
+      : text(`Tạo ${missingDates.length} ngày còn thiếu`, `Create ${missingDates.length} missing days`);
 
   const tripBudget = Number(trip.budget ?? 0);
   const budgetLabel =
     trip.budget == null || !Number.isFinite(tripBudget) || tripBudget === 0
-      ? "Chưa đặt ngân sách"
-      : `${tripBudget.toLocaleString("vi-VN")} ${String(trip.currency ?? "VND")}`;
+      ? text('Chưa đặt ngân sách', 'No budget set')
+      : `${tripBudget.toLocaleString(locale === 'en' ? 'en-US' : 'vi-VN')} ${String(trip.currency ?? 'VND')}`;
 
   return (
-    <section className="tp-overview" aria-label="Tổng quan chuyến đi">
-      <div className="tp-overview-head">
-        <button
-          type="button"
-          className="tp-overview-toggle"
-          aria-expanded={expanded}
-          onClick={onToggleExpanded}
-        >
-          <span className="tp-overview-title-wrap">
-            <strong>Tổng quan chuyến đi</strong>
-            <span className="tp-overview-meta">
-              {daysStatus === "loading"
-                ? "Đang tải ngày…"
-                : daysStatus === "error"
-                  ? "Chưa tải được ngày"
-                  : `${days.length}/${expectedDates.length || days.length} ngày đã tạo`}
-              {" · "}
-              {budgetLabel}
-            </span>
-          </span>
-          <Icon
-            name="chevronDown"
-            size={16}
-            className={`tp-overview-chevron ${expanded ? "is-open" : ""}`}
-          />
-        </button>
+    <Card className="p-5">
+      <Collapsible open={expanded} onOpenChange={onToggleExpanded}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <CollapsibleTrigger asChild>
+            <Button variant="subtle" size="sm" className="justify-start gap-2 px-2">
+              <Icon
+                name="chevronDown"
+                size={16}
+                className={cn('transition-transform duration-150', expanded && 'rotate-180')}
+              />
+              <span className="font-bold text-[var(--color-heading)]">
+                {text('Tổng quan các ngày', 'Days overview')}
+              </span>
+              <span className="text-[13px] font-normal text-[var(--color-text-secondary)]">
+                {daysStatus === 'loading'
+                  ? text('Đang tải…', 'Loading…')
+                  : daysStatus === 'error'
+                    ? text('Chưa tải được ngày', 'Failed to load')
+                    : text(
+                        `${days.length}/${expectedDates.length || days.length} ngày`,
+                        `${days.length}/${expectedDates.length || days.length} days`,
+                      )}
+                {' · '}
+                {budgetLabel}
+              </span>
+            </Button>
+          </CollapsibleTrigger>
 
-        {hasMissing && (
-          <button
-            type="button"
-            className="tp-primary tp-overview-init-btn"
-            disabled={disabled || isBatchRunning}
-            onClick={onInitializeMissingDays}
+          {hasMissing && (
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={disabled || isBatchRunning}
+              onClick={onInitializeMissingDays}
+            >
+              <Icon name="plus" size={14} />
+              <span>{initLabel}</span>
+            </Button>
+          )}
+        </div>
+
+        {batchState?.message && (
+          <p
+            role={batchState.status === 'error' ? 'alert' : 'status'}
+            className={cn(
+              'm-0 mt-3 rounded-[12px] px-3 py-2 text-[13px] font-medium',
+              batchState.status === 'error'
+                ? 'bg-[var(--status-error-bg)] text-[var(--status-error-fg)]'
+                : 'bg-[var(--status-info-bg)] text-[var(--status-info-fg)]',
+            )}
           >
-            {initButtonLabel}
-          </button>
+            {batchState.message}
+          </p>
         )}
-      </div>
 
-      {batchState?.message && (
-        <p
-          className={`tp-overview-status ${batchState.status === "error" ? "is-error" : ""}`}
-          role={batchState.status === "error" ? "alert" : "status"}
-        >
-          {batchState.message}
-        </p>
-      )}
-
-      <SmoothCollapse open={expanded} durationMs={260}>
-        <div className="tp-overview-body">
-          {daysStatus === "loading" && (
-            <p className="tp-overview-hint" role="status">
-              Đang tải danh sách ngày đã lưu…
+        <CollapsibleContent className="pt-4">
+          {daysStatus === 'loading' && (
+            <p role="status" className="m-0 text-[13px] text-[var(--color-text-secondary)]">
+              {text('Đang tải danh sách ngày đã lưu…', 'Loading saved days…')}
             </p>
           )}
-
-          {daysStatus === "error" && (
-            <p className="tp-overview-hint is-error" role="alert">
-              Chưa tải được danh sách ngày. Dùng nút Thử lại bên dưới để tải lại trước khi khởi tạo ngày.
+          {daysStatus === 'error' && (
+            <p role="alert" className="m-0 text-[13px] text-[var(--status-error-fg)]">
+              {text(
+                'Chưa tải được danh sách ngày. Hãy thử lại trước khi khởi tạo ngày.',
+                'Could not load days. Please retry before initializing.',
+              )}
             </p>
           )}
-
-          {daysStatus === "ready" && (
-            <div className="tp-overview-grid">
+          {daysStatus === 'ready' && (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {timelineDates.map((isoDate, idx) => {
-                const savedDay = savedByDate.get(isoDate);
-                if (!savedDay) {
+                const saved = savedByDate.get(isoDate);
+                if (!saved) {
                   return (
                     <article
                       key={`planned-${isoDate}`}
-                      className="tp-overview-card is-unsaved"
                       data-testid="overview-unsaved-day"
                       data-date={isoDate}
+                      className="flex flex-col gap-2 rounded-[14px] border border-dashed border-[var(--color-border-control)] bg-[var(--color-surface-subtle)] p-3.5"
                     >
-                      <div className="tp-overview-card-top">
+                      <div className="flex items-start justify-between gap-2">
                         <div>
-                          <span className="tp-overview-day-label">
-                            Ngày {idx + 1} · {formatDateDayMonth(isoDate)}
-                          </span>
-                          <small>{formatShortDayPillDate(isoDate)}</small>
+                          <div className="text-[14px] font-bold text-[var(--color-heading)]">
+                            {text(`Ngày ${idx + 1}`, `Day ${idx + 1}`)} · {formatDateDayMonth(isoDate, locale)}
+                          </div>
+                          <div className="text-[12px] text-[var(--color-text-secondary)]">
+                            {formatShortDayPillDate(isoDate, locale)}
+                          </div>
                         </div>
-                        <span className="tp-overview-badge is-unsaved">
-                          Ngày dự kiến · Chưa tạo
+                        <span className="rounded-full bg-[var(--status-warning-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--status-warning-fg)]">
+                          {text('Chưa tạo', 'Unsaved')}
                         </span>
                       </div>
-                      <p className="tp-overview-card-empty">
-                        Khung ngày chưa được lưu trên hệ thống. Tạo ngày trước khi thêm địa điểm.
-                      </p>
-                      <button
-                        type="button"
-                        className="tp-overview-create-single"
+                      <Button
+                        variant="outline"
+                        size="sm"
                         disabled={disabled || isBatchRunning}
                         onClick={() => onCreateSingleDate(isoDate)}
                       >
-                        + Tạo ngày này
-                      </button>
+                        <Icon name="plus" size={14} />
+                        <span>{text('Tạo ngày này', 'Create this day')}</span>
+                      </Button>
                     </article>
                   );
                 }
 
-                const id = rowId(savedDay);
+                const id = rowId(saved);
                 const isActive = id === activeDayId;
                 const cached = daySummaries[id];
-                const status: DaySummaryStatus = isActive
-                  ? "loaded"
-                  : cached?.status ?? "idle";
-                const items = isActive ? activeDayItems : cached?.items ?? [];
-                const summary = summarizeDayItems(items);
+                const status: DaySummaryStatus = isActive ? 'loaded' : cached?.status ?? 'idle';
+                const dayItems = isActive ? activeDayItems : cached?.items ?? [];
+                const summary = summarizeDayItems(dayItems);
+                const knownLabel = formatDurationShort(summary.knownMinutes, locale);
 
                 return (
                   <article
                     key={id}
-                    className={`tp-overview-card is-saved ${isActive ? "is-active" : ""}`}
                     data-testid="overview-saved-day"
                     data-day-id={id}
                     data-date={isoDate}
-                  >
-                    <button
-                      type="button"
-                      className="tp-overview-card-btn"
-                      onClick={() => onSelectDay(savedDay)}
-                    >
-                      <div className="tp-overview-card-top">
-                        <div>
-                          <span className="tp-overview-day-label">
-                            Ngày {idx + 1} · {formatDateDayMonth(isoDate)}
-                          </span>
-                          <small>{formatShortDayPillDate(isoDate)}</small>
-                        </div>
-                        <span className={`tp-overview-badge ${isActive ? "is-active" : "is-saved"}`}>
-                          {isActive ? "Đang xem" : "Đã lưu"}
-                        </span>
-                      </div>
-
-                      {status === "loading" && (
-                        <p className="tp-overview-card-empty" role="status">
-                          Đang tải điểm dừng…
-                        </p>
-                      )}
-
-                      {status === "error" && (
-                        <p className="tp-overview-card-empty is-error">
-                          Không tải được điểm dừng ngày này.
-                        </p>
-                      )}
-
-                      {status === "idle" && (
-                        <p className="tp-overview-card-empty">
-                          Chưa tải tóm tắt điểm dừng.
-                        </p>
-                      )}
-
-                      {status === "loaded" && (
-                        <div className="tp-overview-card-stats">
-                          <span>
-                            {summary.count} điểm dừng
-                          </span>
-                          <span>
-                            {summary.count === 0
-                              ? "Chưa có lịch trình"
-                              : summary.unknownCount > 0 && summary.knownMinutes === 0
-                                ? "Thời lượng: Chưa xác định"
-                                : summary.unknownCount > 0
-                                  ? `${formatDurationKnown(summary.knownMinutes)} (+${summary.unknownCount} chưa xác định)`
-                                  : formatDurationKnown(summary.knownMinutes)}
-                          </span>
-                          {items.length > 0 && (
-                            <ul className="tp-overview-stops">
-                              {items.slice(0, 4).map((item) => (
-                                <li key={rowId(item)}>{placeName(item)}</li>
-                              ))}
-                              {items.length > 4 && (
-                                <li className="tp-overview-stops-more">
-                                  +{items.length - 4} điểm nữa
-                                </li>
-                              )}
-                            </ul>
-                          )}
-                        </div>
-                      )}
-                    </button>
-
-                    {status === "error" && (
-                      <button
-                        type="button"
-                        className="tp-overview-retry-btn"
-                        onClick={() => onRetryDaySummary(savedDay)}
-                      >
-                        Thử lại
-                      </button>
+                    className={cn(
+                      'flex flex-col gap-2 rounded-[14px] border p-3.5',
+                      isActive
+                        ? 'border-[var(--color-link)] bg-[var(--selection-bg)]'
+                        : 'border-[var(--color-border)] bg-[var(--color-surface)]',
                     )}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="text-[14px] font-bold text-[var(--color-heading)]">
+                          {text(`Ngày ${idx + 1}`, `Day ${idx + 1}`)} · {formatDateDayMonth(isoDate, locale)}
+                        </div>
+                        <div className="text-[12px] text-[var(--color-text-secondary)]">
+                          {formatShortDayPillDate(isoDate, locale)}
+                        </div>
+                      </div>
+                      <span
+                        className={cn(
+                          'rounded-full px-2 py-0.5 text-[11px] font-semibold',
+                          isActive
+                            ? 'bg-[var(--color-link)] text-[var(--color-surface)]'
+                            : 'bg-[var(--color-surface-subtle)] text-[var(--color-text-secondary)]',
+                        )}
+                      >
+                        {isActive ? text('Đang xem', 'Active') : text('Đã lưu', 'Saved')}
+                      </span>
+                    </div>
+
+                    {status === 'loading' && (
+                      <p role="status" className="m-0 text-[12px] text-[var(--color-text-secondary)]">
+                        {text('Đang tải điểm dừng…', 'Loading stops…')}
+                      </p>
+                    )}
+                    {status === 'error' && (
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[12px] text-[var(--status-error-fg)]">
+                          {text('Không tải được điểm dừng.', 'Could not load stops.')}
+                        </span>
+                        <Button variant="outline" size="sm" onClick={() => onRetryDaySummary(saved)}>
+                          {text('Thử lại', 'Retry')}
+                        </Button>
+                      </div>
+                    )}
+                    {status === 'loaded' && (
+                      <div className="flex flex-col gap-1 text-[13px] text-[var(--color-text-primary)]">
+                        <span className="font-medium">
+                          {text(`${summary.count} điểm dừng`, `${summary.count} stops`)}
+                          {summary.count > 0 && knownLabel ? ` · ${knownLabel}` : ''}
+                        </span>
+                        {dayItems.length > 0 && (
+                          <ul className="m-0 list-none p-0 text-[12px] text-[var(--color-text-secondary)]">
+                            {dayItems.slice(0, 3).map(it => (
+                              <li key={rowId(it)} className="truncate">
+                                • {placeName(it)}
+                              </li>
+                            ))}
+                            {dayItems.length > 3 && (
+                              <li>+{dayItems.length - 3} {text('điểm nữa', 'more')}</li>
+                            )}
+                          </ul>
+                        )}
+                      </div>
+                    )}
+
+                    <Button variant="outline" size="sm" className="mt-auto" onClick={() => onSelectDay(saved)}>
+                      {text('Mở ngày này', 'Open day')}
+                    </Button>
                   </article>
                 );
               })}
             </div>
           )}
-        </div>
-      </SmoothCollapse>
-    </section>
+        </CollapsibleContent>
+      </Collapsible>
+    </Card>
   );
 }

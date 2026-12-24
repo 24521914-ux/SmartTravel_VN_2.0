@@ -450,7 +450,8 @@
     .st-toast-enter,
     .st-toast-exit,
     .st-skeleton,
-    .st-tab-trigger[data-state="active"]::after {
+    .st-tab-trigger[data-state="active"]::after,
+    [data-slot="collapsible-content"] {
       animation: none;
     }
     .st-nav-item-underline::after {

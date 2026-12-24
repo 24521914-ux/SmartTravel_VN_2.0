@@ -19,6 +19,12 @@ export class TravelClient {
   read<T = Resource>(service: ServiceName, path: string): Promise<T> {
     return this.api.request<T>(service, `/api/v1${path}`);
   }
+  readWithMeta<T = Resource>(
+    service: ServiceName,
+    path: string,
+  ): Promise<{ data: T; headers: Headers; status: number }> {
+    return this.api.requestWithMeta<T>(service, `/api/v1${path}`);
+  }
   async readAll(service: ServiceName, path: string): Promise<Page> {
     const items: Resource[] = [];
     const seen = new Set<string>();

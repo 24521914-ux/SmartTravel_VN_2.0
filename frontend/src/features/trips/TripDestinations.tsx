@@ -1,85 +1,228 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import type { Resource, TravelClient } from '../../shared/api';
-import { RoundedSelect } from '../../shared/ui';
+import { useAppPreferences } from '../../app/providers/AppPreferences';
 import { useToast } from '../../app/providers/ToastProvider';
+import { Button, Card, FormField, Icon, Input } from '../../shared/ui';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '../../shared/ui/Select';
 
-interface Props { travel: TravelClient; trip: Resource; busy: boolean; onChanged: () => Promise<unknown> }
-const id = (row: Resource) => String(row.segment_id ?? row.destination_id ?? row.trip_id ?? row.id);
+interface Props {
+  travel: TravelClient;
+  trip: Resource;
+  busy: boolean;
+  onChanged: () => Promise<unknown>;
+}
+
+const idOf = (row: Resource) => String(row.segment_id ?? row.destination_id ?? row.trip_id ?? row.id ?? '');
 
 export function TripDestinations({ travel, trip, busy, onChanged }: Props) {
+  const { text } = useAppPreferences();
   const { showToast } = useToast();
   const [segments, setSegments] = useState<Resource[]>([]);
   const [destinations, setDestinations] = useState<Resource[]>([]);
   const [editing, setEditing] = useState<Resource | null>(null);
+  const [selectedDest, setSelectedDest] = useState('');
+  const [startDate, setStartDate] = useState(String(trip.start_date ?? ''));
+  const [endDate, setEndDate] = useState(String(trip.end_date ?? ''));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const tripId = id(trip);
+  const tripId = idOf(trip);
 
   async function load() {
     setError('');
     try {
       const [rows, available] = await Promise.all([
-        travel.readAll('trip', `/trips/${tripId}/destinations`), travel.readAll('catalog', '/destinations')
+        travel.readAll('trip', `/trips/${tripId}/destinations`),
+        travel.readAll('catalog', '/destinations'),
       ]);
-      setSegments(rows.items); setDestinations(available.items);
-    } catch (error) { setError((error as Error).message); }
+      setSegments(rows.items);
+      setDestinations(available.items);
+    } catch (err) {
+      setError((err as Error).message);
+    }
   }
-  useEffect(() => { void load(); }, [travel, tripId, trip.version]);
 
-  async function save(event: FormEvent<HTMLFormElement>) {
+  useEffect(() => {
+    void load();
+  }, [travel, tripId, trip.version]);
+
+  useEffect(() => {
+    setSelectedDest(String(editing?.destination_id ?? ''));
+    setStartDate(String(editing?.start_date ?? trip.start_date ?? ''));
+    setEndDate(String(editing?.end_date ?? trip.end_date ?? ''));
+  }, [editing, trip.start_date, trip.end_date]);
+
+  async function save(event: FormEvent) {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
+    if (!selectedDest) {
+      setError(text('Vui lòng chọn điểm đến.', 'Please select a destination.'));
+      return;
+    }
     setSaving(true);
     try {
-      await travel.mutate('trip', `/trips/${tripId}/destinations${editing ? `/${id(editing)}` : ''}`, {
-        destination_id: form.get('destination'), start_date: form.get('start'), end_date: form.get('end')
-      }, editing ? 'PATCH' : 'POST', Number(trip.version));
-      setEditing(null); await onChanged(); await load();
-      showToast('Đã lưu chặng điểm đến.', 'success');
-    } catch (error) { showToast((error as Error).message, 'error'); }
-    finally { setSaving(false); }
+      await travel.mutate(
+        'trip',
+        `/trips/${tripId}/destinations${editing ? `/${idOf(editing)}` : ''}`,
+        { destination_id: selectedDest, start_date: startDate, end_date: endDate },
+        editing ? 'PATCH' : 'POST',
+        Number(trip.version),
+      );
+      setEditing(null);
+      await onChanged();
+      await load();
+      showToast(text('Đã lưu chặng điểm đến.', 'Destination segment saved.'), 'success');
+    } catch (err) {
+      showToast((err as Error).message, 'error');
+    } finally {
+      setSaving(false);
+    }
   }
 
-  async function open(segment: Resource) {
+  async function openEdit(segment: Resource) {
     setSaving(true);
-    try { setEditing(await travel.read('trip', `/trips/${tripId}/destinations/${id(segment)}`)); }
-    catch (error) { showToast((error as Error).message, 'error'); }
-    finally { setSaving(false); }
+    try {
+      setEditing(await travel.read('trip', `/trips/${tripId}/destinations/${idOf(segment)}`));
+    } catch (err) {
+      showToast((err as Error).message, 'error');
+    } finally {
+      setSaving(false);
+    }
   }
+
   async function remove(segment: Resource) {
     setSaving(true);
     try {
-      await travel.mutate('trip', `/trips/${tripId}/destinations/${id(segment)}`, undefined, 'DELETE', Number(trip.version));
-      if (editing && id(editing) === id(segment)) setEditing(null);
-      await onChanged(); await load();
-    } catch (error) { showToast((error as Error).message, 'error'); }
-    finally { setSaving(false); }
+      await travel.mutate(
+        'trip',
+        `/trips/${tripId}/destinations/${idOf(segment)}`,
+        undefined,
+        'DELETE',
+        Number(trip.version),
+      );
+      if (editing && idOf(editing) === idOf(segment)) setEditing(null);
+      await onChanged();
+      await load();
+    } catch (err) {
+      showToast((err as Error).message, 'error');
+    } finally {
+      setSaving(false);
+    }
   }
 
-  return <section aria-label="Chặng điểm đến" className="travel-panel">
-    <h3>Chặng điểm đến</h3>
-    {error && <p role="alert">{error} <button type="button" onClick={() => void load()}>Thử lại</button></p>}
-    <form key={editing ? id(editing) : 'new'} onSubmit={save} className="form-grid">
-      <div className="tp-field">
-        <label htmlFor="tp-segment-dest">Điểm đến của chặng</label>
-        <RoundedSelect
-          id="tp-segment-dest"
-          name="destination"
-          label="Điểm đến của chặng"
-          required
-          defaultValue={String(editing?.destination_id ?? '')}
-          placeholder="Chọn điểm đến"
-          options={[
-            { value: '', label: 'Chọn điểm đến' },
-            ...destinations.map(row => ({ value: id(row), label: String(row.name) })),
-          ]}
-        />
+  return (
+    <Card className="p-5">
+      <div className="flex flex-col gap-4">
+        <div className="flex items-center gap-2">
+          <Icon name="pin" size={18} className="text-[var(--color-link)]" />
+          <h3 className="m-0 text-[16px] leading-[24px] font-bold text-[var(--color-heading)]">
+            {text('Chặng điểm đến', 'Destination segments')}
+          </h3>
+        </div>
+
+        {error && (
+          <div role="alert" className="flex flex-wrap items-center gap-2 rounded-[12px] bg-[var(--status-error-bg)] px-3 py-2 text-[13px] text-[var(--status-error-fg)]">
+            <span>{error}</span>
+            <Button variant="outline" size="sm" onClick={() => void load()}>
+              {text('Thử lại', 'Retry')}
+            </Button>
+          </div>
+        )}
+
+        <form onSubmit={e => void save(e)} className="grid grid-cols-1 gap-3 sm:grid-cols-4 sm:items-end">
+          <FormField id="tp-segment-dest" label={text('Điểm đến', 'Destination')} className="sm:col-span-2">
+            <Select value={selectedDest} onValueChange={setSelectedDest}>
+              <SelectTrigger id="tp-segment-dest" aria-label={text('Điểm đến của chặng', 'Segment destination')}>
+                <SelectValue placeholder={text('Chọn điểm đến', 'Choose destination')} />
+              </SelectTrigger>
+              <SelectContent>
+                {destinations.map(row => {
+                  const id = idOf(row);
+                  if (!id) return null;
+                  return (
+                    <SelectItem key={id} value={id}>
+                      {String(row.name_vi ?? row.name ?? id)}
+                    </SelectItem>
+                  );
+                })}
+              </SelectContent>
+            </Select>
+          </FormField>
+
+          <FormField id="tp-segment-start" label={text('Từ ngày', 'Start')}>
+            <Input
+              id="tp-segment-start"
+              type="date"
+              min={String(trip.start_date ?? '')}
+              max={String(trip.end_date ?? '')}
+              value={startDate}
+              onChange={e => setStartDate(e.target.value)}
+              required
+            />
+          </FormField>
+
+          <FormField id="tp-segment-end" label={text('Đến ngày', 'End')}>
+            <Input
+              id="tp-segment-end"
+              type="date"
+              min={String(trip.start_date ?? '')}
+              max={String(trip.end_date ?? '')}
+              value={endDate}
+              onChange={e => setEndDate(e.target.value)}
+              required
+            />
+          </FormField>
+
+          <div className="flex flex-wrap gap-2 sm:col-span-4">
+            <Button type="submit" variant="secondary" size="sm" disabled={busy || saving}>
+              {editing
+                ? text('Lưu chặng điểm đến', 'Save segment')
+                : text('Thêm chặng điểm đến', 'Add segment')}
+            </Button>
+            {editing && (
+              <Button type="button" variant="outline" size="sm" onClick={() => setEditing(null)}>
+                {text('Hủy sửa', 'Cancel')}
+              </Button>
+            )}
+          </div>
+        </form>
+
+        {segments.length === 0 ? (
+          <p className="m-0 text-[13px] text-[var(--color-text-secondary)]">
+            {text('Chưa có chặng điểm đến nào.', 'No destination segments yet.')}
+          </p>
+        ) : (
+          <div className="flex flex-col gap-2">
+            {segments.map(row => {
+              const destName = String(
+                destinations.find(d => idOf(d) === String(row.destination_id))?.name ?? row.destination_id,
+              );
+              return (
+                <div
+                  key={idOf(row)}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-3 py-2"
+                >
+                  <span className="text-[14px] text-[var(--color-text-primary)]">
+                    <strong>{destName}</strong> · {String(row.start_date)} – {String(row.end_date)}
+                  </span>
+                  <div className="flex gap-2">
+                    <Button variant="outline" size="sm" disabled={busy || saving} onClick={() => void openEdit(row)}>
+                      {text('Sửa', 'Edit')}
+                    </Button>
+                    <Button variant="subtle" size="sm" disabled={busy || saving} onClick={() => void remove(row)}>
+                      {text('Xóa', 'Delete')}
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
-      <label>Từ ngày<input name="start" type="date" min={String(trip.start_date)} max={String(trip.end_date)} defaultValue={String(editing?.start_date ?? trip.start_date)} required /></label>
-      <label>Đến ngày<input name="end" type="date" min={String(trip.start_date)} max={String(trip.end_date)} defaultValue={String(editing?.end_date ?? trip.end_date)} required /></label>
-      <button type="submit" disabled={busy || saving}>{editing ? 'Lưu chặng điểm đến' : 'Thêm chặng điểm đến'}</button>
-      {editing && <button type="button" onClick={() => setEditing(null)}>Hủy sửa chặng</button>}
-    </form>
-    {segments.map(row => <article key={id(row)}><p>{String(destinations.find(destination => id(destination) === String(row.destination_id))?.name ?? row.destination_id)} · {String(row.start_date)} — {String(row.end_date)}</p><button type="button" disabled={busy || saving} onClick={() => void open(row)}>Sửa chặng điểm đến</button><button type="button" disabled={busy || saving} onClick={() => void remove(row)}>Xóa chặng điểm đến</button></article>)}
-  </section>;
+    </Card>
+  );
 }

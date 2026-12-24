@@ -7,7 +7,7 @@ import { Button } from '../shared/ui/Button';
 import { Icon } from '../shared/ui/Icon';
 import { travelClient, apiClient, tokenStore } from '../api/session';
 import type { Resource } from '../shared/api';
-import { isSection, resolveRoute, SECTION_PATHS } from './routes';
+import { isSection, resolveRoute, SECTION_PATHS, type ResolvedRoute } from './routes';
 import { aiEnabled } from '../shared/config/features';
 import { prefetchMyTrips } from '../features/trips/tripPrefetch';
 import {
@@ -16,11 +16,13 @@ import {
   type TripSuggestionTemplate,
 } from '../features/trips/TripSuggestionsSection';
 import '../features/collections/collections.css';
-const preloadTripPlanner = () => import('../features/trips/TripPlanner');
+const preloadTripList = () => import('../features/trips/TripListPage');
+const preloadTripWorkspace = () => import('../features/trips/TripWorkspacePage');
 const RecommendationSection = lazy(() => import('../features/recommendations/RecommendationSection').then(m => ({ default: m.RecommendationSection })));
 const MapPanel = lazy(() => import('../features/places/MapPanel').then(m => ({ default: m.MapPanel })));
 const CollectionsPanel = lazy(() => import('../features/collections/CollectionsPanel').then(m => ({ default: m.CollectionsPanel })));
-const TripPlanner = lazy(() => preloadTripPlanner().then(m => ({ default: m.TripPlanner })));
+const TripListPage = lazy(() => preloadTripList().then(m => ({ default: m.TripListPage })));
+const TripWorkspacePage = lazy(() => preloadTripWorkspace().then(m => ({ default: m.TripWorkspacePage })));
 const NotificationPanel = lazy(() => import('../features/notifications/NotificationPanel').then(m => ({ default: m.NotificationPanel })));
 const AccountPanel = lazy(() => import('../features/account/AccountPanel').then(m => ({ default: m.AccountPanel })));
 const BusinessPortal = lazy(() => import('../features/businesses/BusinessPortal').then(m => ({ default: m.BusinessPortal })));
@@ -113,7 +115,7 @@ export function AppContent() {
   const { isAuthenticated, isLoading: authLoading, user } = useAuth();
   const { locale, text } = useAppPreferences();
   const { showToast } = useToast();
-  const [routeState, setRouteState] = useState(() => resolveRoute(window.location));
+  const [routeState, setRouteState] = useState<ResolvedRoute>(() => resolveRoute(window.location));
   const activeSection = routeState.section;
   const resolvedSearch = routeState.canonicalUrl
     ? new URL(routeState.canonicalUrl, window.location.origin).search
@@ -150,9 +152,31 @@ export function AppContent() {
     }
     setIsMenuOpen(false);
     startTransition(() => {
-      setRouteState({ section, canonicalUrl: path });
+      setRouteState({ section, canonicalUrl: path, tripId: null, dayId: null });
       window.scrollTo({ top: 0, behavior: 'instant' });
     });
+  }
+
+  function handleOpenTrip(tripId: string, dayId?: string | null) {
+    const query = dayId ? `?ngay=${encodeURIComponent(dayId)}` : '';
+    const path = `${SECTION_PATHS['Chuyến đi']}/${encodeURIComponent(tripId)}${query}`;
+    if (window.location.pathname + window.location.search + window.location.hash !== path) {
+      window.history.pushState(null, '', path);
+    }
+    setIsMenuOpen(false);
+    startTransition(() => {
+      setRouteState({ section: 'Chuyến đi', canonicalUrl: path, tripId, dayId: dayId ?? null });
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    });
+  }
+
+  function handleDayUrlSync(dayId: string | null) {
+    if (!routeState.tripId) return;
+    const query = dayId ? `?ngay=${encodeURIComponent(dayId)}` : '';
+    const nextUrl = `${SECTION_PATHS['Chuyến đi']}/${encodeURIComponent(routeState.tripId)}${query}`;
+    if (window.location.pathname + window.location.search !== nextUrl) {
+      window.history.replaceState(null, '', nextUrl);
+    }
   }
 
   function handleNavigateToTripSuggestions() {
@@ -163,7 +187,7 @@ export function AppContent() {
     setIsMenuOpen(false);
     setTripSuggestionsToken(n => n + 1);
     startTransition(() => {
-      setRouteState({ section: 'Chuyến đi', canonicalUrl: target });
+      setRouteState({ section: 'Chuyến đi', canonicalUrl: target, tripId: null, dayId: null });
     });
   }
 
@@ -186,7 +210,8 @@ export function AppContent() {
 
   useEffect(() => {
     if (activeSection === 'Chuyến đi' && tokenStore.get()) {
-      void preloadTripPlanner();
+      void preloadTripList();
+      void preloadTripWorkspace();
       void prefetchMyTrips(travelClient).catch(() => {});
     }
   }, [activeSection]);
@@ -209,6 +234,7 @@ export function AppContent() {
     }
   }, [activeSection, isAuthenticated, authLoading, tripSuggestionsToken]);
 
+  const isTripWorkspace = activeSection === 'Chuyến đi' && isAuthenticated && Boolean(routeState.tripId);
   const isTripStudio = activeSection === 'Chuyến đi' && isAuthenticated;
   const isAccountSettings = activeSection === 'Tài khoản' && isAuthenticated;
   const isBackOffice = activeSection === 'Doanh nghiệp' || activeSection === 'Quản trị';
@@ -295,36 +321,47 @@ export function AppContent() {
         )}
 
         {activeSection === 'Chuyến đi' && (
-            authLoading ? <p role="status">{text('Đang kiểm tra đăng nhập...', 'Checking your account...')}</p> : !isAuthenticated ? (
-            <AuthGate
-              headingId="trip-auth-title"
-              visualHeadingId="trip-auth-visual-title"
-              eyebrow={text('HÀNH TRÌNH CỦA BẠN', 'YOUR NEXT JOURNEY')}
-              title={text('Mỗi chuyến đi đáng nhớ bắt đầu từ một kế hoạch.', 'Every memorable trip starts with a plan.')}
-              description={text('Đăng nhập để tạo lịch trình riêng, lưu những điểm muốn ghé và tiếp tục sắp xếp chuyến đi bất cứ lúc nào.', 'Sign in to build an itinerary, save places you want to visit, and keep planning whenever you’re ready.')}
-              ctaLabel={text('Đăng nhập để tạo chuyến đi', 'Sign in to plan a trip')}
-              note={text('Lịch trình được lưu trong tài khoản của bạn.', 'Your itineraries stay saved to your account.')}
-              onSignIn={() => handleNavigate('Tài khoản')}
-              imageSrc="/images/editorial/ha-long.webp"
-              imageAlt={text('Các đảo đá vôi trên mặt nước xanh ở Vịnh Hạ Long.', 'Limestone islands rising from the water in Ha Long Bay.')}
-              locationLabel={text('Vịnh Hạ Long · Việt Nam', 'Ha Long Bay · Vietnam')}
-              photoLabel={text('CẢM HỨNG DU LỊCH', 'TRAVEL INSPIRATION')}
-              visualEyebrow={text('ĐIỀU GÌ ĐANG GỌI BẠN LÊN ĐƯỜNG?', 'WHERE WILL THE ROAD TAKE YOU?')}
-              visualTitle={text('Một nơi mới. Một câu chuyện của riêng bạn.', 'A new place. A story of your own.')}
-              visualSubtitle={text('Gom những điểm muốn đến thành hành trình mang dấu ấn riêng.', 'Bring the places you want to see together in a journey that feels like yours.')}
-            >
+          authLoading ? <p role="status">{text('Đang kiểm tra đăng nhập...', 'Checking your account...')}</p> : !isAuthenticated ? (
+            <div className="flex flex-col gap-6">
               <TripSuggestionsSection
                 isAuthenticated={false}
                 isEmptyTrips
                 onStartPlan={handleGuestStartFromTemplate}
               />
-            </AuthGate>
+              <AuthGate
+                headingId="trip-auth-title"
+                visualHeadingId="trip-auth-visual-title"
+                eyebrow={text('HÀNH TRÌNH CỦA BẠN', 'YOUR NEXT JOURNEY')}
+                title={text('Mỗi chuyến đi đáng nhớ bắt đầu từ một kế hoạch.', 'Every memorable trip starts with a plan.')}
+                description={text('Đăng nhập để tạo lịch trình riêng, lưu những điểm muốn ghé và tiếp tục sắp xếp chuyến đi bất cứ lúc nào.', 'Sign in to build an itinerary, save places you want to visit, and keep planning whenever you’re ready.')}
+                ctaLabel={text('Đăng nhập để tạo chuyến đi', 'Sign in to plan a trip')}
+                note={text('Lịch trình được lưu trong tài khoản của bạn.', 'Your itineraries stay saved to your account.')}
+                onSignIn={() => handleNavigate('Tài khoản')}
+                imageSrc="/images/editorial/ha-long.webp"
+                imageAlt={text('Các đảo đá vôi trên mặt nước xanh ở Vịnh Hạ Long.', 'Limestone islands rising from the water in Ha Long Bay.')}
+                locationLabel={text('Vịnh Hạ Long · Việt Nam', 'Ha Long Bay · Vietnam')}
+                photoLabel={text('CẢM HỨNG DU LỊCH', 'TRAVEL INSPIRATION')}
+                visualEyebrow={text('ĐIỀU GÌ ĐANG GỌI BẠN LÊN ĐƯỜNG?', 'WHERE WILL THE ROAD TAKE YOU?')}
+                visualTitle={text('Một nơi mới. Một câu chuyện của riêng bạn.', 'A new place. A story of your own.')}
+                visualSubtitle={text('Gom những điểm muốn đến thành hành trình mang dấu ấn riêng.', 'Bring the places you want to see together in a journey that feels like yours.')}
+              />
+            </div>
+          ) : routeState.tripId ? (
+            <TripWorkspacePage
+              key={`${user?.user_id}:${routeState.tripId}`}
+              travel={travelClient}
+              tripId={routeState.tripId}
+              initialDayId={routeState.dayId}
+              suggestedPlace={suggestedPlace}
+              onBackToTrips={() => handleNavigate('Chuyến đi')}
+              onDayUrlSync={handleDayUrlSync}
+            />
           ) : (
-            <TripPlanner
+            <TripListPage
               key={user?.user_id}
               travel={travelClient}
-              suggestedPlace={suggestedPlace}
-              suggestionsFocusToken={tripSuggestionsToken}
+              onOpenTrip={id => handleOpenTrip(id)}
+              focusSuggestionsToken={tripSuggestionsToken}
             />
           )
         )}
@@ -387,8 +424,8 @@ export function AppContent() {
         </Suspense>
       </main>
 
-      {/* Global Footer (hidden on Trip Studio, Account Settings, and BackOffice routes) */}
-      {!isTripStudio && !isAccountSettings && !isBackOffice && <AppFooter onNavigate={handleNavigate} />}
+      {/* Global Footer (hidden on Trip Workspace, Account Settings, and BackOffice routes) */}
+      {!isTripWorkspace && !isAccountSettings && !isBackOffice && <AppFooter onNavigate={handleNavigate} />}
     </div>
   );
 }

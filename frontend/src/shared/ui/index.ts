@@ -14,5 +14,4 @@ export * from './Badge';
 export * from './RoundedSelect';
 export * from './ShortId';
 export * from './ProtectedImage';
-export * from './SmoothCollapse';
 export * from './usePressGlass';

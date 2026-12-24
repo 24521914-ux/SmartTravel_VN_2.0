@@ -53,9 +53,30 @@ async function action(method, path, trigger, status = 200) {
   return { data, request: response.request().postDataJSON() };
 }
 async function navigate(name) {
-  const button = page.getByRole('navigation').getByRole('button', { name, exact: true });
-  if (!await button.isVisible()) await page.locator('.more-toggle').click();
-  await button.click(); await idle();
+  if (name === 'Bản đồ') {
+    await page.getByRole('contentinfo').getByRole('button', { name: 'Bản đồ du lịch', exact: true }).click();
+    await idle();
+    await page.getByRole('heading', { name, exact: true, level: 1 }).waitFor();
+    return;
+  }
+  const primary = new Set(['Khám phá', 'Gợi ý', 'Chuyến đi', 'Bộ sưu tập']);
+  if (primary.has(name)) {
+    const button = page.locator('header nav').getByRole('button', { name, exact: true });
+    if (await button.isVisible()) await button.click();
+    else {
+      await page.getByRole('button', { name: 'Mở menu', exact: true }).click();
+      await page.locator('#mobile-navigation-sheet').getByRole('button', { name, exact: true }).click();
+    }
+  } else {
+    const avatar = page.getByTestId('header-avatar-menu');
+    if (await avatar.isVisible()) {
+      await avatar.click();
+      await page.getByRole('menuitem', { name, exact: true }).click();
+    } else if (name === 'Tài khoản') {
+      await page.getByRole('banner').getByRole('button', { name: 'Đăng nhập tài khoản', exact: true }).click();
+    }
+  }
+  await idle();
   if (name === 'Tài khoản') await page.locator('.account-panel-container').waitFor();
   else if (name !== 'Khám phá') await page.getByRole('heading', { name, exact: true, level: 1 }).waitFor();
 }
@@ -64,12 +85,14 @@ async function login(alias) {
   await page.getByLabel('Email', { exact: true }).first().fill(`fixture-${alias}@example.invalid`);
   await page.getByLabel('Mật khẩu', { exact: true }).fill(password);
   await page.locator('form').getByRole('button', { name: 'Đăng nhập', exact: true }).click();
-  await page.getByRole('button', { name: 'Đăng xuất khỏi hệ thống', exact: true }).waitFor();
+  await page.getByTestId('header-avatar-menu').waitFor();
   await idle();
 }
 async function logout() {
-  await page.getByRole('button', { name: 'Đăng xuất khỏi hệ thống', exact: true }).click();
-  await page.getByRole('banner').getByRole('button', { name: 'Đăng nhập', exact: true }).waitFor(); await idle();
+  await page.getByTestId('header-avatar-menu').click();
+  await page.getByRole('menuitem', { name: 'Đăng xuất', exact: true }).click();
+  await page.getByRole('banner').getByRole('button', { name: 'Đăng nhập tài khoản', exact: true }).waitFor();
+  await idle();
 }
 const button = (name, scope = page) => scope.getByRole('button', { name, exact: true });
 const article = name => page.locator('article').filter({ has: page.getByRole('heading', { name, exact: true }) });

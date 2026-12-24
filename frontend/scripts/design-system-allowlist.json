@@ -16,9 +16,6 @@
     "src/features/recommendations/AdminRankingDashboard.tsx",
     "src/features/recommendations/admin-ranking.css",
     "src/features/recommendations/recommendations.css",
-    "src/features/trips/TripMap.tsx",
-    "src/features/trips/trip-planner.css",
-    "src/features/trips/trip-suggestions.css",
     "src/shared/media/normalizeImageForUpload.ts",
     "src/shared/styles/app.css",
     "src/shared/styles/cinematic.css",
@@ -51,13 +48,7 @@
     "src/features/recommendations/AdminRankingDashboard.tsx",
     "src/features/recommendations/RecommendationCard.tsx",
     "src/features/recommendations/RecommendationFilters.tsx",
-    "src/features/recommendations/RecommendationSection.tsx",
-    "src/features/trips/TripCreateForm.tsx",
-    "src/features/trips/TripDestinations.tsx",
-    "src/features/trips/TripMap.tsx",
-    "src/features/trips/TripOverviewPanel.tsx",
-    "src/features/trips/TripPlanner.tsx",
-    "src/features/trips/TripSuggestionsSection.tsx"
+    "src/features/recommendations/RecommendationSection.tsx"
   ],
   "playfair": [
     "src/features/collections/collections.css",
@@ -72,7 +63,6 @@
     "src/features/places/map-panel.css",
     "src/features/recommendations/recommendations.css",
     "src/features/trips/integration-layout.css",
-    "src/features/trips/trip-planner.css",
     "src/shared/styles/app.css",
     "src/shared/styles/cinematic.css",
     "src/shared/styles/components.css",
