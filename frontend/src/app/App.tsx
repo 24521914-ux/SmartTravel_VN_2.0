@@ -27,6 +27,10 @@ const AccountPanel = lazy(() => import('../features/account/AccountPanel').then(
 const BusinessPortal = lazy(() => import('../features/businesses/BusinessPortal').then(m => ({ default: m.BusinessPortal })));
 const ContributionsPanel = lazy(() => import('../features/contributions/ContributionsPanel').then(m => ({ default: m.ContributionsPanel })));
 const AdminWorkspace = lazy(() => import('../features/moderation/AdminWorkspace').then(m => ({ default: m.AdminWorkspace })));
+const DesignSystemPlayground =
+  import.meta.env.DEV || import.meta.env.VITE_SHOW_DS_PLAYGROUND === 'true'
+    ? lazy(() => import('../features/design-system/DesignSystemPlayground').then(m => ({ default: m.DesignSystemPlayground })))
+    : null;
 
 function GuestPublicCollectionLookup() {
   const { text } = useAppPreferences();
@@ -100,6 +104,13 @@ function GuestPublicCollectionLookup() {
 }
 
 export function AppContent() {
+  if (DesignSystemPlayground && window.location.pathname === '/__design-system') {
+    return (
+      <Suspense fallback={<p role="status">Loading design system...</p>}>
+        <DesignSystemPlayground />
+      </Suspense>
+    );
+  }
   const { isAuthenticated, isLoading: authLoading, user } = useAuth();
   const { locale, text } = useAppPreferences();
   const { showToast } = useToast();

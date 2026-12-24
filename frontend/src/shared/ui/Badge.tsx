@@ -1,41 +1,33 @@
 import { type ReactNode } from 'react';
+import { cva, type VariantProps } from 'class-variance-authority';
+import { cn } from '../lib/cn';
 
-export interface BadgeProps {
-  variant?: 'primary' | 'secondary' | 'accent' | 'success' | 'warning' | 'danger' | 'neutral';
+export const badgeVariants = cva(
+  'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[12px] leading-[18px] font-semibold whitespace-nowrap',
+  {
+    variants: {
+      variant: {
+        primary: 'bg-[var(--selection-bg)] text-[var(--selection-fg)]',
+        secondary: 'bg-[var(--selection-bg)] text-[var(--selection-fg)]',
+        info: 'bg-[var(--status-info-bg)] text-[var(--status-info-fg)]',
+        accent: 'bg-[var(--status-warning-bg)] text-[var(--status-warning-fg)]',
+        success: 'bg-[var(--status-success-bg)] text-[var(--status-success-fg)]',
+        warning: 'bg-[var(--status-warning-bg)] text-[var(--status-warning-fg)]',
+        danger: 'bg-[var(--status-error-bg)] text-[var(--status-error-fg)]',
+        neutral: 'bg-[var(--color-surface-subtle)] text-[var(--color-text-secondary)] border border-[var(--color-border)]',
+      },
+    },
+    defaultVariants: {
+      variant: 'neutral',
+    },
+  },
+);
+
+export interface BadgeProps extends VariantProps<typeof badgeVariants> {
   children: ReactNode;
   className?: string;
 }
 
-export function Badge({ variant = 'neutral', children, className = '' }: BadgeProps) {
-  const variantStyles: Record<string, { bg: string; color: string }> = {
-    primary: { bg: 'var(--color-primary-light)', color: 'var(--color-primary)' },
-    secondary: { bg: 'var(--color-secondary-light)', color: 'var(--color-secondary)' },
-    accent: { bg: 'var(--color-accent-light)', color: 'var(--color-accent-hover)' },
-    success: { bg: 'var(--color-success-bg)', color: 'var(--color-success)' },
-    warning: { bg: 'var(--color-warning-bg)', color: 'var(--color-warning)' },
-    danger: { bg: 'var(--color-destructive-bg)', color: 'var(--color-destructive)' },
-    neutral: { bg: 'var(--color-surface-sunken)', color: 'var(--color-text-secondary)' }
-  };
-
-  const style = variantStyles[variant] ?? variantStyles.neutral;
-
-  return (
-    <span
-      className={`badge ${className}`}
-      style={{
-        display: 'inline-flex',
-        alignItems: 'center',
-        gap: '4px',
-        padding: '3px 10px',
-        borderRadius: 'var(--radius-pill)',
-        fontSize: '0.75rem',
-        fontWeight: 600,
-        backgroundColor: style.bg,
-        color: style.color,
-        letterSpacing: '0.02em'
-      }}
-    >
-      {children}
-    </span>
-  );
+export function Badge({ variant = 'neutral', children, className }: BadgeProps) {
+  return <span className={cn(badgeVariants({ variant }), className)}>{children}</span>;
 }

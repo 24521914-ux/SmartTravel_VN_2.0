@@ -1,5 +1,7 @@
 import { createContext, useContext, useState, type ReactNode } from 'react';
-import { Icon } from '../../shared/ui';
+import { cn } from '../../shared/lib/cn';
+import { Icon } from '../../shared/ui/Icon';
+import { useAppPreferences } from './AppPreferences';
 
 export interface Toast {
   id: string;
@@ -16,7 +18,27 @@ interface ToastContextType {
 
 const ToastContext = createContext<ToastContextType | null>(null);
 
+const TOAST_STYLES: Record<Toast['type'], { classes: string; icon: string }> = {
+  success: {
+    classes: 'bg-[var(--status-success-bg)] text-[var(--status-success-fg)] border-[var(--status-success-fg)]/25',
+    icon: 'checkCircle',
+  },
+  error: {
+    classes: 'bg-[var(--status-error-bg)] text-[var(--status-error-fg)] border-[var(--status-error-fg)]/25',
+    icon: 'xCircle',
+  },
+  warning: {
+    classes: 'bg-[var(--status-warning-bg)] text-[var(--status-warning-fg)] border-[var(--status-warning-fg)]/25',
+    icon: 'warning',
+  },
+  info: {
+    classes: 'bg-[var(--status-info-bg)] text-[var(--status-info-fg)] border-[var(--status-info-fg)]/25',
+    icon: 'info',
+  },
+};
+
 export function ToastProvider({ children }: { children: ReactNode }) {
+  const { text } = useAppPreferences();
   const [toasts, setToasts] = useState<Toast[]>([]);
 
   function dismissWithAnimation(id: string) {
@@ -28,7 +50,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       return;
     }
     setToasts(prev => prev.map(t => (t.id === id ? { ...t, closing: true } : t)));
-    setTimeout(() => {
+    window.setTimeout(() => {
       setToasts(prev => prev.filter(t => t.id !== id));
     }, 180);
   }
@@ -36,7 +58,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   function showToast(message: string, type: Toast['type'] = 'info') {
     const id = Math.random().toString(36).substring(2, 9);
     setToasts(prev => [...prev, { id, type, message }]);
-    setTimeout(() => {
+    window.setTimeout(() => {
       dismissWithAnimation(id);
     }, 4000);
   }
@@ -49,71 +71,31 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     <ToastContext.Provider value={{ toasts, showToast, removeToast }}>
       {children}
       <div
-        style={{
-          position: 'fixed',
-          bottom: '20px',
-          right: '16px',
-          maxWidth: 'calc(100vw - 32px)',
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'flex-end',
-          gap: '10px',
-          zIndex: 9999,
-          pointerEvents: 'none'
-        }}
+        aria-live="polite"
+        className="pointer-events-none fixed bottom-5 right-4 z-[var(--z-toast)] flex max-w-[calc(100vw-32px)] flex-col items-end gap-2.5"
       >
         {toasts.map(toast => {
-          const bgColors = {
-            success: '#157347',
-            error: '#b91c1c',
-            warning: '#b45309',
-            info: '#072b3b'
-          };
-          const icons = {
-            success: 'check',
-            error: 'alert',
-            warning: 'alert',
-            info: 'compass'
-          };
+          const style = TOAST_STYLES[toast.type];
           return (
             <div
               key={toast.id}
-              role="alert"
-              style={{
-                pointerEvents: 'auto',
-                background: bgColors[toast.type],
-                color: '#ffffff',
-                border: '1px solid rgba(255, 255, 255, 0.16)',
-                padding: '12px 16px',
-                borderRadius: 'var(--radius-button)',
-                boxShadow: 'var(--shadow-lg)',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '10px',
-                fontSize: '0.9375rem',
-                fontWeight: 500,
-                maxWidth: 'min(380px, calc(100vw - 32px))',
-                boxSizing: 'border-box',
-                animation: toast.closing
-                  ? 'toastSlideOut 180ms cubic-bezier(0.4, 0, 1, 1) forwards'
-                  : 'slideUp 220ms cubic-bezier(0.22, 1, 0.36, 1) forwards'
-              }}
+              role={toast.type === 'error' ? 'alert' : 'status'}
+              className={cn(
+                'pointer-events-auto flex w-full max-w-[min(380px,calc(100vw-32px))] items-center gap-2.5',
+                'rounded-[12px] border px-4 py-3 text-[14px] leading-[20px] font-medium shadow-[var(--shadow-dropdown)]',
+                style.classes,
+                toast.closing ? 'st-toast-exit' : 'st-toast-enter',
+              )}
             >
-              <Icon name={icons[toast.type]} size={18} />
-              <span style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>{toast.message}</span>
+              <Icon name={style.icon} size={20} className="shrink-0" />
+              <span className="min-w-0 flex-1 break-words">{toast.message}</span>
               <button
                 type="button"
+                aria-label={text('Đóng thông báo', 'Dismiss notification')}
                 onClick={() => removeToast(toast.id)}
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  color: '#ffffff',
-                  opacity: 0.8,
-                  cursor: 'pointer',
-                  padding: 0
-                }}
+                className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-current opacity-80 hover:opacity-100 focus-visible:outline-2 focus-visible:outline-[var(--color-focus)]"
               >
-                <Icon name="x" size={14} />
+                <Icon name="x" size={16} />
               </button>
             </div>
           );

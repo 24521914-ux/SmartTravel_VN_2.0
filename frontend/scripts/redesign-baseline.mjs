@@ -12,7 +12,7 @@ import { gzipSync } from 'node:zlib';
  */
 const BASE = (process.env.BASELINE_URL ?? 'http://127.0.0.1:5179').replace(/\/$/, '');
 const root = fileURLToPath(new URL('..', import.meta.url));
-const outDir = resolve(root, '../.local/redesign-baseline');
+const outDir = resolve(root, process.env.BASELINE_OUT ?? '../.local/redesign-baseline');
 const shotDir = resolve(outDir, 'screens');
 mkdirSync(shotDir, { recursive: true });
 
