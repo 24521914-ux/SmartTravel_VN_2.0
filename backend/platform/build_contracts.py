@@ -68,11 +68,15 @@ COLLECTION_ITEM = obj({'item_id':U,'place_id':U,'note':S,'rank':N,'version':V})
 FIELDS = obj({'name':S,'category_ids':arr(U),**POINT['properties'],'opening_hours':arr(HOURS,28),'price':{'type':['number','null'],'minimum':0},'currency':enum('VND')}, [])
 FIELDS['minProperties'] = 1
 CONTRIBUTION = obj({'contribution_id':U,'user_id':U,'type':enum('ADD','EDIT'),'target_id':{'type':['string','null'],'format':'uuid'},'expected_version':{'type':'integer','minimum':0},'fields':FIELDS,'status':enum('PENDING','APPROVED','APPLYING','APPLIED','APPLY_FAILED','REJECTED','WITHDRAWN'),'version':V})
-TRIP = obj({'trip_id':U,'owner_id':U,'name':S,'start_date':D,'end_date':D,'timezone':enum('Asia/Ho_Chi_Minh'),'currency':enum('VND'),'budget':N,'state':enum('DRAFT','PLANNED','COMPLETED','CANCELLED'),'version':V})
+TIME = {'type':'string','pattern':'^([01][0-9]|2[0-3]):[0-5][0-9]$'}
+NULLABLE_TIME = {'type':['string','null'],'pattern':'^([01][0-9]|2[0-3]):[0-5][0-9]$'}
+TRANSPORT_MODE = enum('MOTORBIKE','DRIVE','BICYCLE','WALK','SELF_MANAGED')
+ACTIVITY_TYPE = enum('VISIT','BREAKFAST','LUNCH','DINNER','CAFE','STAY')
+TRIP = obj({'trip_id':U,'owner_id':U,'name':S,'start_date':D,'end_date':D,'timezone':enum('Asia/Ho_Chi_Minh'),'currency':enum('VND'),'budget':N,'default_transport_mode':TRANSPORT_MODE,'state':enum('DRAFT','PLANNED','COMPLETED','CANCELLED'),'version':V})
 SEGMENT = obj({'segment_id':U,'destination_id':U,'start_date':D,'end_date':D,'version':V})
-DAY = obj({'day_id':U,'date':D,'version':V})
-ITEM = obj({'item_id':U,'place_id':U,'note':S,'duration_minutes':{'type':'integer','minimum':0},'locked':B,'rank':N,'source_version':V,'snapshot':PLACE,'version':V})
-TRANSFER = obj({'transfer_id':U,'from_item_id':U,'to_item_id':U,'mode':enum('WALK','DRIVE','BICYCLE'),'distance_m':N,'duration_seconds':{'type':['integer','null'],'minimum':0},'fallback':B,'version':V})
+DAY = obj({'day_id':U,'date':D,'start_time':TIME,'version':V})
+ITEM = obj({'item_id':U,'place_id':U,'note':{'type':'string','minLength':0,'maxLength':1024},'duration_minutes':{'type':'integer','minimum':0},'planned_start':NULLABLE_TIME,'activity_type':ACTIVITY_TYPE,'locked':B,'rank':N,'source_version':V,'snapshot':PLACE,'version':V})
+TRANSFER = obj({'transfer_id':U,'from_item_id':U,'to_item_id':U,'mode':enum('WALK','DRIVE','MOTORBIKE','BICYCLE'),'distance_m':N,'duration_seconds':{'type':['integer','null'],'minimum':0},'fallback':B,'version':V})
 POLICY = obj({'source_id':U,'source_version':V,'license_version':S,'allow_storage':B,'allow_training':B,'status':enum('PERMITTED','REVOKED')})
 SOURCE = obj({**POLICY['properties'],'name':S,'uri':{'type':'string','format':'uri'},'secret_reference':S,'version':V})
 JOB = obj({'job_id':U,'source_id':U,'status':enum('QUEUED','RUNNING','SUCCEEDED','PARTIAL','FAILED','CANCELLED'),'mode':enum('FULL','INCREMENTAL','REPLAY'),'checkpoint':{'type':['string','null']},'version':V})
@@ -93,7 +97,7 @@ def sample(schema, name=''):
     if 'enum' in schema: return schema['enum'][0]
     kind = schema.get('type')
     if isinstance(kind,list):
-        if name in ['parent_id','target_id','budget_min','budget_max','recommendation_request_id','next_cursor']: return None
+        if name in ['parent_id','target_id','budget_min','budget_max','recommendation_request_id','next_cursor','planned_start']: return None
         kind = next(t for t in kind if t != 'null')
     if kind == 'object': return {k:sample(v,k) for k,v in schema.get('properties',{}).items()}
     if kind == 'array':
@@ -234,7 +238,7 @@ op('community','/internal/v1/ratings/batch','post','ratingsBatch',IDS,batch(RATI
 op('community','/internal/v1/ratings/snapshot','get','ratingSnapshot',response=page(RATING),scope='community:ratings:read')
 # Trip parent version/owner governs nested modifications.
 op('trip','/api/v1/me/trips','get','listTrips',response=page(TRIP))
-op('trip','/api/v1/me/trips','post','createTrip',obj({k:v for k,v in TRIP['properties'].items() if k in ['name','start_date','end_date','timezone','currency','budget']}, ['name','start_date','end_date','timezone','currency']),TRIP,201,idem=True)
+op('trip','/api/v1/me/trips','post','createTrip',obj({k:v for k,v in TRIP['properties'].items() if k in ['name','start_date','end_date','timezone','currency','budget','default_transport_mode']}, ['name','start_date','end_date','timezone','currency']),TRIP,201,idem=True)
 TRIP_PATCH = patch(TRIP, ['trip_id', 'owner_id', 'state'])
 TRIP_PATCH['properties']['out_of_range_policy'] = enum('MOVE_TO_LAST_DAY', 'DELETE_ITEMS')
 for method in ['get','patch','delete']:
@@ -242,10 +246,11 @@ for method in ['get','patch','delete']:
 op('trip','/api/v1/trips/{trip_id}/state','put','tripState',obj({'state':TRIP['properties']['state']}),TRIP,version=True)
 crud('trip','/api/v1/trips/{trip_id}/destinations',SEGMENT,'segment_id')
 crud('trip','/api/v1/trips/{trip_id}/days',DAY,'day_id')
-crud('trip','/api/v1/trips/{trip_id}/days/{day_id}/items',ITEM,'item_id',obj({'place_id':U,'note':S,'duration_minutes':{'type':'integer','minimum':0},'locked':B,'recommendation_request_id':{'type':['string','null'],'format':'uuid'}}))
+ITEM_CREATE = obj({'place_id':U,'note':S,'duration_minutes':{'type':'integer','minimum':0},'planned_start':NULLABLE_TIME,'activity_type':ACTIVITY_TYPE,'locked':B,'recommendation_request_id':{'type':['string','null'],'format':'uuid'}}, ['place_id','note','duration_minutes','locked','recommendation_request_id'])
+crud('trip','/api/v1/trips/{trip_id}/days/{day_id}/items',ITEM,'item_id',ITEM_CREATE)
 op('trip','/api/v1/trips/{trip_id}/days/{day_id}/items/order','put','orderTripItems',obj({'item_ids':dict(arr(U),uniqueItems=True)}),ACK,version=True)
-crud('trip','/api/v1/trips/{trip_id}/transfers',TRANSFER,'transfer_id',obj({'from_item_id':U,'to_item_id':U,'mode':enum('WALK','DRIVE','BICYCLE')}))
-op('trip','/api/v1/trips/{trip_id}/route-estimates','post','estimateRoute',obj({'from_item_id':U,'to_item_id':U,'mode':enum('WALK','DRIVE','BICYCLE')}),TRANSFER)
+crud('trip','/api/v1/trips/{trip_id}/transfers',TRANSFER,'transfer_id',obj({'from_item_id':U,'to_item_id':U,'mode':enum('WALK','DRIVE','MOTORBIKE','BICYCLE')}))
+op('trip','/api/v1/trips/{trip_id}/route-estimates','post','estimateRoute',obj({'from_item_id':U,'to_item_id':U,'mode':enum('WALK','DRIVE','MOTORBIKE','BICYCLE')}),TRANSFER)
 op('trip','/api/v1/trips/{trip_id}/snapshots/refresh','post','refreshSnapshots',obj({'item_ids':arr(U)}),ACK,202,version=True,idem=True)
 # Ingestion admin-only durable workflow; never accepts plaintext connector secrets.
 crud('ingestion','/api/v1/admin/data-sources',SOURCE,'source_id',obj({'name':S,'uri':{'type':'string','format':'uri'},'secret_reference':S,'license_version':S,'allow_storage':B,'allow_training':B}))

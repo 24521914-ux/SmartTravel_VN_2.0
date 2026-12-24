@@ -138,6 +138,7 @@
                     "type": "string",
                     "enum": [
                       "DRIVE",
+                      "MOTORBIKE",
                       "WALK",
                       "BICYCLE",
                       "SELF_MANAGED"
@@ -274,6 +275,46 @@
         }
       }
     },
+    "/api/v1/trips/{trip}/days/{day}/schedule": {
+      "get": {
+        "operationId": "getTripDaySchedule",
+        "parameters": [
+          {
+            "name": "trip",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "day",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Computed schedule, travel totals, opening-hour and meal-window warnings (warnings never block saving).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DaySchedule"
+                }
+              }
+            }
+          },
+          "401": { "description": "Authentication required" },
+          "403": { "description": "trip:read scope required" },
+          "404": { "description": "Trip/day not owned or not found" }
+        }
+      }
+    },
     "/api/v1/trips/{trip}/items/{item}/move": {
       "post": {
         "operationId": "moveTripItem",
@@ -359,11 +400,12 @@
     "schemas": {
       "TripDay": {
         "type": "object",
-        "required": ["day_id", "date", "version"],
+        "required": ["day_id", "date", "start_time", "version"],
         "additionalProperties": false,
         "properties": {
           "day_id": { "type": "string", "format": "uuid" },
           "date": { "type": "string", "format": "date" },
+          "start_time": { "type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$" },
           "version": { "type": "integer", "minimum": 1 }
         }
       },
@@ -399,17 +441,66 @@
       },
       "TripItem": {
         "type": "object",
-        "required": ["item_id", "place_id", "note", "duration_minutes", "locked", "rank", "source_version", "snapshot", "version"],
+        "required": ["item_id", "place_id", "note", "duration_minutes", "planned_start", "activity_type", "locked", "rank", "source_version", "snapshot", "version"],
         "additionalProperties": false,
         "properties": {
           "item_id": { "type": "string", "format": "uuid" },
           "place_id": { "type": "string", "format": "uuid" },
-          "note": { "type": "string" },
+          "note": { "type": "string", "minLength": 0, "maxLength": 1024 },
           "duration_minutes": { "type": "integer", "minimum": 0 },
+          "planned_start": { "type": ["string", "null"], "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$" },
+          "activity_type": { "type": "string", "enum": ["VISIT", "BREAKFAST", "LUNCH", "DINNER", "CAFE", "STAY"] },
           "locked": { "type": "boolean" },
           "rank": { "type": "number", "minimum": 0 },
           "source_version": { "type": "integer", "minimum": 1 },
           "snapshot": { "type": "object" },
+          "version": { "type": "integer", "minimum": 1 }
+        }
+      },
+      "ScheduleWarning": {
+        "type": "object",
+        "required": ["code", "message", "suggested_start"],
+        "additionalProperties": false,
+        "properties": {
+          "code": { "type": "string", "enum": ["CLOSED_ON_DAY", "CLOSED_AT_TIME", "OUTSIDE_MEAL_WINDOW", "ARRIVE_LATE"] },
+          "message": { "type": "string" },
+          "suggested_start": { "type": ["string", "null"], "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$" },
+          "travel_minutes": { "type": "integer", "minimum": 0 },
+          "available_minutes": { "type": "integer" }
+        }
+      },
+      "DayScheduleItem": {
+        "type": "object",
+        "required": ["item_id", "rank", "planned_start", "activity_type", "estimated_arrival", "estimated_end", "wait_minutes", "time_unknown", "warnings", "notes", "suggested_start"],
+        "additionalProperties": false,
+        "properties": {
+          "item_id": { "type": "string", "format": "uuid" },
+          "rank": { "type": "integer", "minimum": 0 },
+          "planned_start": { "type": ["string", "null"], "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$" },
+          "activity_type": { "type": "string", "enum": ["VISIT", "BREAKFAST", "LUNCH", "DINNER", "CAFE", "STAY"] },
+          "estimated_arrival": { "type": ["string", "null"], "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$" },
+          "estimated_end": { "type": ["string", "null"], "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$" },
+          "wait_minutes": { "type": "integer", "minimum": 0 },
+          "time_unknown": { "type": "boolean" },
+          "warnings": { "type": "array", "items": { "$ref": "#/components/schemas/ScheduleWarning" } },
+          "notes": { "type": "array", "items": { "type": "string" } },
+          "suggested_start": { "type": ["string", "null"], "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$" }
+        }
+      },
+      "DaySchedule": {
+        "type": "object",
+        "required": ["day_id", "date", "start_time", "total_distance_m", "total_duration_seconds", "has_fallback_legs", "warning_count", "total_wait_minutes", "items", "version"],
+        "additionalProperties": false,
+        "properties": {
+          "day_id": { "type": "string", "format": "uuid" },
+          "date": { "type": "string", "format": "date" },
+          "start_time": { "type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$" },
+          "total_distance_m": { "type": ["integer", "null"], "minimum": 0 },
+          "total_duration_seconds": { "type": ["integer", "null"], "minimum": 0 },
+          "has_fallback_legs": { "type": "boolean" },
+          "warning_count": { "type": "integer", "minimum": 0 },
+          "total_wait_minutes": { "type": "integer", "minimum": 0 },
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/DayScheduleItem" } },
           "version": { "type": "integer", "minimum": 1 }
         }
       },
@@ -450,6 +541,7 @@
             "type": "string",
             "enum": [
               "DRIVE",
+              "MOTORBIKE",
               "WALK",
               "BICYCLE",
               "SELF_MANAGED"

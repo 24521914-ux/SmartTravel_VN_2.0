@@ -1,7 +1,7 @@
 package vn.smarttravel.trip.itinerary.repository;
 public class SqlStatements {
  public static final String SELECT_ROUTE_ESTIMATES_1="SELECT route_payload FROM trip.route_estimates WHERE route_key=? AND expires_at>now()";
- public static final String INSERT_ROUTE_ESTIMATES_2="INSERT INTO trip.route_estimates(route_key,provider,transport_mode,distance_m,duration_sec,route_payload,expires_at) VALUES (?,'HTTP',?,?,?,?::jsonb,now()+interval '15 minutes') ON CONFLICT(route_key) DO UPDATE SET distance_m=EXCLUDED.distance_m,duration_sec=EXCLUDED.duration_sec,route_payload=EXCLUDED.route_payload,fetched_at=now(),expires_at=EXCLUDED.expires_at";
+ public static final String INSERT_ROUTE_ESTIMATES_2="INSERT INTO trip.route_estimates(route_key,provider,transport_mode,distance_m,duration_sec,route_payload,expires_at) VALUES (?,?,?,?,?,?::jsonb,now()+(?*interval '1 minute')) ON CONFLICT(route_key) DO UPDATE SET provider=EXCLUDED.provider,transport_mode=EXCLUDED.transport_mode,distance_m=EXCLUDED.distance_m,duration_sec=EXCLUDED.duration_sec,route_payload=EXCLUDED.route_payload,fetched_at=now(),expires_at=EXCLUDED.expires_at";
  public static final String INSERT_INBOX_EVENTS_3="INSERT INTO trip.inbox_events(consumer_name,event_id) VALUES ('trip-domain',?) ON CONFLICT DO NOTHING";
  public static final String SELECT_TRIPS_4="SELECT t.* FROM trip.trips t WHERE EXISTS(SELECT 1 FROM trip.place_snapshots p WHERE p.trip_id=t.trip_id AND p.place_id=? AND p.visibility_version<?) ORDER BY t.trip_id FOR UPDATE";
  public static final String UPDATE_PLACE_SNAPSHOTS_5="UPDATE trip.place_snapshots SET unavailable_at=CASE WHEN ?='PUBLISHED' THEN NULL ELSE now() END,visibility_version=? WHERE place_id=? AND visibility_version<?";
@@ -16,10 +16,10 @@ public class SqlStatements {
  public static final String SELECT_TRIPS_14="SELECT * FROM trip.trips WHERE user_id=? AND deleted_at IS NULL AND trip_id>? ORDER BY trip_id LIMIT ?";
  public static final String SELECT_USER_TOMBSTONES_15="SELECT count(*) FROM trip.user_tombstones WHERE user_id=?";
  public static final String SELECT_USER_STATUS_16="SELECT count(*) FROM trip.user_status WHERE user_id=? AND status<>'ACTIVE'";
- public static final String INSERT_TRIPS_17="INSERT INTO trip.trips(trip_id,user_id,title,start_date,end_date,timezone,currency,budget) VALUES (?,?,?,?,?,'Asia/Ho_Chi_Minh','VND',?)";
+ public static final String INSERT_TRIPS_17="INSERT INTO trip.trips(trip_id,user_id,title,start_date,end_date,timezone,currency,budget,default_transport_mode) VALUES (?,?,?,?,?,'Asia/Ho_Chi_Minh','VND',?,?)";
  public static final String SELECT_TRIP_DAYS_18="SELECT count(*) FROM trip.trip_days WHERE trip_id=? AND (local_date<? OR local_date>?)";
  public static final String SELECT_TRIP_DESTINATIONS_19="SELECT count(*) FROM trip.trip_destinations WHERE trip_id=? AND (start_date<? OR end_date>?)";
- public static final String UPDATE_TRIPS_20="UPDATE trip.trips SET title=?,start_date=?,end_date=?,budget=? WHERE trip_id=?";
+ public static final String UPDATE_TRIPS_20="UPDATE trip.trips SET title=?,start_date=?,end_date=?,budget=?,default_transport_mode=? WHERE trip_id=?";
  public static final String UPDATE_TRIPS_21="UPDATE trip.trips SET deleted_at=now() WHERE trip_id=?";
  public static final String UPDATE_TRIPS_22="UPDATE trip.trips SET status=? WHERE trip_id=?";
  public static final String SELECT_TRIP_DESTINATIONS_23="SELECT * FROM trip.trip_destinations WHERE trip_id=? AND trip_destination_id=?";
@@ -31,18 +31,18 @@ public class SqlStatements {
  public static final String DELETE_TRIP_DESTINATIONS_29="DELETE FROM trip.trip_destinations WHERE trip_id=? AND trip_destination_id=?";
  public static final String SELECT_TRIP_DAYS_30="SELECT * FROM trip.trip_days WHERE trip_id=? AND day_id=?";
  public static final String SELECT_TRIP_DAYS_31="SELECT * FROM trip.trip_days WHERE trip_id=? ORDER BY local_date";
- public static final String INSERT_TRIP_DAYS_32="INSERT INTO trip.trip_days(day_id,trip_id,local_date,day_no) SELECT ?,?,?,COALESCE(max(day_no)+1,1) FROM trip.trip_days WHERE trip_id=?";
- public static final String UPDATE_TRIP_DAYS_33="UPDATE trip.trip_days SET local_date=? WHERE trip_id=? AND day_id=?";
+ public static final String INSERT_TRIP_DAYS_32="INSERT INTO trip.trip_days(day_id,trip_id,local_date,day_no,start_time) SELECT ?,?,?,COALESCE(max(day_no)+1,1),CAST(? AS time) FROM trip.trip_days WHERE trip_id=?";
+ public static final String UPDATE_TRIP_DAYS_33="UPDATE trip.trip_days SET local_date=?,start_time=CAST(? AS time) WHERE trip_id=? AND day_id=?";
  public static final String DELETE_TRANSFER_ITEMS_34="DELETE FROM trip.transfer_items WHERE trip_id=? AND day_id=?";
  public static final String DELETE_TRIP_DAYS_35="DELETE FROM trip.trip_days WHERE trip_id=? AND day_id=?";
  public static final String INSERT_PLACE_SNAPSHOTS_36="INSERT INTO trip.place_snapshots(trip_id,place_id,name,address,latitude,longitude,timezone,opening_hours_snapshot,source_version,price,currency,catalog_snapshot) VALUES (?,?,?,?,?,?,'Asia/Ho_Chi_Minh',?::jsonb,?,?,'VND',?::jsonb) ON CONFLICT(trip_id,place_id) DO UPDATE SET name=EXCLUDED.name,address=EXCLUDED.address,latitude=EXCLUDED.latitude,longitude=EXCLUDED.longitude,opening_hours_snapshot=EXCLUDED.opening_hours_snapshot,source_version=EXCLUDED.source_version,price=EXCLUDED.price,catalog_snapshot=EXCLUDED.catalog_snapshot,captured_at=now(),unavailable_at=NULL WHERE trip.place_snapshots.source_version<=EXCLUDED.source_version";
- public static final String SELECT_ITINERARY_ITEMS_37="SELECT i.*,p.name,p.latitude,p.longitude,p.price,p.source_version,p.catalog_snapshot,p.unavailable_at FROM trip.itinerary_items i JOIN trip.place_snapshots p USING(trip_id,place_id) WHERE i.trip_id=? AND i.day_id=? ORDER BY sort_order";
+ public static final String SELECT_ITINERARY_ITEMS_37="SELECT i.*,p.name,p.latitude,p.longitude,p.price,p.source_version,p.opening_hours_snapshot,p.catalog_snapshot,p.unavailable_at FROM trip.itinerary_items i JOIN trip.place_snapshots p USING(trip_id,place_id) WHERE i.trip_id=? AND i.day_id=? ORDER BY sort_order";
  public static final String SELECT_IDEMPOTENCY_RECORDS_38="SELECT * FROM trip.idempotency_records WHERE scope=? AND actor_key=? AND idempotency_key=? AND expires_at>now()";
- public static final String INSERT_ITINERARY_ITEMS_39="INSERT INTO trip.itinerary_items(item_id,trip_id,day_id,place_id,duration_min,sort_order,note,locked,estimated_cost,source,recommendation_request_id) SELECT ?,?,?,?,?,COALESCE(max(sort_order)+1,0),?,?,?,?,? FROM trip.itinerary_items WHERE trip_id=? AND day_id=?";
+ public static final String INSERT_ITINERARY_ITEMS_39="INSERT INTO trip.itinerary_items(item_id,trip_id,day_id,place_id,duration_min,sort_order,note,locked,estimated_cost,source,recommendation_request_id,planned_start,activity_type) SELECT ?,?,?,?,?,COALESCE(max(sort_order)+1,0),?,?,?,?,?,CAST(? AS time),? FROM trip.itinerary_items WHERE trip_id=? AND day_id=?";
  public static final String DELETE_IDEMPOTENCY_RECORDS_40="DELETE FROM trip.idempotency_records WHERE scope=? AND actor_key=? AND idempotency_key=?";
  public static final String INSERT_IDEMPOTENCY_RECORDS_41="INSERT INTO trip.idempotency_records(scope,actor_key,idempotency_key,request_hash,response_status,response_body,expires_at) VALUES (?,?,?,?,201,?::jsonb,now()+interval '24 hours')";
  public static final String SELECT_ITINERARY_ITEMS_42="SELECT * FROM trip.itinerary_items WHERE trip_id=? AND day_id=? AND item_id=?";
- public static final String UPDATE_ITINERARY_ITEMS_43="UPDATE trip.itinerary_items SET place_id=?,note=?,duration_min=?,locked=? WHERE trip_id=? AND day_id=? AND item_id=?";
+ public static final String UPDATE_ITINERARY_ITEMS_43="UPDATE trip.itinerary_items SET place_id=?,note=?,duration_min=?,locked=?,planned_start=CAST(? AS time),activity_type=? WHERE trip_id=? AND day_id=? AND item_id=?";
  public static final String DELETE_ITINERARY_ITEMS_44="DELETE FROM trip.itinerary_items WHERE trip_id=? AND day_id=? AND item_id=?";
  public static final String SET_CONSTRAINTS_45="SET CONSTRAINTS ALL DEFERRED";
  public static final String UPDATE_ITINERARY_ITEMS_46="UPDATE trip.itinerary_items SET sort_order=? WHERE trip_id=? AND day_id=? AND item_id=?";
@@ -63,7 +63,7 @@ public class SqlStatements {
  public static final String FINAL_REVIEW_SQL_8="UPDATE trip.itinerary_items i SET estimated_cost=p.price FROM trip.place_snapshots p WHERE i.trip_id=p.trip_id AND i.place_id=p.place_id AND i.trip_id=? AND i.item_id=?";
 
  public static final String PURGE_USER_AUDIT="SELECT trip.purge_user_audit(?)";
- public static final String INSERT_TRIP_DAY_WITH_NO="INSERT INTO trip.trip_days(day_id,trip_id,local_date,day_no) VALUES (?,?,?,?)";
+ public static final String INSERT_TRIP_DAY_WITH_NO="INSERT INTO trip.trip_days(day_id,trip_id,local_date,day_no,start_time) VALUES (?,?,?,?,CAST(? AS time))";
  public static final String UPDATE_RENUMBER_TRIP_DAY="UPDATE trip.trip_days SET day_no=? WHERE trip_id=? AND day_id=?";
  public static final String UPDATE_SHIFT_TRIP_DAYS="UPDATE trip.trip_days SET local_date=local_date+? WHERE trip_id=?";
  public static final String UPDATE_SHIFT_TRIP_DESTINATIONS="UPDATE trip.trip_destinations SET start_date=start_date+?,end_date=end_date+? WHERE trip_id=?";
@@ -79,4 +79,9 @@ public class SqlStatements {
  public static final String DELETE_ALL_ITEMS_IN_DAY="DELETE FROM trip.itinerary_items WHERE trip_id=? AND day_id=?";
  public static final String UPDATE_MOVE_ITEM_TO_DAY="UPDATE trip.itinerary_items SET day_id=?,sort_order=? WHERE trip_id=? AND item_id=?";
  public static final String INSERT_IDEMPOTENCY_RECORD_STATUS="INSERT INTO trip.idempotency_records(scope,actor_key,idempotency_key,request_hash,response_status,response_body,expires_at) VALUES (?,?,?,?,?,?::jsonb,now()+interval '24 hours')";
+ public static final String CONSUME_DAILY_QUOTA="INSERT INTO trip.routing_daily_quota(quota_date,scope,actor_key,used_count,updated_at) VALUES (CURRENT_DATE,?,?,?,now()) ON CONFLICT(quota_date,scope,actor_key) DO UPDATE SET used_count=trip.routing_daily_quota.used_count+EXCLUDED.used_count,updated_at=now() WHERE trip.routing_daily_quota.used_count+EXCLUDED.used_count<=? RETURNING used_count";
+ public static final String SELECT_DAILY_QUOTA="SELECT used_count FROM trip.routing_daily_quota WHERE quota_date=CURRENT_DATE AND scope=? AND actor_key=?";
+ public static final String SELECT_TRIP_DEFAULT_TRANSPORT_MODE="SELECT default_transport_mode FROM trip.trips WHERE trip_id=?";
+ public static final String RESET_EXPIRED_GEOAPIFY_LEGS="WITH candidates AS (SELECT leg_id FROM trip.day_travel_legs WHERE trip_id=? AND day_id=? AND status='READY' AND route_payload->>'provider'='GEOAPIFY' AND updated_at<now()-(?*interval '1 day') ORDER BY updated_at LIMIT ?) UPDATE trip.day_travel_legs l SET distance_m=NULL,duration_seconds=NULL,fallback=false,route_payload='{}'::jsonb,status='PENDING',route_token=gen_random_uuid(),claimed_at=NULL,updated_at=now() FROM candidates c WHERE l.leg_id=c.leg_id";
+ public static final String RESET_EXPIRED_FALLBACK_LEGS="WITH candidates AS (SELECT leg_id FROM trip.day_travel_legs WHERE trip_id=? AND day_id=? AND status='FALLBACK' AND transport_mode<>'SELF_MANAGED' AND updated_at<now()-(?*interval '1 hour') ORDER BY updated_at LIMIT ?) UPDATE trip.day_travel_legs l SET distance_m=NULL,duration_seconds=NULL,fallback=false,route_payload='{}'::jsonb,status='PENDING',route_token=gen_random_uuid(),claimed_at=NULL,updated_at=now() FROM candidates c WHERE l.leg_id=c.leg_id";
 }
