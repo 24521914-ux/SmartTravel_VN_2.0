@@ -19,10 +19,12 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static vn.smarttravel.trip.shared.web.ApiValues.map;
 
 class RoutingAdapterTests {
@@ -42,6 +44,25 @@ class RoutingAdapterTests {
                 try {
                     CALLS.incrementAndGet();
                     LAST_QUERY.set(exchange.getRequestURI().getRawQuery());
+                    if (DELAY_MS > 0) {
+                        try {
+                            Thread.sleep(DELAY_MS);
+                        } catch (InterruptedException interrupted) {
+                            Thread.currentThread().interrupt();
+                        }
+                    }
+                    byte[] bytes = BODY.getBytes(StandardCharsets.UTF_8);
+                    exchange.getResponseHeaders().set("Content-Type", "application/json");
+                    exchange.sendResponseHeaders(STATUS, bytes.length);
+                    exchange.getResponseBody().write(bytes);
+                } finally {
+                    exchange.close();
+                }
+            });
+            server.createContext("/v1/routematrix", exchange -> {
+                try {
+                    CALLS.incrementAndGet();
+                    LAST_QUERY.set(exchange.getRequestURI().getRawQuery() == null ? "" : exchange.getRequestURI().getRawQuery());
                     if (DELAY_MS > 0) {
                         try {
                             Thread.sleep(DELAY_MS);
@@ -80,6 +101,7 @@ class RoutingAdapterTests {
 
     private static final class InMemoryTripStore extends TripStore {
         final Map<String, String> cache = new HashMap<>();
+        final Map<String, Integer> quotas = new HashMap<>();
         int usedQuota = 0;
         int lastConsumedAmount = 0;
         String lastCachedProvider = null;
@@ -106,21 +128,26 @@ class RoutingAdapterTests {
 
         @Override
         public Optional<Integer> consumeDailyQuota(String scope, String actorKey, int amount, int limit) {
-            if (amount <= 0 || usedQuota + amount > limit) return Optional.empty();
-            usedQuota += amount;
+            String qKey = scope + ":" + actorKey;
+            int current = RoutingAdapter.GLOBAL_QUOTA_SCOPE.equals(scope) ? usedQuota : quotas.getOrDefault(qKey, 0);
+            if (amount <= 0 || current + amount > limit) return Optional.empty();
+            int next = current + amount;
+            if (RoutingAdapter.GLOBAL_QUOTA_SCOPE.equals(scope)) usedQuota = next;
+            else quotas.put(qKey, next);
             lastConsumedAmount = amount;
-            return Optional.of(usedQuota);
+            return Optional.of(next);
         }
 
         @Override
         public int currentDailyQuota(String scope, String actorKey) {
-            return usedQuota;
+            return RoutingAdapter.GLOBAL_QUOTA_SCOPE.equals(scope) ? usedQuota : quotas.getOrDefault(scope + ":" + actorKey, 0);
         }
     }
 
     private RoutingAdapter adapter(InMemoryTripStore store, int limit) {
         String url = "http://127.0.0.1:" + SERVER.getAddress().getPort() + "/v1/routing";
-        return new RoutingAdapter(store, "http://127.0.0.1:1/unused", "geoapify", SECRET_KEY, url, 15, limit, 1000);
+        String matrixUrl = "http://127.0.0.1:" + SERVER.getAddress().getPort() + "/v1/routematrix";
+        return new RoutingAdapter(store, "http://127.0.0.1:1/unused", matrixUrl, "geoapify", SECRET_KEY, url, matrixUrl, 15, limit, 1000, 5);
     }
 
     @Test
@@ -222,6 +249,125 @@ class RoutingAdapterTests {
             BODY = "{not-valid-json";
             assertThat(client.estimate(map("latitude", 10.7, "longitude", 106.6), map("latitude", 10.8, "longitude", 106.7), "BICYCLE"))
                 .containsEntry("fallback", true);
+
+            assertThat(store.cache).isEmpty();
+            for (ILoggingEvent event : appender.list) {
+                assertThat(event.getFormattedMessage()).doesNotContain(SECRET_KEY);
+            }
+        } finally {
+            logger.detachAppender(appender);
+        }
+    }
+
+    @Test
+    void computesExactGeoapifyMatrixCreditsAndEnforcesUserLimitGlobalReserveAndSeparateCacheNamespace() throws Exception {
+        assertThat(RoutingAdapter.matrixCredits(10, 10)).isEqualTo(100);
+        assertThat(RoutingAdapter.matrixCredits(20, 20)).isEqualTo(200);
+        assertThat(RoutingAdapter.matrixCredits(5, 12)).isEqualTo(60);
+
+        var store = new InMemoryTripStore();
+        var client = adapter(store, 2800);
+        var p1 = map("latitude", 10.76, "longitude", 106.66);
+        var p2 = map("latitude", 10.77, "longitude", 106.68);
+        var user = UUID.randomUUID();
+
+        // Populate single-leg cache entry with geometry first.
+        BODY = JSON.writeValueAsString(map(
+            "type", "FeatureCollection",
+            "features", List.of(map(
+                "type", "Feature",
+                "properties", map("distance", 1500, "time", 240),
+                "geometry", map("type", "LineString", "coordinates", List.of(List.of(106.66, 10.76), List.of(106.68, 10.77)))
+            ))
+        ));
+        var leg = client.estimate(p1, p2, "MOTORBIKE");
+        assertThat(RoutingAdapter.validGeometry(leg.get("geometry"))).isTrue();
+        assertThat(store.cache).hasSize(1);
+        String legKey = store.cache.keySet().iterator().next();
+        String legPayloadBefore = store.cache.get(legKey);
+
+        // Route Matrix response caches under distinct matrix: namespace and never overwrites single-leg geometry.
+        BODY = JSON.writeValueAsString(map(
+            "sources_to_targets", List.of(
+                List.of(map("distance", 0, "time", 0), map("distance", 1600, "time", 260)),
+                List.of(map("distance", 1700, "time", 280), map("distance", 0, "time", 0))
+            )
+        ));
+        var matrix = client.routeMatrix(List.of(p1, p2), "MOTORBIKE", user);
+        assertThat(matrix.distanceM()[0][1]).isEqualTo(1600L);
+        assertThat(matrix.durationSeconds()[1][0]).isEqualTo(280L);
+        assertThat(matrix.creditsUsed()).isEqualTo(4);
+        assertThat(store.cache.get(legKey)).isEqualTo(legPayloadBefore);
+        assertThat(store.cache).hasSize(3); // 1 single-leg + 2 off-diagonal matrix entries
+        assertThat(client.estimate(p1, p2, "MOTORBIKE").get("geometry")).isNotNull();
+
+        // Cached repeat still consumes user optimize limit up to 5/day, then returns 429.
+        int callsBeforeCached = CALLS.get();
+        for (int i = 0; i < 4; i++) {
+            var cached = client.routeMatrix(List.of(p1, p2), "MOTORBIKE", user);
+            assertThat(cached.creditsUsed()).isZero();
+        }
+        assertThat(CALLS.get()).isEqualTo(callsBeforeCached);
+        assertThatThrownBy(() -> client.routeMatrix(List.of(p1, p2), "MOTORBIKE", user))
+            .isInstanceOfSatisfying(org.springframework.web.server.ResponseStatusException.class, e -> {
+                assertThat(e.getStatusCode().value()).isEqualTo(429);
+                assertThat(e.getReason()).isEqualTo("ROUTING_QUOTA_EXCEEDED");
+            });
+
+        // Reserve 1000 credits for single-leg routing: 1800 allowed, 1801 refused.
+        var reserveStore = new InMemoryTripStore();
+        reserveStore.usedQuota = 1796; // 4 credits left before 1800 cap
+        var reserveClient = adapter(reserveStore, 2800);
+        assertThat(reserveClient.routeMatrix(List.of(p1, p2), "MOTORBIKE", UUID.randomUUID()).creditsUsed()).isEqualTo(4);
+        assertThat(reserveStore.usedQuota).isEqualTo(1800);
+
+        reserveStore.cache.clear();
+        reserveStore.usedQuota = 1797; // needs 4 credits -> 1801 > 1800 cap -> refused!
+        assertThatThrownBy(() -> reserveClient.routeMatrix(List.of(p1, p2), "MOTORBIKE", UUID.randomUUID()))
+            .isInstanceOfSatisfying(org.springframework.web.server.ResponseStatusException.class, e -> {
+                assertThat(e.getStatusCode().value()).isEqualTo(429);
+                assertThat(e.getReason()).isEqualTo("ROUTING_QUOTA_EXCEEDED");
+            });
+    }
+
+    @Test
+    void routeMatrixThrows503OnErrorNullCellMalformedOrTimeoutWithoutLeakingApiKey() {
+        Logger logger = (Logger) LoggerFactory.getLogger(RoutingAdapter.class);
+        var appender = new ListAppender<ILoggingEvent>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            var store = new InMemoryTripStore();
+            var client = adapter(store, 2800);
+            var stops = List.of(
+                map("latitude", 10.7, "longitude", 106.6),
+                map("latitude", 10.8, "longitude", 106.7)
+            );
+
+            STATUS = 200;
+            BODY = "{\"sources_to_targets\":[[{\"distance\":0,\"time\":0},null],[{\"distance\":100,\"time\":10},{\"distance\":0,\"time\":0}]]}";
+            assertThatThrownBy(() -> client.routeMatrix(stops, "DRIVE", UUID.randomUUID()))
+                .isInstanceOfSatisfying(org.springframework.web.server.ResponseStatusException.class,
+                    e -> assertThat(e.getStatusCode().value()).isEqualTo(503));
+
+            STATUS = 200;
+            BODY = "{bad-json";
+            assertThatThrownBy(() -> client.routeMatrix(stops, "DRIVE", UUID.randomUUID()))
+                .isInstanceOfSatisfying(org.springframework.web.server.ResponseStatusException.class,
+                    e -> assertThat(e.getStatusCode().value()).isEqualTo(503));
+
+            STATUS = 429;
+            BODY = "{}";
+            assertThatThrownBy(() -> client.routeMatrix(stops, "DRIVE", UUID.randomUUID()))
+                .isInstanceOfSatisfying(org.springframework.web.server.ResponseStatusException.class,
+                    e -> assertThat(e.getStatusCode().value()).isEqualTo(429));
+
+            DELAY_MS = 4500;
+            STATUS = 200;
+            BODY = "{}";
+            assertThatThrownBy(() -> client.routeMatrix(stops, "DRIVE", UUID.randomUUID()))
+                .isInstanceOfSatisfying(org.springframework.web.server.ResponseStatusException.class,
+                    e -> assertThat(e.getStatusCode().value()).isEqualTo(503));
 
             assertThat(store.cache).isEmpty();
             for (ILoggingEvent event : appender.list) {

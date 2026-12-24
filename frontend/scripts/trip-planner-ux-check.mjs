@@ -230,6 +230,8 @@ function makeState(initialTrips = []) {
     activeInflightSummaries: 0,
     maxInflightSummaries: 0,
     tripPostCount: 0,
+    optimizeMode: 'improve',
+    optimizeCalls: [],
     daySeq: 1,
     itemSeq: 1,
   };
@@ -608,6 +610,46 @@ async function mountMockApi(page, state) {
       });
     }
 
+    const optimizeMatch = path.match(/\/trips\/([^/]+)\/days\/([^/]+)\/optimize$/);
+    if (optimizeMatch && method === 'POST') {
+      const tid = decodeURIComponent(optimizeMatch[1]);
+      const did = decodeURIComponent(optimizeMatch[2]);
+      const body = req.postDataJSON() ?? {};
+      state.optimizeCalls.push({ tid, did, body });
+      if (state.optimizeMode === 'error503') {
+        return route.fulfill({ status: 503, json: { code: 'ROUTING_UNAVAILABLE', message: 'ROUTING_UNAVAILABLE' } });
+      }
+      const curr = state.itemsByDay.get(did) ?? [];
+      const ids = curr.map(it => it.item_id ?? it.id);
+      if (state.optimizeMode === 'no-improve' || ids.length < 2) {
+        return route.fulfill({
+          json: {
+            improved: false,
+            algorithm: 'EXACT',
+            before: { total_distance_m: 4200, total_duration_seconds: 600, total_wait_minutes: 0, warning_count: 0 },
+            after: { total_distance_m: 4200, total_duration_seconds: 600, total_wait_minutes: 0, warning_count: 0 },
+            proposed_item_ids: ids,
+            credits_used: 0,
+          },
+        });
+      }
+      const proposed = [ids[0], ...ids.slice(1).reverse()];
+      if (!body.keep_first && ids.length >= 2) {
+        proposed.splice(0, proposed.length, ...[...ids].reverse());
+      }
+      const isHeuristic = state.optimizeMode === 'heuristic';
+      return route.fulfill({
+        json: {
+          improved: true,
+          algorithm: isHeuristic ? 'HEURISTIC' : 'EXACT',
+          before: { total_distance_m: 8400, total_duration_seconds: 1200, total_wait_minutes: 10, warning_count: 1 },
+          after: { total_distance_m: 3100, total_duration_seconds: 480, total_wait_minutes: 0, warning_count: 0 },
+          proposed_item_ids: proposed,
+          credits_used: 9,
+        },
+      });
+    }
+
     const legPatch = path.match(/\/trips\/([^/]+)\/days\/([^/]+)\/travel-legs\/([^/]+)$/);
     if (legPatch && method === 'PATCH') {
       const tid = decodeURIComponent(legPatch[1]);
@@ -969,11 +1011,91 @@ try {
     await page.waitForTimeout(200);
     assert.equal(await items.count(), 0);
     assert.equal(await dayTabs.count(), 3, 'Day tab remains after clearing items');
+    assert.equal(await page.getByTestId('trip-optimize-btn').isDisabled(), true, 'Optimize disabled with < 2 stops');
     // Check Day 3 now holds moved stop from Day 4
     await dayTabs.nth(2).click();
     await page.waitForTimeout(200);
     assert.equal(await items.count(), 1, 'Day 3 received the stop moved from shortened Day 4');
     pass('clear-day-items-keeps-day-row');
+
+    // Phase 4 Optimize Dialog: > 20 stops disabled + hint, HEURISTIC badge, !improved, 503 message, Apply + Undo
+    const activeTripId = state.trips[0].trip_id;
+    const day3Obj = state.daysByTrip.get(activeTripId)[2];
+    const day3Id = day3Obj.day_id;
+    const baseItemsDay3 = [...state.itemsByDay.get(day3Id)];
+    const extra20 = Array.from({ length: 20 }, (_, i) => ({
+      item_id: `opt-extra-${i + 1}`,
+      place_id: MOCK_PLACES[i % MOCK_PLACES.length].place_id,
+      place_name: `Extra ${i + 1}`,
+      snapshot: MOCK_PLACES[i % MOCK_PLACES.length],
+      duration_minutes: 30,
+      locked: false,
+    }));
+    state.itemsByDay.set(day3Id, [...baseItemsDay3, ...extra20]);
+    await dayTabs.nth(0).click();
+    await page.waitForTimeout(100);
+    await dayTabs.nth(2).click();
+    await page.waitForTimeout(150);
+    assert.equal(await page.getByTestId('trip-optimize-btn').isDisabled(), true, 'Optimize disabled with > 20 stops');
+    assert.ok((await page.getByTestId('trip-optimize-hint').innerText()).includes('20'));
+
+    // Restore to 3 stops for dialog flows
+    state.itemsByDay.set(day3Id, [...baseItemsDay3, extra20[0], extra20[1]]);
+    await dayTabs.nth(0).click();
+    await page.waitForTimeout(100);
+    await dayTabs.nth(2).click();
+    await page.waitForTimeout(150);
+    const origOrder = await items.evaluateAll(els => els.map(e => e.getAttribute('data-item-id')));
+    assert.equal(origOrder.length, 3);
+    assert.equal(await page.getByTestId('trip-optimize-btn').isDisabled(), false);
+
+    // 503 error state preserves itinerary unchanged
+    state.optimizeMode = 'error503';
+    await page.getByTestId('trip-optimize-btn').click();
+    await page.getByTestId('trip-optimize-dialog').waitFor();
+    await page.getByTestId('optimize-run-btn').click();
+    await page.getByTestId('optimize-error').waitFor();
+    assert.ok(
+      (await page.getByTestId('optimize-error').innerText()).includes('Chưa tối ưu được lúc này, lịch trình của bạn vẫn được giữ nguyên.'),
+      'Expected exact 503 message',
+    );
+    await page.getByTestId('optimize-keep-btn').click();
+    await page.getByTestId('trip-optimize-dialog').waitFor({ state: 'hidden' });
+    assert.deepEqual(await items.evaluateAll(els => els.map(e => e.getAttribute('data-item-id'))), origOrder);
+
+    // !improved state
+    state.optimizeMode = 'no-improve';
+    await page.getByTestId('trip-optimize-btn').click();
+    await page.getByTestId('optimize-run-btn').click();
+    await page.getByTestId('optimize-no-improvement').waitFor();
+    assert.equal(await page.getByTestId('optimize-apply-btn').count(), 0);
+    await page.getByTestId('optimize-keep-btn').click();
+    await page.getByTestId('trip-optimize-dialog').waitFor({ state: 'hidden' });
+
+    // HEURISTIC badge + Before/After comparison + Apply + Undo restores original order
+    state.optimizeMode = 'heuristic';
+    await page.getByTestId('trip-optimize-btn').click();
+    await page.getByLabel('Giữ điểm đầu').click();
+    await page.getByTestId('optimize-run-btn').click();
+    await page.getByTestId('optimize-comparison').waitFor();
+    assert.ok((await page.getByTestId('optimize-heuristic-badge').innerText()).includes('Đề xuất tốt'));
+    assert.ok((await page.getByTestId('optimize-comparison').innerText()).includes('8,4 km'));
+    assert.ok((await page.getByTestId('optimize-comparison').innerText()).includes('3,1 km'));
+    await page.getByTestId('optimize-apply-btn').click();
+    await page.getByTestId('trip-optimize-dialog').waitFor({ state: 'hidden' });
+    await page.waitForTimeout(200);
+    const appliedOrder = await items.evaluateAll(els => els.map(e => e.getAttribute('data-item-id')));
+    assert.deepEqual(appliedOrder, [origOrder[0], origOrder[2], origOrder[1]]);
+    await page.getByRole('button', { name: 'Hoàn tác', exact: true }).click();
+    await page.waitForTimeout(200);
+    assert.deepEqual(await items.evaluateAll(els => els.map(e => e.getAttribute('data-item-id'))), origOrder);
+    // Reset Day 3 back to 1 stop so mobile-390x844 check sees clean state
+    state.itemsByDay.set(day3Id, baseItemsDay3);
+    await dayTabs.nth(0).click();
+    await page.waitForTimeout(100);
+    await dayTabs.nth(2).click();
+    await page.waitForTimeout(150);
+    pass('optimize-dialog-503-no-improve-heuristic-apply-undo');
 
     // Mobile 390x844 + 5 breakpoints Light/Dark/EN
     await page.setViewportSize({ width: 390, height: 844 });
