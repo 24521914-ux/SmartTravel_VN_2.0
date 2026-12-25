@@ -30,11 +30,12 @@ class NotificationConsumerTests {
     }
 
     @Test
-    void loadsAllSixFrozenNotificationSchemasFromClasspath() {
+    void loadsFrozenNotificationSchemasFromClasspath() {
         var consumer = new NotificationConsumer(json, mock(NotificationRepository.class), mock(CurrentUser.class), immediateTx(), null, true);
         assertThat(consumer.supportedEventTypes()).containsExactlyInAnyOrder(
                 "catalog.business-claim.reviewed.v1",
                 "community.review.changed.v1",
+                "community.review.reported.v1",
                 "trip.changed.v1",
                 "catalog.contribution.applied.v1",
                 "catalog.contribution.rejected.v1",

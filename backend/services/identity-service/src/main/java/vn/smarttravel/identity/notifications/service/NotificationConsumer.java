@@ -17,7 +17,7 @@ import vn.smarttravel.identity.notifications.repository.NotificationRepository;
 import vn.smarttravel.identity.security.service.CurrentUser;
 
 /**
- * Transactional notification consumer for all 6 registered notification events on Identity.
+ * Transactional notification consumer for registered notification events on Identity.
  * Performs Draft 2020-12 schema validation, never copies arbitrary producer text/URLs,
  * never holds DB transactions during external HTTP lookups, and locks users in ascending UUID order (FOR UPDATE).
  */
@@ -26,6 +26,7 @@ public class NotificationConsumer {
     private static final Map<String, String> TITLES = Map.of(
             "catalog.business-claim.reviewed.v1", "Yêu cầu xác minh doanh nghiệp đã được cập nhật",
             "community.review.changed.v1", "Đánh giá của bạn đã được cập nhật",
+            "community.review.reported.v1", "Đánh giá mới được báo cáo",
             "trip.changed.v1", "Lịch trình của bạn đã được cập nhật",
             "catalog.contribution.applied.v1", "Đóng góp địa điểm của bạn đã được áp dụng",
             "catalog.contribution.rejected.v1", "Đóng góp địa điểm chưa thể áp dụng",
@@ -96,6 +97,7 @@ public class NotificationConsumer {
         switch (type) {
             case "catalog.business-claim.reviewed.v1", "community.review.changed.v1", "trip.changed.v1" ->
                     acceptStandardSingleUser(type, envelope);
+            case "community.review.reported.v1" -> acceptReviewReported(envelope);
             case "catalog.contribution.applied.v1" -> acceptContributionApplied(envelope);
             case "catalog.contribution.rejected.v1" -> acceptContributionRejected(envelope);
             case "intelligence.model.deployed.v1" -> acceptModelDeployed(envelope);
@@ -126,6 +128,38 @@ public class NotificationConsumer {
             if (!repository.advance(type, aggregate, envelope.get("aggregate_version").asLong())) return;
             // Never copy arbitrary producer text, URLs or profiles into the user's notification payload.
             repository.create(user, event, type, encode(Map.of("title", TITLES.get(type), "object_id", aggregate)));
+        });
+    }
+
+    private void acceptReviewReported(JsonNode envelope) {
+        var payload = envelope.get("payload");
+        UUID event = UUID.fromString(envelope.get("event_id").asText());
+        UUID report = UUID.fromString(payload.get("report_id").asText());
+        UUID review = UUID.fromString(payload.get("review_id").asText());
+        long version = payload.get("version").asLong();
+        if (!report.toString().equals(envelope.get("aggregate_id").asText())
+                || envelope.get("aggregate_version").asLong() != version
+                || !"OPEN".equals(payload.path("status").asText())) {
+            throw new IllegalArgumentException("Inconsistent review report event");
+        }
+        var notification = new LinkedHashMap<String, Object>();
+        notification.put("title", TITLES.get("community.review.reported.v1"));
+        notification.put("body", "Một đánh giá địa điểm vừa được báo cáo. Vui lòng xem hàng chờ kiểm duyệt.");
+        notification.put("category", "REVIEW");
+        notification.put("status_badge", "OPEN");
+        notification.put("object_id", report);
+        notification.put("review_id", review);
+        String encoded = encode(notification);
+
+        tx.executeWithoutResult(status -> {
+            var locked = repository.lockUsersForUpdate(repository.findActiveAdminIds());
+            if (!repository.claim(event)) return;
+            for (var entry : locked.entrySet()) {
+                if ("ACTIVE".equals(entry.getValue())) {
+                    // Reports are an in-app admin alert; do not enqueue email for every report.
+                    repository.create(entry.getKey(), event, "community.review.reported.v1", encoded, false);
+                }
+            }
         });
     }
 

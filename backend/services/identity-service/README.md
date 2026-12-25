@@ -115,8 +115,9 @@ CI source chạy DB tests + live image smoke; chưa có evidence GitHub Actions 
 ## Notification và deletion handlers P01
 
 - Notification GET/list + PATCH/read kiểm current session/owner, cursor có chữ ký/cutoff,
-  idempotency và version/ETag. `NotificationConsumer.accept(JsonNode)` kiểm ba frozen schemas:
-  Catalog claim reviewed, Community review changed, Trip changed; title allowlist và object UUID,
+  idempotency và version/ETag. `NotificationConsumer.accept(JsonNode)` kiểm schema cho Catalog claim/contribution,
+  Community review changed/reported, Trip changed và model deployment; report được gửi tới admin ACTIVE,
+  chỉ tạo thông báo trong ứng dụng; title allowlist và object UUID,
   không sao chép arbitrary text/profile. Inbox + stream watermark + notification + IN_APP delivery
   commit cùng transaction; duplicate/stale events không lặp side effect. Missing/inactive recipients bỏ qua.
 - Deletion POST kiểm `policy_version` (mặc định 1), khóa user, revoke mọi session,

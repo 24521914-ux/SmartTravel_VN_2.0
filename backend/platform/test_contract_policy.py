@@ -72,7 +72,7 @@ class ContractPolicyTests(unittest.TestCase):
         expected={
             'identity.user.registered.v1','identity.user.status-changed.v1','identity.preferences.changed.v1','identity.user.deletion-requested.v1',
             'domain.user-data-deleted.v1','catalog.place.upserted.v1','catalog.place.visibility-changed.v1','catalog.destination.changed.v1','catalog.category.changed.v1',
-            'community.rating-summary.changed.v1','community.review.changed.v1','community.favorite.changed.v1','community.contribution.apply-requested.v1',
+            'community.rating-summary.changed.v1','community.review.changed.v1','community.review.reported.v1','community.favorite.changed.v1','community.contribution.apply-requested.v1',
             'catalog.contribution.applied.v1','catalog.contribution.rejected.v1','catalog.business-claim.reviewed.v1',
             'trip.item.added.v1','trip.changed.v1','ingestion.place.upsert-requested.v1','catalog.place-import.applied.v1','catalog.place-import.rejected.v1',
             'ingestion.source-policy.changed.v1','intelligence.model.deployed.v1'}

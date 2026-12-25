@@ -14,14 +14,14 @@ rabbitmqctl -q set_topic_permissions -p smarttravel identity_runtime identity.ev
 rabbitmqctl -q set_topic_permissions -p smarttravel identity_runtime identity.inbound '^$' '.*'
 # The test-only publisher has no database credentials or access to the runtime's outbound exchange.
 rabbitmqctl -q set_permissions -p smarttravel p01_fixture '^$' '^identity\.inbound$' '^$'
-rabbitmqctl -q set_topic_permissions -p smarttravel p01_fixture identity.inbound '^(catalog\.(category\.changed|business-claim\.reviewed|contribution\.(applied|rejected))|community\.review\.changed|trip\.changed|domain\.user-data-deleted|intelligence\.model\.deployed)\.v1$' '^$'
+rabbitmqctl -q set_topic_permissions -p smarttravel p01_fixture identity.inbound '^(catalog\.(category\.changed|business-claim\.reviewed|contribution\.(applied|rejected))|community\.review\.(changed|reported)|trip\.changed|domain\.user-data-deleted|intelligence\.model\.deployed)\.v1$' '^$'
 # Optional operator credential is never injected into the normal application.
 if [ -n "${BROKER_OPERATOR_PASSWORD:-}" ]; then
   if ! rabbitmqctl -q list_users | grep -q '^identity_operator[[:space:]]'; then
     rabbitmqctl -q add_user identity_operator "$BROKER_OPERATOR_PASSWORD" >/dev/null
   fi
   rabbitmqctl -q set_permissions -p smarttravel identity_operator '^$' '^identity\.inbound$' '^identity\.dlq$'
-  rabbitmqctl -q set_topic_permissions -p smarttravel identity_operator identity.inbound '^(catalog\.(category\.changed|business-claim\.reviewed|contribution\.(applied|rejected))|community\.review\.changed|trip\.changed|domain\.user-data-deleted|intelligence\.model\.deployed)\.v1$' '^$'
+  rabbitmqctl -q set_topic_permissions -p smarttravel identity_operator identity.inbound '^(catalog\.(category\.changed|business-claim\.reviewed|contribution\.(applied|rejected))|community\.review\.(changed|reported)|trip\.changed|domain\.user-data-deleted|intelligence\.model\.deployed)\.v1$' '^$'
 fi
 
 # Independent P01 service transports, enabled only when their workload secret is injected.

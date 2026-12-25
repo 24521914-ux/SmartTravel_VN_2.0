@@ -20,9 +20,11 @@ cannot recreate deleted data. Audit/moderation collections remain append-only.
 
 POST /api/v1/me/collections with {"name":"My trip","visibility":"PRIVATE"} creates a
 private collection. Item/reorder mutations send the current parent If-Match; reorder must
-contain the exact unique item set. New/edited reviews are PENDING; only APPROVED reviews
-contribute to ratings. Contribution approval enters APPLYING; only matching Catalog result
-sets APPLIED/APPLY_FAILED. Reconcile rating from source APPROVED reviews, never edit averages.
+contain the exact unique item set. New reviews are APPROVED and contribute to ratings immediately;
+edits return to PENDING until moderation. Reports create an outbox event for active admin
+notifications. Only APPROVED reviews contribute to ratings. Contribution approval enters APPLYING;
+only matching Catalog result sets APPLIED/APPLY_FAILED. Reconcile rating from source APPROVED reviews,
+never edit averages.
 
 ## Storage runbook
 

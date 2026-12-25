@@ -96,9 +96,9 @@ public class CommunityController {
         List<String> mediaKeys = (List<String>) body.get("media_keys");
         return idempotency.execute(userId,"create-review:"+id,key,body,()->{
             var created = (Document) service.createWithMedia(userId,id,((Number)body.get("rating")).intValue(),Objects.toString(body.get("content"),""),mediaKeys);
-            notifyUser(userId, "REVIEW_SUBMITTED", "Đã gửi đánh giá địa điểm",
-                    "Bài đánh giá của bạn đã được ghi nhận và đang chờ Quản trị viên kiểm duyệt.",
-                    null, "PENDING", created.getString("_id"));
+            notifyUser(userId, "REVIEW_PUBLISHED", "Đánh giá địa điểm đã được đăng",
+                    "Bài đánh giá của bạn đã hiển thị công khai. Ảnh đính kèm sẽ hiển thị sau khi được quản trị viên duyệt.",
+                    null, "APPROVED", created.getString("_id"));
             return review(created);
         });
     }

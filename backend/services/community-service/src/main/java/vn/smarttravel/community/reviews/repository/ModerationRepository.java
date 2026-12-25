@@ -23,7 +23,44 @@ public class ModerationRepository {
         this.communityRepository = communityRepository;
     }
 
-    @Transactional public Document report(String review,String user,String reason){vn.smarttravel.community.infrastructure.persistence.repository.UserMutationFence.acquire(mongo,user);if(reason==null||reason.isBlank()||reason.length()>1024)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Reason required");var row=mongo.findOne(Query.query(Criteria.where("_id").is(review).and("status").is("APPROVED")),Document.class,"reviews");if(row==null)throw new ResponseStatusException(HttpStatus.NOT_FOUND);var query=Query.query(Criteria.where("review_id").is(review).and("reporter_id").is(user));var previous=mongo.findOne(query,Document.class,"review_reports");if(previous!=null)return previous;var report=new Document("_id",UUID.randomUUID().toString()).append("review_id",review).append("reporter_id",user).append("reason",reason).append("status","OPEN").append("version",1L).append("created_at",new Date());mongo.insert(report,"review_reports");return report;}
+    @Transactional
+    public Document report(String review, String user, String reason) {
+        vn.smarttravel.community.infrastructure.persistence.repository.UserMutationFence.acquire(mongo, user);
+        if (reason == null || reason.isBlank() || reason.length() > 1024) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Reason required");
+        }
+        var row = mongo.findOne(
+                Query.query(Criteria.where("_id").is(review).and("status").is("APPROVED")),
+                Document.class,
+                "reviews");
+        if (row == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+
+        var query = Query.query(Criteria.where("review_id").is(review).and("reporter_id").is(user));
+        var previous = mongo.findOne(query, Document.class, "review_reports");
+        if (previous != null) return previous;
+
+        var report = new Document("_id", UUID.randomUUID().toString())
+                .append("review_id", review)
+                .append("reporter_id", user)
+                .append("reason", reason)
+                .append("status", "OPEN")
+                .append("version", 1L)
+                .append("created_at", new Date());
+        mongo.insert(report, "review_reports");
+        if (communityRepository != null) {
+            communityRepository.emit(
+                    "community.review.reported.v1",
+                    report.getString("_id"),
+                    1L,
+                    Map.of(
+                            "report_id", report.getString("_id"),
+                            "review_id", review,
+                            "place_id", row.getString("place_id"),
+                            "version", 1L,
+                            "status", "OPEN"));
+        }
+        return report;
+    }
 
     public List<Document> queue(String collection){
         return queue(collection, null);

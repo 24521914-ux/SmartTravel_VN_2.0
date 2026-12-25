@@ -12,6 +12,7 @@
   "events/community.favorite.changed.v1.schema.json": "70b08080c0f8f41eb8b54870c1b60f08a936f43e8d8fda7b14a71e086874c1d1",
   "events/community.rating-summary.changed.v1.schema.json": "d24abc951c9d52aab4f67661f6fe881490daec63b56a7f3ace5c9ed7ea2f7ac9",
   "events/community.review.changed.v1.schema.json": "487cd2055e4e1473910c86823eba14784136779fc474f6c7606407fb94a41527",
+  "events/community.review.reported.v1.schema.json": "5b0034a0dc75dfc32c07e4a8e202c732bd47df28fffe8fe4b19f443fdbb8d7ef",
   "events/domain.user-data-deleted.v1.schema.json": "480712afb676440737b36880af5463ea01050b19b52ab00417c8322d60b421e0",
   "events/identity.preferences.changed.v1.schema.json": "b70c451a80ecf2b6def810f3d7afd58a2bf587b668a4965a4cbc10e11201c2b3",
   "events/identity.user.deletion-requested.v1.schema.json": "c3383f61f0495844603650463463bffc09d3f68e8aa779c838782f44bb176d1c",
@@ -41,6 +42,7 @@
   "fixtures/events/community.favorite.changed.v1.json": "e1fa10825de5e2bf3b0f7e14fe3ce797b1ea34f670052b3b76955d86f1980a72",
   "fixtures/events/community.rating-summary.changed.v1.json": "0aa3a36760f4924786a769b1199b5083a81cabae186806e46a7374dd1f4a1587",
   "fixtures/events/community.review.changed.v1.json": "eda5bc35eefacf533ecaa5a0e76534d4eaf295b12deaf857364fdad4eb8621ce",
+  "fixtures/events/community.review.reported.v1.json": "8686f1b4423bc29a692d323d8c9ae3a1205fdab5ea1099fbdb62e7556884f83e",
   "fixtures/events/domain.user-data-deleted.v1.json": "4607ce6878a50f447f2116631478dc40bc1d47ae54bc3737d68bca8e5edc2bf1",
   "fixtures/events/identity.preferences.changed.v1.json": "83f643bbda07d2726b9652d319592c2a0a9c5d2fa51fa7987a82c9a1a3dd971e",
   "fixtures/events/identity.user.deletion-requested.v1.json": "59faecb35b4539f4d33e0b66a8b4c04b3e73f070675b985538e2dc668f62c7dc",
@@ -67,5 +69,5 @@
   "openapi/text.txt": "110c8f71241e1e2dea48f7afca114889a08b5905b36de87ac67fd24c2f842284",
   "openapi/trip.yaml": "c0843b4266dc10e213f6bac0710f3dbf4548575f15a2d9ef5561bae9dbe98851",
   "README.md": "ee5c33cb952bc13404f13ca78870b797659517ce1ae60b22449079b11771f1b1",
-  "registry.json": "2e11921631e395ac67325e5c18c9240698bb4836a4c256d6d73175c491220a2d"
+  "registry.json": "a691f373fb95f0a4be478fee4a5b816d5bd15254fa2b4821d1719ab2569b65d3"
 }

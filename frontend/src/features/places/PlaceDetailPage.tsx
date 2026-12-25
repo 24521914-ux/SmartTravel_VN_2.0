@@ -311,10 +311,12 @@ export function PlaceDetailPage({ place, travel, onBack, onAddToTrip, busy = fal
     setSubmittingReview(true);
     try {
       let createdId = pendingReviewId;
+      let createdStatus = '';
       if (!createdId) {
         const created = await travel.review(placeId, reviewRating, reviewContent.trim(), []);
         createdId = String(created.review_id ?? created.id ?? '');
-        setOwnReview(created);
+        createdStatus = String(created.status ?? '').toUpperCase();
+        setOwnReview(createdStatus === 'APPROVED' ? null : created);
         setPendingReviewId(createdId || null);
       }
 
@@ -327,16 +329,26 @@ export function PlaceDetailPage({ place, travel, onBack, onAddToTrip, busy = fal
         }
       }
 
+      if (createdStatus === 'APPROVED') {
+        await loadReviews();
+      }
+
       if (failedCount > 0) {
         showToast(
           text(
-            `Đánh giá đã gửi, còn ${failedCount} ảnh chưa tải được. Bạn có thể bấm thử tải lại từng ảnh.`,
-            `Review submitted, ${failedCount} photo(s) failed to upload. You can retry each failed photo.`,
+            `Đánh giá đã được đăng công khai, còn ${failedCount} ảnh chưa tải được. Bạn có thể bấm thử tải lại từng ảnh.`,
+            `Review published, ${failedCount} photo(s) failed to upload. You can retry each failed photo.`,
           ),
           'info',
         );
       } else {
-        showToast(text('Đã gửi đánh giá, đang chờ kiểm duyệt.', 'Review submitted for moderation.'), 'success');
+        showToast(
+          text(
+            'Đánh giá đã được đăng công khai. Ảnh đính kèm sẽ hiển thị sau khi được duyệt riêng.',
+            'Review published. Attached photos will appear after separate moderation.',
+          ),
+          'success',
+        );
         setReviewContent('');
         setPendingReviewId(null);
         setShowReviewForm(false);
