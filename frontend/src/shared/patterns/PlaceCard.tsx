@@ -16,6 +16,7 @@ export interface PlaceCardProps {
   selected?: boolean;
   footerSlot?: ReactNode;
   imagePriority?: 'high' | 'auto';
+  tabIndex?: number;
   className?: string;
 }
 
@@ -45,6 +46,7 @@ export function PlaceCard({
   selected = false,
   footerSlot,
   imagePriority = 'auto',
+  tabIndex,
   className,
 }: PlaceCardProps) {
   const { locale, text, formatCurrency } = useAppPreferences();
@@ -155,10 +157,12 @@ export function PlaceCard({
     return (
       <article
         data-place-id={placeId}
+        tabIndex={tabIndex}
         onClick={event => handleCardClick(event.target as HTMLElement)}
         className={cn(
           'place-card st-place-card group flex cursor-pointer items-stretch gap-3 overflow-hidden',
           'rounded-[20px] border border-[var(--color-border)] bg-[var(--color-surface)] p-2 shadow-[var(--shadow-card)]',
+          'focus-visible:outline-2 focus-visible:outline-[var(--color-focus)] focus-visible:outline-offset-[3px]',
           selected && 'border-[var(--color-link)] bg-[var(--selection-bg)]/40 ring-2 ring-[var(--color-link)]',
           className,
         )}
@@ -215,10 +219,12 @@ export function PlaceCard({
   return (
     <article
       data-place-id={placeId}
+      tabIndex={tabIndex}
       onClick={event => handleCardClick(event.target as HTMLElement)}
       className={cn(
         'place-card st-place-card group flex min-w-0 flex-col overflow-hidden',
         'rounded-[20px] border border-[var(--color-border)] bg-[var(--color-surface)] p-2 shadow-[var(--shadow-card)]',
+        'focus-visible:outline-2 focus-visible:outline-[var(--color-focus)] focus-visible:outline-offset-[3px]',
         onSelect && !busy && 'cursor-pointer',
         selected && 'border-[var(--color-link)] bg-[var(--selection-bg)]/40 ring-2 ring-[var(--color-link)]',
         className,

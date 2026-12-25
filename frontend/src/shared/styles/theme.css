@@ -39,6 +39,15 @@
   --color-text-secondary: #5B6D7A;
   --footer-fg: #FFFFFF;
   --footer-bg: #072B3B;
+  --header-bg: #072B3B;
+  --header-border: rgba(255, 255, 255, 0.12);
+  --header-fg: #FFFFFF;
+  --header-hover-bg: rgba(255, 255, 255, 0.12);
+  --header-active-bg: #F4813F;
+  --header-active-bg-hover: #E56F2C;
+  --header-active-fg: #072B3B;
+  --header-focus: #8EDAF3;
+  --header-auth-border: rgba(255, 255, 255, 0.65);
   --color-border: #E4EAF0;
   --color-border-control: #6B7E89;
   --color-focus: #155C78;
@@ -142,6 +151,15 @@
   --color-text-secondary: #9EB6C4;
   --footer-fg: #F4F7F9;
   --footer-bg: #05202D;
+  --header-bg: #05202D;
+  --header-border: rgba(255, 255, 255, 0.18);
+  --header-fg: #F4F7F9;
+  --header-hover-bg: rgba(255, 255, 255, 0.12);
+  --header-active-bg: #F4813F;
+  --header-active-bg-hover: #E56F2C;
+  --header-active-fg: #072B3B;
+  --header-focus: #8EDAF3;
+  --header-auth-border: rgba(244, 247, 249, 0.60);
   --color-border: #FFFFFF1F;
   --color-border-control: #7C94A3;
   --color-focus: #8EDAF3;
@@ -221,6 +239,14 @@
   --color-status-info-bg: var(--status-info-bg);
   --color-footer-fg: var(--footer-fg);
   --color-footer-bg: var(--footer-bg);
+  --color-header-bg: var(--header-bg);
+  --color-header-border: var(--header-border);
+  --color-header-fg: var(--header-fg);
+  --color-header-hover-bg: var(--header-hover-bg);
+  --color-header-active-bg: var(--header-active-bg);
+  --color-header-active-fg: var(--header-active-fg);
+  --color-header-focus: var(--header-focus);
+  --color-header-auth-border: var(--header-auth-border);
 
   --font-sans: 'Be Vietnam Pro', system-ui, 'Segoe UI', sans-serif;
   --font-display: 'Playfair Display', 'Be Vietnam Pro', Georgia, serif;
@@ -388,6 +414,21 @@
     }
   }
 
+  /* Dark-surface header overrides for focus ring & liquid press glass (Y4-2) */
+  [data-header-surface="navy"] {
+    --color-focus: var(--header-focus);
+    /* Shared buttons inside the header pick up light-on-navy colours. Sheet and menu content is portaled, so it keeps page colours. */
+    --color-text-primary: var(--header-fg);
+    --color-text-secondary: var(--header-fg);
+    --color-surface-subtle: var(--header-hover-bg);
+    --color-border-control: var(--header-auth-border);
+    --press-glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0.05) 50%, rgba(255, 255, 255, 0.14) 100%);
+    --press-glass-rim: rgba(255, 255, 255, 0.72);
+    --press-glass-rim-mid: rgba(255, 255, 255, 0.18);
+    --press-glass-shadow: 0 8px 20px -2px rgba(2, 16, 24, 0.55), 0 2px 4px rgba(2, 16, 24, 0.35);
+    --press-glass-radius: 9999px;
+  }
+
   /* Custom keyframes for overlay/feedback components (Section 3.3.2) */
   @keyframes st-toast-in {
     from {
@@ -461,28 +502,6 @@
     background-color: var(--color-link);
     transform-origin: left center;
     animation: st-tab-underline 150ms ease forwards;
-  }
-
-  /* Header navigation underline (Section 3.3.2 c: scaleX 0->1 from left, 150ms) */
-  .st-nav-item-underline {
-    position: relative;
-  }
-  .st-nav-item-underline::after {
-    content: '';
-    position: absolute;
-    left: 12px;
-    right: 12px;
-    /* 44px button centred in the 80px header: sits on the header's bottom border (Figma AppHeader) */
-    bottom: -18px;
-    height: 2px;
-    border-radius: 1px;
-    background-color: var(--color-link);
-    transform: scaleX(0);
-    transform-origin: left center;
-    transition: transform 150ms ease;
-  }
-  .st-nav-item-underline[aria-current="page"]::after {
-    transform: scaleX(1);
   }
 
   /* Unified PlaceCard hover (Section 3.3.2 c: shadow + img scale 1.03, no lift, no scrim) */
@@ -656,7 +675,6 @@
       animation: none;
       animation-duration: 0ms;
     }
-    .st-nav-item-underline::after,
     .st-hero-panel {
       transition: none;
     }
