@@ -111,6 +111,7 @@ export async function renderGoogleSignInButton(options: {
   theme?: 'outline' | 'filled_blue' | 'filled_black';
   text?: 'signin_with' | 'signup_with' | 'continue_with' | 'signin';
   width?: number;
+  logoAlignment?: 'left' | 'center';
   locale?: string;
 }): Promise<void> {
   const gis = await ensureGoogleInitialized(options.clientId, options.onCredential);
@@ -122,7 +123,7 @@ export async function renderGoogleSignInButton(options: {
     shape: 'pill',
     text: options.text ?? 'continue_with',
     width: options.width ?? 260,
-    logo_alignment: 'left',
+    logo_alignment: options.logoAlignment ?? 'left',
     locale: options.locale ?? 'vi'
   });
 }

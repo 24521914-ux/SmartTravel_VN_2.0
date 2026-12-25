@@ -122,6 +122,8 @@ export function AccountPanel() {
   const [pendingPolicyOutcome, setPendingPolicyOutcome] = useState<EmailVerificationPolicyState | null>(null);
 
   const inlineGoogleRef = useRef<HTMLDivElement>(null);
+  const socialButtonsRef = useRef<HTMLDivElement>(null);
+  const [socialButtonWidth, setSocialButtonWidth] = useState(0);
 
   const owner = user?.user_id ?? user?.id ?? null;
   const currentOwner = useRef(owner);
@@ -162,8 +164,19 @@ export function AccountPanel() {
     }
   }, [isAuthenticated, isLoading, fetchAuthPolicy]);
 
+  // Nút Google là iframe nên cần bề rộng theo px; đo khung chung để khớp nút Facebook
   useEffect(() => {
-    if (isAuthenticated || !['login', 'register'].includes(mode) || !googleClientId) {
+    const group = socialButtonsRef.current;
+    if (!group) return;
+    const measure = () => setSocialButtonWidth(Math.floor(group.clientWidth));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(group);
+    return () => observer.disconnect();
+  }, [isAuthenticated, isLoading, mode]);
+
+  useEffect(() => {
+    if (isAuthenticated || !['login', 'register'].includes(mode) || !googleClientId || !socialButtonWidth) {
       setInlineGoogleReady(false);
       return;
     }
@@ -175,8 +188,9 @@ export function AccountPanel() {
       container,
       onCredential: idToken => socialCredentialHandler.current(idToken),
       theme: theme === 'dark' ? 'filled_black' : 'outline',
-      text: 'continue_with',
-      width: 240,
+      text: mode === 'register' ? 'signup_with' : 'signin_with',
+      width: socialButtonWidth,
+      logoAlignment: 'center',
       locale,
     })
       .then(() => {
@@ -188,7 +202,7 @@ export function AccountPanel() {
     return () => {
       cancelled = true;
     };
-  }, [isAuthenticated, mode, googleClientId, locale, theme]);
+  }, [isAuthenticated, mode, googleClientId, locale, theme, socialButtonWidth]);
 
   function handleSocialError(err: unknown, providerLabel: string) {
     if (err instanceof ApiError) {
@@ -1279,12 +1293,12 @@ export function AccountPanel() {
                     {text('Hoặc tiếp tục với tài khoản khác', 'Or continue with another account')}
                   </span>
 
-                  <div className="flex flex-wrap items-center gap-3">
+                  <div ref={socialButtonsRef} className="flex w-full max-w-[400px] flex-col gap-3">
                     {googleClientId && (
                       <div
                         ref={inlineGoogleRef}
                         className={cn(
-                          'flex items-center justify-center',
+                          'flex h-10 items-center justify-center',
                           !inlineGoogleReady && 'hidden',
                           (busy || isLoading) && 'pointer-events-none opacity-60',
                         )}
@@ -1296,11 +1310,15 @@ export function AccountPanel() {
                         variant="outline"
                         disabled={busy || isLoading}
                         onClick={handleOpenGoogleDialog}
-                        className="rounded-full"
+                        className="h-10 min-h-10 w-full rounded-full border-[var(--color-border)] font-medium"
                         style={{ '--press-glass-radius': '9999px' } as CSSProperties}
                       >
-                        <GoogleLogo size={16} />
-                        <span>Google</span>
+                        <GoogleLogo size={18} />
+                        <span>
+                          {mode === 'register'
+                            ? text('Đăng ký bằng Google', 'Sign up with Google')
+                            : text('Đăng nhập bằng Google', 'Sign in with Google')}
+                        </span>
                       </Button>
                     )}
                     <Button
@@ -1308,11 +1326,15 @@ export function AccountPanel() {
                       variant="outline"
                       disabled={busy || isLoading}
                       onClick={() => void handleFacebookLogin()}
-                      className="rounded-full"
+                      className="h-10 min-h-10 w-full rounded-full border-[var(--color-border)] font-medium"
                       style={{ '--press-glass-radius': '9999px' } as CSSProperties}
                     >
-                      <FacebookLogo size={16} />
-                      <span>Facebook</span>
+                      <FacebookLogo size={18} />
+                      <span>
+                        {mode === 'register'
+                          ? text('Đăng ký bằng Facebook', 'Sign up with Facebook')
+                          : text('Đăng nhập bằng Facebook', 'Sign in with Facebook')}
+                      </span>
                     </Button>
                   </div>
 
