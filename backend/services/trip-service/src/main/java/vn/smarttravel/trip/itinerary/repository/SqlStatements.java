@@ -63,4 +63,20 @@ public class SqlStatements {
  public static final String FINAL_REVIEW_SQL_8="UPDATE trip.itinerary_items i SET estimated_cost=p.price FROM trip.place_snapshots p WHERE i.trip_id=p.trip_id AND i.place_id=p.place_id AND i.trip_id=? AND i.item_id=?";
 
  public static final String PURGE_USER_AUDIT="SELECT trip.purge_user_audit(?)";
+ public static final String INSERT_TRIP_DAY_WITH_NO="INSERT INTO trip.trip_days(day_id,trip_id,local_date,day_no) VALUES (?,?,?,?)";
+ public static final String UPDATE_RENUMBER_TRIP_DAY="UPDATE trip.trip_days SET day_no=? WHERE trip_id=? AND day_id=?";
+ public static final String UPDATE_SHIFT_TRIP_DAYS="UPDATE trip.trip_days SET local_date=local_date+? WHERE trip_id=?";
+ public static final String UPDATE_SHIFT_TRIP_DESTINATIONS="UPDATE trip.trip_destinations SET start_date=start_date+?,end_date=end_date+? WHERE trip_id=?";
+ public static final String SELECT_TRIP_DAY_BY_DATE="SELECT * FROM trip.trip_days WHERE trip_id=? AND local_date=?";
+ public static final String SELECT_OUT_OF_RANGE_DAYS_WITH_COUNTS="SELECT d.day_id,d.local_date,d.day_no,count(i.item_id) AS item_count FROM trip.trip_days d LEFT JOIN trip.itinerary_items i ON i.trip_id=d.trip_id AND i.day_id=d.day_id WHERE d.trip_id=? AND (d.local_date<? OR d.local_date>?) GROUP BY d.day_id,d.local_date,d.day_no ORDER BY d.local_date";
+ public static final String SELECT_ITEMS_IN_OUT_OF_RANGE_DAYS="SELECT i.item_id,i.day_id FROM trip.itinerary_items i JOIN trip.trip_days d ON d.trip_id=i.trip_id AND d.day_id=i.day_id WHERE i.trip_id=? AND (d.local_date<? OR d.local_date>?) ORDER BY d.local_date,i.sort_order";
+ public static final String COUNT_LOCKED_ITEMS_OUT_OF_RANGE="SELECT count(*) FROM trip.itinerary_items i JOIN trip.trip_days d ON d.trip_id=i.trip_id AND d.day_id=i.day_id WHERE i.trip_id=? AND (d.local_date<? OR d.local_date>?) AND i.locked";
+ public static final String DELETE_TRANSFERS_FOR_OUT_OF_RANGE_DAYS="DELETE FROM trip.transfer_items WHERE trip_id=? AND (day_id IN (SELECT day_id FROM trip.trip_days WHERE trip_id=? AND (local_date<? OR local_date>?)) OR from_item_id IN (SELECT i.item_id FROM trip.itinerary_items i JOIN trip.trip_days d ON d.trip_id=i.trip_id AND d.day_id=i.day_id WHERE i.trip_id=? AND (d.local_date<? OR d.local_date>?)) OR to_item_id IN (SELECT i.item_id FROM trip.itinerary_items i JOIN trip.trip_days d ON d.trip_id=i.trip_id AND d.day_id=i.day_id WHERE i.trip_id=? AND (d.local_date<? OR d.local_date>?)))";
+ public static final String DELETE_ITEMS_IN_OUT_OF_RANGE_DAYS="DELETE FROM trip.itinerary_items WHERE trip_id=? AND day_id IN (SELECT day_id FROM trip.trip_days WHERE trip_id=? AND (local_date<? OR local_date>?))";
+ public static final String DELETE_OUT_OF_RANGE_DAYS="DELETE FROM trip.trip_days WHERE trip_id=? AND (local_date<? OR local_date>?)";
+ public static final String COUNT_LOCKED_ITEMS_IN_DAY="SELECT count(*) FROM trip.itinerary_items WHERE trip_id=? AND day_id=? AND locked";
+ public static final String DELETE_TRANSFERS_FOR_DAY_ITEMS="DELETE FROM trip.transfer_items WHERE trip_id=? AND (from_item_id IN (SELECT item_id FROM trip.itinerary_items WHERE trip_id=? AND day_id=?) OR to_item_id IN (SELECT item_id FROM trip.itinerary_items WHERE trip_id=? AND day_id=?))";
+ public static final String DELETE_ALL_ITEMS_IN_DAY="DELETE FROM trip.itinerary_items WHERE trip_id=? AND day_id=?";
+ public static final String UPDATE_MOVE_ITEM_TO_DAY="UPDATE trip.itinerary_items SET day_id=?,sort_order=? WHERE trip_id=? AND item_id=?";
+ public static final String INSERT_IDEMPOTENCY_RECORD_STATUS="INSERT INTO trip.idempotency_records(scope,actor_key,idempotency_key,request_hash,response_status,response_body,expires_at) VALUES (?,?,?,?,?,?::jsonb,now()+interval '24 hours')";
 }

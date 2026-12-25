@@ -182,8 +182,7 @@ try {
   await createTripDialog.waitFor({ state: 'hidden' });
   await idle();
   await page.getByRole('heading', { name, exact: true }).waitFor();
-  await page.getByRole('button', { name: 'Tạo ngày đầu tiên', exact: true }).click(); await idle();
-  await page.getByRole('button', { name: /Ngày 1.*01\/12/ }).waitFor();
+  await page.getByRole('tab', { name: /Ngày 1.*01\/12/ }).waitFor();
   assert.equal(await page.locator('input[name=recommendation]').count(), 0);
   await page.getByTestId('trip-add-place-cta').click();
   const addPlaceSheet = page.getByRole('dialog');

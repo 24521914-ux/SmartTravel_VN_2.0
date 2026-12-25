@@ -120,7 +120,9 @@ def smoke():
     trip = call('trip', '/api/v1/me/trips', 'POST', {'name': 'P02 '+run_id, 'start_date': '2026-11-01',
                 'end_date': '2026-11-02', 'timezone': 'Asia/Ho_Chi_Minh', 'currency': 'VND', 'budget': 1000000}, user, expected=201)
     trip_path = '/api/v1/trips/'+trip['trip_id']
-    day = call('trip', trip_path+'/days', 'POST', {'date': '2026-11-01'}, user, expected=201, version=trip['version'])
+    days = call('trip', trip_path+'/days', token=user)['items']
+    assert len(days) == 2, f'Expected 2 auto-created days, got {len(days)}'
+    day = days[0]
     trip = call('trip', trip_path, token=user)
     item_body = {'place_id': place_id, 'note': 'Selected recommendation', 'duration_minutes': 60,
                  'locked': True, 'recommendation_request_id': recommendations['request_id']}

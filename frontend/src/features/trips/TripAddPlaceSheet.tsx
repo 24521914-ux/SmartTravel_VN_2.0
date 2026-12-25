@@ -20,7 +20,6 @@ export interface TripAddPlaceSheetProps {
   hasActiveDay: boolean;
   disabled: boolean;
   onAddPlace: (place: Resource) => Promise<void>;
-  onCreateFirstDay?: () => void;
 }
 
 const ALL_CAT = '__all__';
@@ -32,7 +31,6 @@ export function TripAddPlaceSheet({
   hasActiveDay,
   disabled,
   onAddPlace,
-  onCreateFirstDay,
 }: TripAddPlaceSheetProps) {
   const { locale, text } = useAppPreferences();
   const [query, setQuery] = useState('');
@@ -93,16 +91,10 @@ export function TripAddPlaceSheet({
         <div className="flex flex-col gap-2 rounded-[14px] bg-[var(--status-warning-bg)] p-3.5 text-[13px] text-[var(--status-warning-fg)]">
           <span>
             {text(
-              'Chuyến đi chưa có ngày đang mở. Tạo ngày đầu tiên trước khi thêm địa điểm.',
-              'No active day selected yet. Create a day before adding stops.',
+              'Chuyến đi chưa có ngày đang mở để thêm địa điểm.',
+              'No active day is available for adding stops.',
             )}
           </span>
-          {onCreateFirstDay && (
-            <Button variant="secondary" size="sm" onClick={onCreateFirstDay} disabled={disabled}>
-              <Icon name="plus" size={14} />
-              <span>{text('Tạo ngày đầu tiên', 'Create first day')}</span>
-            </Button>
-          )}
         </div>
       )}
 

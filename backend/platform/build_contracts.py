@@ -235,8 +235,10 @@ op('community','/internal/v1/ratings/snapshot','get','ratingSnapshot',response=p
 # Trip parent version/owner governs nested modifications.
 op('trip','/api/v1/me/trips','get','listTrips',response=page(TRIP))
 op('trip','/api/v1/me/trips','post','createTrip',obj({k:v for k,v in TRIP['properties'].items() if k in ['name','start_date','end_date','timezone','currency','budget']}, ['name','start_date','end_date','timezone','currency']),TRIP,201,idem=True)
+TRIP_PATCH = patch(TRIP, ['trip_id', 'owner_id', 'state'])
+TRIP_PATCH['properties']['out_of_range_policy'] = enum('MOVE_TO_LAST_DAY', 'DELETE_ITEMS')
 for method in ['get','patch','delete']:
-    op('trip','/api/v1/trips/{trip_id}',method,method+'Trip',patch(TRIP,['trip_id','owner_id','state']) if method=='patch' else None,TRIP if method!='delete' else None,204 if method=='delete' else 200,version=method!='get',idem=method!='get')
+    op('trip','/api/v1/trips/{trip_id}',method,method+'Trip',TRIP_PATCH if method=='patch' else None,TRIP if method!='delete' else None,204 if method=='delete' else 200,version=method!='get',idem=method!='get')
 op('trip','/api/v1/trips/{trip_id}/state','put','tripState',obj({'state':TRIP['properties']['state']}),TRIP,version=True)
 crud('trip','/api/v1/trips/{trip_id}/destinations',SEGMENT,'segment_id')
 crud('trip','/api/v1/trips/{trip_id}/days',DAY,'day_id')

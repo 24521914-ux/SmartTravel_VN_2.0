@@ -11,16 +11,19 @@ import {
   SelectValue,
 } from '../../shared/ui/Select';
 
+import { cn } from '../../shared/lib/cn';
+
 interface Props {
   travel: TravelClient;
   trip: Resource;
   busy: boolean;
+  compact?: boolean;
   onChanged: () => Promise<unknown>;
 }
 
 const idOf = (row: Resource) => String(row.segment_id ?? row.destination_id ?? row.trip_id ?? row.id ?? '');
 
-export function TripDestinations({ travel, trip, busy, onChanged }: Props) {
+export function TripDestinations({ travel, trip, busy, compact = false, onChanged }: Props) {
   const { text } = useAppPreferences();
   const { showToast } = useToast();
   const [segments, setSegments] = useState<Resource[]>([]);
@@ -114,12 +117,11 @@ export function TripDestinations({ travel, trip, busy, onChanged }: Props) {
     }
   }
 
-  return (
-    <Card className="p-5">
-      <div className="flex flex-col gap-4">
+  const content = (
+      <div className="flex flex-col gap-3">
         <div className="flex items-center gap-2">
-          <Icon name="pin" size={18} className="text-[var(--color-link)]" />
-          <h3 className="m-0 text-[16px] leading-[24px] font-bold text-[var(--color-heading)]">
+          <Icon name="pin" size={16} className="text-[var(--color-link)]" />
+          <h3 className={cn('m-0 font-bold text-[var(--color-heading)]', compact ? 'text-[14px] leading-[20px]' : 'text-[16px] leading-[24px]')}>
             {text('Chặng điểm đến', 'Destination segments')}
           </h3>
         </div>
@@ -133,7 +135,7 @@ export function TripDestinations({ travel, trip, busy, onChanged }: Props) {
           </div>
         )}
 
-        <form onSubmit={e => void save(e)} className="grid grid-cols-1 gap-3 sm:grid-cols-4 sm:items-end">
+        <form onSubmit={e => void save(e)} className={cn('grid grid-cols-1 gap-3', compact ? 'sm:grid-cols-2' : 'sm:grid-cols-4 sm:items-end')}>
           <FormField id="tp-segment-dest" label={text('Điểm đến', 'Destination')} className="sm:col-span-2">
             <Select value={selectedDest} onValueChange={setSelectedDest}>
               <SelectTrigger id="tp-segment-dest" aria-label={text('Điểm đến của chặng', 'Segment destination')}>
@@ -177,7 +179,7 @@ export function TripDestinations({ travel, trip, busy, onChanged }: Props) {
             />
           </FormField>
 
-          <div className="flex flex-wrap gap-2 sm:col-span-4">
+          <div className={cn('flex flex-wrap gap-2', compact ? 'sm:col-span-2' : 'sm:col-span-4')}>
             <Button type="submit" variant="secondary" size="sm" disabled={busy || saving}>
               {editing
                 ? text('Lưu chặng điểm đến', 'Save segment')
@@ -198,15 +200,14 @@ export function TripDestinations({ travel, trip, busy, onChanged }: Props) {
         ) : (
           <div className="flex flex-col gap-2">
             {segments.map(row => {
-              const destName = String(
-                destinations.find(d => idOf(d) === String(row.destination_id))?.name ?? row.destination_id,
-              );
+              const matched = destinations.find(d => idOf(d) === String(row.destination_id));
+              const destName = String(matched?.name_vi ?? matched?.name ?? row.destination_id);
               return (
                 <div
                   key={idOf(row)}
                   className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-3 py-2"
                 >
-                  <span className="text-[14px] text-[var(--color-text-primary)]">
+                  <span className="min-w-0 break-words text-[13px] text-[var(--color-text-primary)]">
                     <strong>{destName}</strong> · {String(row.start_date)} – {String(row.end_date)}
                   </span>
                   <div className="flex gap-2">
@@ -223,6 +224,7 @@ export function TripDestinations({ travel, trip, busy, onChanged }: Props) {
           </div>
         )}
       </div>
-    </Card>
   );
+
+  return compact ? content : <Card className="p-5">{content}</Card>;
 }

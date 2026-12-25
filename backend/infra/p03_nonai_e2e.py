@@ -114,8 +114,9 @@ def run(release_id, output=OUTPUT):
                     'start_date': '2026-11-01', 'end_date': '2026-11-02', 'timezone': 'Asia/Ho_Chi_Minh',
                     'currency': 'VND', 'budget': 1000000}, user, expected=201)
         trip_path = '/api/v1/trips/' + trip['trip_id']
-        day = call('trip', trip_path + '/days', 'POST', {'date': '2026-11-01'}, user,
-                   expected=201, version=trip['version'])
+        days = call('trip', trip_path + '/days', token=user)['items']
+        assert len(days) == 2, f'Expected 2 auto-created days, got {len(days)}'
+        day = days[0]
         item_path = trip_path + '/days/' + day['day_id'] + '/items'
         items = []
         for place in places:

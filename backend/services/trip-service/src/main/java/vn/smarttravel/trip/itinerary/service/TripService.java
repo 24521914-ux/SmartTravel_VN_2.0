@@ -2,10 +2,12 @@ package vn.smarttravel.trip.itinerary.service;
 import vn.smarttravel.trip.itinerary.repository.TripStore;
 import vn.smarttravel.trip.itinerary.client.*;
 import vn.smarttravel.trip.itinerary.service.*;
+import vn.smarttravel.trip.shared.web.DomainValidationException;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.time.*;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
 import static vn.smarttravel.trip.itinerary.repository.SqlStatements.*;
 import static vn.smarttravel.trip.shared.web.ApiValues.*;
@@ -32,16 +34,93 @@ public class TripService {
     public Map<String,Object> create(UUID user,Map<String,Object>b) {
         s.guardUser(user,true);
         validateTrip(b); UUID trip=UUID.randomUUID();
-        s.update(INSERT_TRIPS_17,trip,user,text(b,"name",1024),date(b.get("start_date")),date(b.get("end_date")),b.getOrDefault("budget",0));
+        LocalDate start=date(b.get("start_date")),end=date(b.get("end_date"));
+        s.update(INSERT_TRIPS_17,trip,user,text(b,"name",1024),start,end,b.getOrDefault("budget",0));
+        int dayNo=1;
+        for(LocalDate d=start;!d.isAfter(end);d=d.plusDays(1))s.update(INSERT_TRIP_DAY_WITH_NO,UUID.randomUUID(),trip,d,dayNo++);
         s.event(trip,1,"trip.changed.v1",map("trip_id",trip,"user_id",user,"change_kind","CREATED","version",1));return get(trip,user);
     }
-    private void validateTrip(Map<String,Object>b) {require("Asia/Ho_Chi_Minh".equals(b.get("timezone"))&&"VND".equals(b.get("currency")),400,"INVALID_TIMEZONE_CURRENCY");require(!date(b.get("end_date")).isBefore(date(b.get("start_date"))),422,"INVALID_DATE_RANGE");if(b.containsKey("budget"))require(Double.parseDouble(b.get("budget").toString())>=0,400,"INVALID_BUDGET");}
+    private void validateTrip(Map<String,Object>b) {
+        require("Asia/Ho_Chi_Minh".equals(b.get("timezone"))&&"VND".equals(b.get("currency")),400,"INVALID_TIMEZONE_CURRENCY");
+        LocalDate start=date(b.get("start_date")),end=date(b.get("end_date"));
+        require(!end.isBefore(start),422,"INVALID_DATE_RANGE");
+        require(ChronoUnit.DAYS.between(start,end)+1<=60,422,"TRIP_DURATION_EXCEEDED");
+        if(b.containsKey("budget"))require(Double.parseDouble(b.get("budget").toString())>=0,400,"INVALID_BUDGET");
+    }
     @Transactional(readOnly=true) public Map<String,Object> get(UUID trip,UUID user) {return s.tripResponse(s.owner(trip,user,false));}
+    private boolean renumberDays(UUID trip) {
+        var rows=s.queryForList(SELECT_TRIP_DAYS_31,trip);
+        boolean changed=false;
+        for(int i=0;i<rows.size();i++)if(number(rows.get(i).get("day_no"))!=i+1){changed=true;break;}
+        if(changed){s.execute(SET_CONSTRAINTS_45);for(int i=0;i<rows.size();i++)s.update(UPDATE_RENUMBER_TRIP_DAY,i+1,trip,rows.get(i).get("day_id"));}
+        return changed;
+    }
+    private boolean ensureDaysInternal(UUID trip,LocalDate start,LocalDate end) {
+        s.execute(SET_CONSTRAINTS_45);
+        var existingRows=s.queryForList(SELECT_TRIP_DAYS_31,trip);
+        var existingDates=new HashSet<LocalDate>();
+        for(var row:existingRows)existingDates.add(date(row.get("local_date")));
+        boolean added=false;
+        for(LocalDate d=start;!d.isAfter(end);d=d.plusDays(1))if(!existingDates.contains(d)){s.update(INSERT_TRIP_DAYS_32,UUID.randomUUID(),trip,d,trip);added=true;}
+        renumberDays(trip);
+        return added;
+    }
     public Map<String,Object> patch(UUID trip,UUID user,String version,Map<String,Object>b) {
         var t=s.owner(trip,user,true);s.expected(t,version);var full=s.tripResponse(t);full.putAll(b);validateTrip(full);
+        LocalDate oldStart=date(t.get("start_date")),oldEnd=date(t.get("end_date"));
         LocalDate start=date(full.get("start_date")),end=date(full.get("end_date"));
-        require(s.queryForObject(SELECT_TRIP_DAYS_18,Long.class,trip,start,end)==0,422,"DAYS_OUTSIDE_DATE_RANGE");
-        require(s.queryForObject(SELECT_TRIP_DESTINATIONS_19,Long.class,trip,start,end)==0,422,"SEGMENTS_OUTSIDE_DATE_RANGE");
+        long oldLen=ChronoUnit.DAYS.between(oldStart,oldEnd)+1;
+        long newLen=ChronoUnit.DAYS.between(start,end)+1;
+        boolean datesChanged=!oldStart.equals(start)||!oldEnd.equals(end);
+        boolean isShift=!oldStart.equals(start)&&oldLen==newLen;
+        if(isShift){
+            int deltaDays=(int)ChronoUnit.DAYS.between(oldStart,start);
+            s.execute(SET_CONSTRAINTS_45);
+            s.update(UPDATE_SHIFT_TRIP_DAYS,deltaDays,trip);
+            s.update(UPDATE_SHIFT_TRIP_DESTINATIONS,deltaDays,deltaDays,trip);
+            ensureDaysInternal(trip,start,end);
+        } else if(datesChanged){
+            require(s.queryForObject(SELECT_TRIP_DESTINATIONS_19,Long.class,trip,start,end)==0,422,"SEGMENTS_OUTSIDE_DATE_RANGE");
+            var outDays=s.queryForList(SELECT_OUT_OF_RANGE_DAYS_WITH_COUNTS,trip,start,end);
+            var nonEmptyOut=outDays.stream().filter(d->number(d.get("item_count"))>0).toList();
+            if(!nonEmptyOut.isEmpty()){
+                Object rawPolicy=b.get("out_of_range_policy");
+                String policy=rawPolicy==null?null:rawPolicy.toString();
+                if(policy==null){
+                    var fieldErrors=new ArrayList<Map<String,String>>();
+                    for(var d:nonEmptyOut){
+                        String payload=s.encode(map("day_id",d.get("day_id").toString(),"local_date",d.get("local_date").toString(),"day_no",number(d.get("day_no")),"item_count",number(d.get("item_count"))));
+                        fieldErrors.add(Map.of("field","out_of_range_day","message",payload));
+                    }
+                    throw new DomainValidationException(422,"DAYS_CONTAIN_ITEMS",fieldErrors);
+                } else if("MOVE_TO_LAST_DAY".equals(policy)){
+                    s.execute(SET_CONSTRAINTS_45);
+                    var lastRows=s.queryForList(SELECT_TRIP_DAY_BY_DATE,trip,end);
+                    UUID lastDay;
+                    if(lastRows.isEmpty()){lastDay=UUID.randomUUID();s.update(INSERT_TRIP_DAYS_32,lastDay,trip,end,trip);}
+                    else lastDay=(UUID)lastRows.getFirst().get("day_id");
+                    var existingLast=itemRows(trip,lastDay);
+                    for(int i=0;i<existingLast.size();i++)s.update(UPDATE_ITINERARY_ITEMS_46,i,trip,lastDay,existingLast.get(i).get("item_id"));
+                    int nextOrder=existingLast.size();
+                    var movingItems=s.queryForList(SELECT_ITEMS_IN_OUT_OF_RANGE_DAYS,trip,start,end);
+                    for(var row:movingItems)s.update(UPDATE_MOVE_ITEM_TO_DAY,lastDay,nextOrder++,trip,row.get("item_id"));
+                    for(var outDay:outDays)s.update(DELETE_TRANSFER_ITEMS_34,trip,outDay.get("day_id"));
+                    s.update(DELETE_OUT_OF_RANGE_DAYS,trip,start,end);
+                    travel.synchronizeDay(trip,lastDay);
+                } else if("DELETE_ITEMS".equals(policy)){
+                    require(s.queryForObject(COUNT_LOCKED_ITEMS_OUT_OF_RANGE,Long.class,trip,start,end)==0,422,"ITEM_LOCKED");
+                    s.update(DELETE_TRANSFERS_FOR_OUT_OF_RANGE_DAYS,trip,trip,start,end,trip,start,end,trip,start,end);
+                    s.update(DELETE_ITEMS_IN_OUT_OF_RANGE_DAYS,trip,trip,start,end);
+                    s.update(DELETE_OUT_OF_RANGE_DAYS,trip,start,end);
+                } else {
+                    require(false,400,"INVALID_OUT_OF_RANGE_POLICY");
+                }
+            } else if(!outDays.isEmpty()){
+                for(var outDay:outDays)s.update(DELETE_TRANSFER_ITEMS_34,trip,outDay.get("day_id"));
+                s.update(DELETE_OUT_OF_RANGE_DAYS,trip,start,end);
+            }
+            ensureDaysInternal(trip,start,end);
+        }
         s.update(UPDATE_TRIPS_20,text(full,"name",1024),start,end,full.get("budget"),trip);s.changed(trip,user,"UPDATED");return get(trip,user);
     }
     public void delete(UUID trip,UUID user,String version) {var t=s.owner(trip,user,true);s.expected(t,version);s.update(UPDATE_TRIPS_21,trip);s.changed(trip,user,"DELETED");}
@@ -67,9 +146,82 @@ public class TripService {
     public Map<String,Object> day(UUID trip,UUID user,UUID day,String version,Map<String,Object>b) {var t=s.owner(trip,user,true);s.expected(t,version);LocalDate dt=date(b.get("date"));inRange(t,dt,dt);UUID target=day==null?UUID.randomUUID():day;
         if(day==null)s.update(INSERT_TRIP_DAYS_32,target,trip,dt,trip);
         else {s.one(SELECT_TRIP_DAYS_30,trip,day);s.update(UPDATE_TRIP_DAYS_33,dt,trip,day);}
+        renumberDays(trip);
         s.changed(trip,user,"DAY_CHANGED");return days(trip,user,target);
     }
-    public void deleteDay(UUID trip,UUID user,UUID day,String version) {var t=s.owner(trip,user,true);s.expected(t,version);s.one(SELECT_TRIP_DAYS_30,trip,day);s.update(DELETE_TRANSFER_ITEMS_34,trip,day);s.update(DELETE_TRIP_DAYS_35,trip,day);s.changed(trip,user,"DAY_REMOVED");}
+    public Map<String,Object> ensureDays(UUID trip,UUID user,String version) {
+        var t=s.owner(trip,user,true);s.expected(t,version);
+        String status=Objects.toString(t.get("status"),"");
+        if(!"COMPLETED".equals(status)&&!"CANCELLED".equals(status)){
+            boolean added=ensureDaysInternal(trip,date(t.get("start_date")),date(t.get("end_date")));
+            if(added)s.changed(trip,user,"DAY_CHANGED");
+        }
+        return days(trip,user,null);
+    }
+    public void deleteDay(UUID trip,UUID user,UUID day,String version) {var t=s.owner(trip,user,true);s.expected(t,version);s.one(SELECT_TRIP_DAYS_30,trip,day);s.update(DELETE_TRANSFER_ITEMS_34,trip,day);s.update(DELETE_TRIP_DAYS_35,trip,day);renumberDays(trip);s.changed(trip,user,"DAY_REMOVED");}
+    public Map<String,Object> clearDayItems(UUID trip,UUID user,UUID day,String version) {
+        var t=s.owner(trip,user,true);s.expected(t,version);s.one(SELECT_TRIP_DAYS_30,trip,day);
+        require(s.queryForObject(COUNT_LOCKED_ITEMS_IN_DAY,Long.class,trip,day)==0,422,"ITEM_LOCKED");
+        s.update(DELETE_TRANSFERS_FOR_DAY_ITEMS,trip,trip,day,trip,day);
+        int deleted=s.update(DELETE_ALL_ITEMS_IN_DAY,trip,day);
+        travel.synchronizeDay(trip,day);
+        long v=s.changed(trip,user,"DAY_ITEMS_CLEARED");
+        return map("day_id",day,"deleted_count",deleted,"version",v);
+    }
+    public Map<String,Object> moveItem(UUID trip,UUID user,UUID item,String version,String key,Map<String,Object>b) {
+        var t=s.owner(trip,user,true);require(key!=null&&!key.isBlank()&&key.length()<=160,428,"IDEMPOTENCY_KEY_REQUIRED");
+        String hash=hash(s.encode(b));String scope="move-item:"+trip+":"+item;
+        var records=s.queryForList(SELECT_IDEMPOTENCY_RECORDS_38,scope,user.toString(),key);
+        if(!records.isEmpty()){require(hash.equals(records.getFirst().get("request_hash")),409,"IDEMPOTENCY_CONFLICT");return s.decode(records.getFirst().get("response_body"));}
+        s.expected(t,version);
+        var old=s.one(SELECT_ITINERARY_ITEMS_47,trip,item);
+        UUID sourceDay=(UUID)old.get("day_id");
+        UUID targetDay=id(b.get("target_day_id"));
+        s.one(SELECT_TRIP_DAYS_30,trip,targetDay);
+        require(!Boolean.TRUE.equals(old.get("locked")),422,"ITEM_LOCKED");
+        boolean hasPos=b.containsKey("position")&&b.get("position")!=null;
+        long rawPos=hasPos?number(b.get("position")):Long.MAX_VALUE;
+        if(hasPos)require(rawPos>=0,400,"INVALID_POSITION");
+        if(sourceDay.equals(targetDay)&&!hasPos){
+            var response=items(trip,user,targetDay,item);
+            s.update(DELETE_IDEMPOTENCY_RECORDS_40,scope,user.toString(),key);
+            s.update(INSERT_IDEMPOTENCY_RECORD_STATUS,scope,user.toString(),key,hash,200,s.encode(response));
+            return response;
+        }
+        s.execute(SET_CONSTRAINTS_45);
+        var rawTarget=itemRows(trip,targetDay);
+        var targetWithoutMoved=new ArrayList<Map<String,Object>>();
+        var lockedSlots=new LinkedHashMap<Integer,Map<String,Object>>();
+        for(int i=0;i<rawTarget.size();i++){
+            var row=rawTarget.get(i);
+            if(item.equals(row.get("item_id")))continue;
+            if(Boolean.TRUE.equals(row.get("locked")))lockedSlots.put(i,row);
+            else targetWithoutMoved.add(row);
+        }
+        int total=targetWithoutMoved.size()+lockedSlots.size()+1;
+        @SuppressWarnings("unchecked") Map<String,Object>[] slots=new Map[total];
+        for(var entry:lockedSlots.entrySet())slots[Math.min(entry.getKey(),total-1)]=entry.getValue();
+        int desired=hasPos?(int)Math.min(rawPos,total-1):total-1;
+        int placed=-1;
+        for(int i=desired;i<total;i++)if(slots[i]==null){placed=i;break;}
+        if(placed<0)for(int i=desired-1;i>=0;i--)if(slots[i]==null){placed=i;break;}
+        slots[placed]=old;
+        int nextUnlocked=0;
+        for(int i=0;i<total;i++)if(slots[i]==null)slots[i]=targetWithoutMoved.get(nextUnlocked++);
+        s.update(UPDATE_MOVE_ITEM_TO_DAY,targetDay,placed,trip,item);
+        for(int i=0;i<total;i++)s.update(UPDATE_ITINERARY_ITEMS_46,i,trip,targetDay,slots[i].get("item_id"));
+        if(!sourceDay.equals(targetDay)){
+            var srcRows=itemRows(trip,sourceDay);
+            for(int i=0;i<srcRows.size();i++)s.update(UPDATE_ITINERARY_ITEMS_46,i,trip,sourceDay,srcRows.get(i).get("item_id"));
+            travel.synchronizeDay(trip,sourceDay);
+        }
+        travel.synchronizeDay(trip,targetDay);
+        s.changed(trip,user,"ITEM_MOVED");
+        var response=items(trip,user,targetDay,item);
+        s.update(DELETE_IDEMPOTENCY_RECORDS_40,scope,user.toString(),key);
+        s.update(INSERT_IDEMPOTENCY_RECORD_STATUS,scope,user.toString(),key,hash,200,s.encode(response));
+        return response;
+    }
     private void snapshot(UUID trip,UUID place,Map<String,Object>p) {
         // A place snapshot is shared by all visits in one trip. Never let a
         // different visit implicitly refresh the saved content of a locked one.

@@ -1,7 +1,48 @@
-import type { Resource } from '../../shared/api';
+import { ApiError, type Resource } from '../../shared/api';
 
 const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const MS_PER_DAY = 86400000;
+
+export const MAX_TRIP_DAYS = 60;
+
+export type DaySummaryStatus = 'idle' | 'loading' | 'loaded' | 'error';
+
+export interface DaySummaryCacheEntry {
+  status: DaySummaryStatus;
+  items: Resource[];
+  tripVersion: number;
+  error?: string;
+}
+
+export interface OutOfRangeDayInfo {
+  day_id: string;
+  local_date: string;
+  day_no: number;
+  item_count: number;
+}
+
+export function parseOutOfRangeDays(error: unknown): OutOfRangeDayInfo[] {
+  if (!(error instanceof ApiError)) return [];
+  const fieldErrors = Array.isArray(error.body?.fieldErrors) ? error.body.fieldErrors : [];
+  const out: OutOfRangeDayInfo[] = [];
+  for (const entry of fieldErrors) {
+    if (!entry || entry.field !== 'out_of_range_day' || typeof entry.message !== 'string') continue;
+    try {
+      const parsed = JSON.parse(entry.message) as Partial<OutOfRangeDayInfo>;
+      if (parsed && typeof parsed.day_id === 'string' && typeof parsed.local_date === 'string') {
+        out.push({
+          day_id: parsed.day_id,
+          local_date: parsed.local_date,
+          day_no: Number(parsed.day_no ?? 0),
+          item_count: Number(parsed.item_count ?? 0),
+        });
+      }
+    } catch {
+      // Ignore malformed field error entry
+    }
+  }
+  return out;
+}
 
 export type TripListTab = 'upcoming' | 'draft' | 'past';
 export type TripWarningCode =
