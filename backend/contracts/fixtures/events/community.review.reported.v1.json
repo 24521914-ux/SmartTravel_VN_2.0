@@ -1,0 +1,20 @@
+{
+  "event_id": "2e993004-0c75-5a3f-8a9f-c1f84a5bb55f",
+  "event_type": "community.review.reported.v1",
+  "schema_version": 1,
+  "aggregate_type": "review_report",
+  "aggregate_id": "00000000-0000-4000-8000-000000000001",
+  "aggregate_version": 1,
+  "occurred_at": "2026-10-08T00:00:00Z",
+  "producer": "community",
+  "correlation_id": "00000000-0000-4000-8000-000000000001",
+  "causation_id": "00000000-0000-4000-8000-000000000001",
+  "traceparent": "00-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbbbbbbbbbbbbbbb-01",
+  "payload": {
+    "report_id": "00000000-0000-4000-8000-000000000001",
+    "review_id": "00000000-0000-4000-8000-000000000001",
+    "place_id": "10000000-0000-4000-8000-000000000001",
+    "version": 1,
+    "status": "OPEN"
+  }
+}

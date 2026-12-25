@@ -55,7 +55,7 @@ export function CommunityModerationPanel({ travel, busy = false }: CommunityMode
   const [userNames, setUserNames] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const [mode, setMode] = useState<ModerationKind>('reviews');
+  const [mode, setMode] = useState<ModerationKind>('reports');
   const [detailItem, setDetailItem] = useState<Resource | null>(null);
   const [rejectState, setRejectState] = useState<RejectState | null>(null);
 
@@ -630,7 +630,7 @@ export function CommunityModerationPanel({ travel, busy = false }: CommunityMode
                         className="h-32 w-full rounded-[8px] object-cover"
                       />
                       <StatusBadge status={mStatus} />
-                      {!m.external_catalog && mode === 'reviews' && (
+                      {!m.external_catalog && (mode === 'reviews' || mode === 'approved-history') && (
                         <div className="flex gap-1.5">
                           <Button
                             type="button"

@@ -281,7 +281,7 @@ def event(name,producer,consumers,payload,aggregate,command=False):
     messages[name]={'schema':schema,'producer':producer,'consumers':consumers,'kind':'command' if command else 'event','example':sample(schema)}
     example=messages[name]['example']
     example['event_id']=str(uuid.uuid5(uuid.NAMESPACE_URL,'smarttravel-fixture:'+name))
-    aggregate_key={'place':'place_id','user':'user_id','preferences':'user_id','rating':'place_id','trip':'trip_id','source':'source_id','contribution':'contribution_id','deletion':'deletion_request_id','claim':'claim_id','import':'command_id','model':'model_version_id'}.get(aggregate)
+    aggregate_key={'place':'place_id','user':'user_id','preferences':'user_id','rating':'place_id','trip':'trip_id','source':'source_id','contribution':'contribution_id','deletion':'deletion_request_id','claim':'claim_id','import':'command_id','model':'model_version_id','review_report':'report_id'}.get(aggregate)
     example['aggregate_id']=example['payload'].get(aggregate_key,example['event_id'])
     example['traceparent']='00-'+'a'*32+'-'+'b'*16+'-01'
 
@@ -296,6 +296,7 @@ event('catalog.destination.changed.v1','catalog',['trip','intelligence'],DEST,'d
 event('catalog.category.changed.v1','catalog',['identity','intelligence'],obj({'category_id':U,'name':S,'active':B,'version':V}),'category')
 event('community.rating-summary.changed.v1','community',['catalog','intelligence'],RATING,'rating')
 event('community.review.changed.v1','community',['intelligence','identity'],obj({'review_id':U,'user_id':U,'place_id':U,'previous_status':{'type':['string','null'],'enum':[None,'PENDING','APPROVED','REJECTED','HIDDEN','DELETED']},'status':REVIEW['properties']['status'],'version':V,'change_kind':enum('CREATED','UPDATED','MODERATED','DELETED')}),'review')
+event('community.review.reported.v1','community',['identity'],obj({'report_id':U,'review_id':U,'place_id':U,'version':V,'status':enum('OPEN')}),'review_report')
 event('community.favorite.changed.v1','community',['intelligence'],obj({'user_id':U,'place_id':U,'action':enum('ADDED','REMOVED'),'occurred_at':T}),'favorite')
 event('community.contribution.apply-requested.v1','community',['catalog'],obj({'command_id':U,'contribution_id':U,'approved_by':U,'type':enum('ADD','EDIT'),'target_id':{'type':['string','null'],'format':'uuid'},'expected_version':{'type':'integer','minimum':0},'fields':FIELDS}),'contribution',True)
 for result in ['applied','rejected']:

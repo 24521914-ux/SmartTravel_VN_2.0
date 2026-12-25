@@ -108,6 +108,13 @@
       ],
       "kind": "event"
     },
+    "community.review.reported.v1": {
+      "producer": "community",
+      "consumers": [
+        "identity"
+      ],
+      "kind": "event"
+    },
     "community.favorite.changed.v1": {
       "producer": "community",
       "consumers": [

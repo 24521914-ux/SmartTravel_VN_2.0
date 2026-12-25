@@ -31,7 +31,7 @@ public class IdentityEventListener {
             case "domain.user-data-deleted.v1" -> deletions.accept(event);
             case "catalog.category.changed.v1" -> categories.accept(event);
             case "catalog.business-claim.reviewed.v1", "catalog.contribution.applied.v1", "catalog.contribution.rejected.v1",
-                    "community.review.changed.v1", "trip.changed.v1", "intelligence.model.deployed.v1" -> notifications.accept(event);
+                    "community.review.changed.v1", "community.review.reported.v1", "trip.changed.v1", "intelligence.model.deployed.v1" -> notifications.accept(event);
             default -> throw new IllegalArgumentException("Unsupported event type");
         }
         metrics.counter("identity.inbox.delivered").increment();

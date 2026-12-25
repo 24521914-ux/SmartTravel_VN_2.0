@@ -28,7 +28,7 @@ public class DeadLetterReplay {
                 String routing=keys.getFirst().toString();
                 if(!Set.of("catalog.category.changed.v1","catalog.business-claim.reviewed.v1",
                         "catalog.contribution.applied.v1","catalog.contribution.rejected.v1",
-                        "community.review.changed.v1","trip.changed.v1","domain.user-data-deleted.v1",
+                        "community.review.changed.v1","community.review.reported.v1","trip.changed.v1","domain.user-data-deleted.v1",
                         "intelligence.model.deployed.v1").contains(routing))
                     throw new IllegalArgumentException("DLQ original routing key is unsupported");
                 String id=delivery.getProps().getMessageId();

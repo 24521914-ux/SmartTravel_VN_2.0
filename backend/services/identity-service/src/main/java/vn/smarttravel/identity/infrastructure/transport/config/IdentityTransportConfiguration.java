@@ -40,6 +40,7 @@ public class IdentityTransportConfiguration {
                 "catalog.category.changed.v1",
                 "catalog.business-claim.reviewed.v1",
                 "community.review.changed.v1",
+                "community.review.reported.v1",
                 "trip.changed.v1",
                 "domain.user-data-deleted.v1"));
         if (environment.getProperty("identity.notifications.extended-events-enabled", Boolean.class, true)) {

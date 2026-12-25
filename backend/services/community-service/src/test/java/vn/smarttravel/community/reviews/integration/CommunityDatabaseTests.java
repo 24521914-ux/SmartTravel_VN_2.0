@@ -51,7 +51,7 @@ class CommunityDatabaseTests {
     @AfterAll static void close()throws Exception{if(context!=null)context.close();if(stub!=null)stub.stop(0);if(mediaRoot!=null)try(var files=java.nio.file.Files.walk(mediaRoot)){for(var file:files.sorted(java.util.Comparator.reverseOrder()).toList()){if(!file.normalize().startsWith(mediaRoot.normalize()))throw new IllegalStateException("Unexpected test path");java.nio.file.Files.delete(file);}}}
     @BeforeEach void clear(){for(String name:List.of("reviews","review_reports","rating_summaries","favorites","collections","collection_items","collection_visibility_events","outbox_events","moderation_actions","contributions","inbox_events","audit_logs","review_media","contribution_media","place_visibility_projections","user_mutation_fences"))mongo.remove(new Query(),name);unavailable=false;}
     @Test void approvedEditHideRestoreDeleteReconcilesSummaryAndCrossUserFails(){
-        var row=(Document)reviews.createReview(USER,PLACE,5,"Great place");String id=row.getString("_id");assertThat(reviews.reviews(PLACE)).asList().isEmpty();
+        var row=(Document)reviews.createReview(USER,PLACE,5,"Great place");String id=row.getString("_id");assertThat(row.getString("status")).isEqualTo("APPROVED");assertThat(reviews.reviews(PLACE)).asList().hasSize(1);assertSummary(1,5);
         reviews.moderate(OTHER,id,1,"APPROVE","validated");assertSummary(1,5);
         assertThatThrownBy(()->reviews.editReview(OTHER,id,2,1,"forged",false)).isInstanceOf(org.springframework.web.server.ResponseStatusException.class);assertSummary(1,5);
         reviews.editReview(USER,id,2,4,"updated review",false);assertSummary(0,0);
