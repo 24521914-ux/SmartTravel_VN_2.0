@@ -1,8 +1,8 @@
 name: P02 real service integration
+# Called by ci.yml, which decides when it is needed.
 on:
+  workflow_call:
   workflow_dispatch:
-  pull_request:
-    paths: ['backend/**', 'frontend/**', 'docker-compose*.yml', '.env.example', '.env.local.example', '.github/workflows/p02-integration.yml']
 permissions:
   contents: read
 jobs:
@@ -40,15 +40,13 @@ jobs:
           npm --prefix frontend ci
           cd frontend
           npx playwright install --with-deps chromium
-      - name: Validate frozen contracts and build final source
+      - name: Package final source
+        # Unit, security, contract and frontend build checks belong to their own CI jobs.
         run: |
-          python backend/platform/validate_contracts.py
-          bash backend/mvnw -B -f backend/services/pom.xml -pl identity-service,catalog-service,community-service,trip-service,ingestion-service,intelligence-service -am clean verify
-          bash backend/mvnw -B -f backend/platform/api-gateway/pom.xml clean verify
-          npm --prefix frontend run test:contracts
-          npm --prefix frontend run build
+          bash backend/mvnw -B -f backend/services/pom.xml -pl identity-service,catalog-service,community-service,trip-service,ingestion-service,intelligence-service -am -DskipTests clean package
+          bash backend/mvnw -B -f backend/platform/api-gateway/pom.xml -DskipTests clean package
       - name: Build and connect all real service images
-        # Images package the JARs verified above (runtime target); the stack is docker-compose.yml
+        # Images package the JARs built above (runtime target); the stack is docker-compose.yml
         # plus explicitly selected docker-compose.local.yml (isolated databases).
         run: |
           python backend/platform/init_env.py --mode local

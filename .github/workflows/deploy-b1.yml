@@ -397,24 +397,31 @@ jobs:
       && needs.deploy-frontend.result != 'failure'
       && needs.deploy-frontend.result != 'cancelled'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Smoke check live production URL
         id: smoke
         run: |
+          # Apps scale to zero, so the first API call may time out while a container starts.
+          # Retry that wake-up; a service that stays down still fails after the last attempt.
+          smoke_curl() {
+            curl -fsS -A "SmartTravel-CD-Smoke/1.0" --max-time 60 \
+              --retry 4 --retry-delay 10 --retry-all-errors "$@"
+          }
           echo "Checking ${{ env.PUBLIC_SITE_URL }}/kham-pha ..."
-          FE_LINE=$(curl -fsS -o /dev/null -w "HTTP %{http_code} (%{time_total}s)" \
-            -A "SmartTravel-CD-Smoke/1.0" "${{ env.PUBLIC_SITE_URL }}/kham-pha")
+          FE_LINE=$(smoke_curl -o /dev/null -w "HTTP %{http_code} (%{time_total}s)" \
+            "${{ env.PUBLIC_SITE_URL }}/kham-pha")
           echo "FE /kham-pha -> $FE_LINE"
           echo "Checking ${{ env.PUBLIC_SITE_URL }}/api/catalog/api/v1/places?limit=1 ..."
-          API_LINE=$(curl -fsS -o /dev/null -w "HTTP %{http_code} (%{time_total}s)" \
-            -A "SmartTravel-CD-Smoke/1.0" --max-time 45 "${{ env.PUBLIC_SITE_URL }}/api/catalog/api/v1/places?limit=1")
+          API_LINE=$(smoke_curl -o /dev/null -w "HTTP %{http_code} (%{time_total}s)" \
+            "${{ env.PUBLIC_SITE_URL }}/api/catalog/api/v1/places?limit=1")
           echo "API Catalog /places -> $API_LINE"
           echo "Checking COOP header on ${{ env.PUBLIC_SITE_URL }}/tai-khoan ..."
-          COOP_HDR=$(curl -fsSI -A "SmartTravel-CD-Smoke/1.0" "${{ env.PUBLIC_SITE_URL }}/tai-khoan" | grep -i '^cross-origin-opener-policy:' | tr -d '\r' || true)
+          COOP_HDR=$(smoke_curl -I "${{ env.PUBLIC_SITE_URL }}/tai-khoan" | grep -i '^cross-origin-opener-policy:' | tr -d '\r' || true)
           echo "COOP -> ${COOP_HDR:-MISSING}"
           echo "$COOP_HDR" | grep -qi 'same-origin-allow-popups'
           echo "Checking ${{ env.PUBLIC_SITE_URL }}/api/identity/api/v1/auth/policy ..."
-          POLICY_JSON=$(curl -fsS -A "SmartTravel-CD-Smoke/1.0" --max-time 45 "${{ env.PUBLIC_SITE_URL }}/api/identity/api/v1/auth/policy")
+          POLICY_JSON=$(smoke_curl "${{ env.PUBLIC_SITE_URL }}/api/identity/api/v1/auth/policy")
           echo "$POLICY_JSON" | grep -q '"email_verification_required"'
           echo "summary=FE: $FE_LINE | API: $API_LINE | Auth Policy: 200 | COOP: OK" >> "$GITHUB_OUTPUT"
     outputs:

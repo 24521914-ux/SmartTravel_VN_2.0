@@ -1,22 +1,8 @@
 name: P03 verification tooling
+# Called by ci.yml, which decides when it is needed.
 on:
+  workflow_call:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - 'backend/infra/p03_*.py'
-      - 'backend/infra/test_p03_*.py'
-      - 'backend/platform/validate_contracts.py'
-      - 'backend/infra/p02.py'
-      - 'backend/infra/test_p02_compose.py'
-      - 'docker-compose*.yml'
-      - 'backend/platform/cloud/**'
-      - 'backend/infra/mongo/**'
-      - '.env.example'
-      - '.env.local.example'
-      - 'backend/platform/init_env.py'
-      - 'backend/contracts/**'
-      - 'frontend/**'
-      - '.github/workflows/p03-tooling.yml'
 permissions:
   contents: read
 jobs:
@@ -28,27 +14,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
       - name: Install dependencies
-        run: |
-          python -m pip install -r backend/platform/requirements-validation.txt PyYAML
-          npm --prefix frontend ci
-      - name: Validate tooling and frozen contracts
+        run: python -m pip install -r backend/platform/requirements-validation.txt PyYAML
+      - name: Validate tooling, compose and cloud configuration
         run: |
           python backend/infra/p03_nonai_tests.py
-          python -m unittest discover -s backend/platform -p test_contract_checksums.py
           python -m unittest discover -s backend/platform/init -p "test_*.py"
           python -m unittest discover -s backend/infra -p test_p02_compose.py
           docker compose --env-file .env.example config --quiet
           docker compose --env-file .env.local.example -f docker-compose.yml -f docker-compose.local.yml config --quiet
           python -m unittest discover -s backend/platform/cloud -p "test_*.py"
-          python backend/platform/validate_contracts.py
-      - name: Validate frontend
-        run: |
-          npm --prefix frontend run lint:design
-          npm --prefix frontend run test:contracts
-          npm --prefix frontend run build
+          python -m unittest discover -s backend/platform/azure -p test_b2_schedule.py
