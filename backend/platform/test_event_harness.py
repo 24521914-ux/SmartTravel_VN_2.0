@@ -40,7 +40,7 @@ class EventHarnessTests(unittest.TestCase):
                 raw=path.read_text(encoding='utf-8')
                 with self.subTest(event=path.stem):
                     self.assertTrue(harness.apply(raw)); self.assertFalse(harness.apply(raw))
-            self.assertEqual(harness.db.execute('SELECT count(*) FROM inbox').fetchone()[0],23)
+            self.assertEqual(harness.db.execute('SELECT count(*) FROM inbox').fetchone()[0],24)
         finally: harness.db.close()
     def test_rollback_retry_old_version_and_poison_message(self):
         event=json.loads((ROOT/'fixtures/events/community.rating-summary.changed.v1.json').read_text(encoding='utf-8'))
