@@ -33,6 +33,11 @@ Mã HEX sáu ký tự biểu thị màu đục. Với mã tám ký tự `#RRGGBB
 | Chữ chính | `--color-text-primary` | `#0F2533` | `#F4F7F9` |
 | Chữ phụ, chú thích | `--color-text-secondary` | `#5B6D7A` | `#9EB6C4` |
 | Chữ / nền footer | `--footer-fg` / `--footer-bg` | `#FFFFFF` / `#072B3B` | `#F4F7F9` / `#05202D` |
+| Chữ / nền header | `--header-fg` / `--header-bg` | `#FFFFFF` / `#072B3B` | `#F4F7F9` / `#05202D` |
+| Mục header đang chọn | `--header-active-fg` / `--header-active-bg` | `#072B3B` / `#F4813F` | `#072B3B` / `#F4813F` |
+| Mục header khi rê chuột | `--header-hover-bg` | `#FFFFFF1F` | `#FFFFFF1F` |
+| Vòng focus trên header | `--header-focus` | `#8EDAF3` | `#8EDAF3` |
+| Viền header / viền nút đăng nhập | `--header-border` / `--header-auth-border` | `#FFFFFF1F` / `#FFFFFFA6` | `#FFFFFF2E` / `#F4F7F999` |
 | Viền phân cách nhẹ | `--color-border` | `#E4EAF0` | `#FFFFFF1F` |
 | Viền trường nhập | `--color-border-control` | `#6B7E89` | `#7C94A3` |
 | Vòng focus trên nền trang | `--color-focus` | `#155C78` | `#8EDAF3` |
@@ -85,7 +90,7 @@ Dùng **Be Vietnam Pro** cho giao diện. Font dự phòng theo thứ tự `syst
 
 | Thành phần | Quy tắc |
 |---|---|
-| Header | Cao tối thiểu 80 px trên desktop, 64 px trên mobile. Gồm logo, điều hướng, ngôn ngữ và tài khoản. Đánh dấu mục hiện tại. Gom mục phụ vào “Thêm” khi thiếu chỗ. Khi cố định, chừa khoảng cho nội dung và focus |
+| Header | Cao tối thiểu 80 px trên desktop, 64 px trên mobile. Nền navy ở cả hai chế độ. Gồm logo, điều hướng, ngôn ngữ và tài khoản. Mục hiện tại là viên thuốc cam, chữ navy, biểu tượng tô đặc và có `aria-current="page"`. Mục khác dùng biểu tượng nét, chữ trắng. Gom mục phụ vào “Thêm” khi thiếu chỗ. Khi cố định, chừa khoảng cho nội dung và focus |
 | Footer | Nền theo token footer, khớp lưới nội dung. Bốn cột trên desktop, hai cột trên tablet, một cột trên mobile. Chiều cao theo nội dung. Có thể ẩn trong vùng làm việc toàn màn hình |
 | Tìm kiếm và lọc | Trường cao tối thiểu 44 px. Thứ tự tỉnh thành → khu vực → tên → tìm kiếm. Đổi tỉnh thì xóa khu vực không còn hợp lệ. Hiện số bộ lọc đang áp dụng và nút đặt lại. Trên mobile, gom bộ lọc nâng cao vào ngăn trượt |
 | Card địa điểm | Ảnh 4:3 ở danh sách thường, 1:1 ở danh sách cạnh bản đồ. Bo 20 px, dùng `--shadow-card`. Có tên, địa chỉ, đánh giá, giá và nút lưu. Nút lưu hoạt động độc lập với thao tác mở chi tiết |
@@ -191,6 +196,7 @@ Dùng phản hồi tại chỗ cho lỗi trường, banner cho vấn đề kéo 
 ### 9.1. Tài sản và chuyển động
 
 - Dùng Phosphor qua `Icon` chung, thống nhất độ dày nét. Chọn 16 px cho thông tin phụ, 20 px cho nút và 24 px cho điều hướng. Nút chỉ có icon cần tên truy cập.
+- Logo là máy bay giấy trên đường chữ S. Header và footer dùng bản nền tối (`SmartTravelLogo`). Tab trình duyệt dùng `favicon.svg` có nền navy và nét dày hơn để đọc được ở 16 px. Không đổi màu, không bóp méo và không dùng cỡ dưới 24 px cho bản không nền.
 - Ảnh địa điểm dùng `object-fit: cover`, chọn điểm lấy nét, ảnh dự phòng và mô tả thay thế. Nếu đặt chữ trên ảnh, dùng lớp phủ đồng màu và kiểm tra vùng ảnh sáng nhất. Chỉ Hero Khám phá U01 được dùng gradient từ màu trong bảng token, ngoại trừ vệt sáng của hiệu ứng nhấn ở mục 9.4.
 - Bản đồ có ghim mặc định, ghim được chọn, nhóm nhiều điểm, trạng thái lỗi tải và danh sách thay thế. Duy trì thông tin nguồn bản đồ.
 - Dùng `--transition-fast` 150 ms cho phản hồi ngắn và `--transition-normal` 240 ms cho chuyển vùng. Hiệu ứng nhấn có nhịp riêng ở mục 9.4. Tôn trọng `prefers-reduced-motion`, bỏ chuyển động không thiết yếu.
@@ -267,6 +273,9 @@ Mục tiêu là **WCAG 2.2 AA**. Chữ thường cần tương phản tối thi�
 | `Elevation/Card` | `--shadow-card` | Ánh xạ tương tự cho Dropdown và Modal |
 | `Button/Primary/MD` | `<Button variant="primary" size="md">` | Biến thể và loading dùng chung một component |
 | `LiquidPress` | `press-glass` | Lớp kính khi nhấn, gắn sẵn trong component dùng chung theo mục 9.4 |
+| `Color/Header/*` | `--header-*` | Màu riêng của header, hai chế độ Light và Dark |
+| `Logo SmartTravel / Nền tối` | `<SmartTravelLogo>` | Header và footer |
+| `Logo SmartTravel / Favicon` | `frontend/public/favicon.svg` | Tab trình duyệt. Bản `Nền sáng` chỉ có trong Figma, chưa dùng trong web |
 
 Trong Figma, dùng Variables, Text Styles, Effect Styles, Auto Layout và Component Variants. Trong frontend, đối chiếu `frontend/src/shared/styles/tokens.css`, `frontend/src/shared/styles/components.css` và `frontend/src/shared/ui`. Các token mới hoặc khác giá trị hiện tại cần được triển khai và kiểm thử trước khi xác nhận màn hình tuân thủ v1.0.
 
@@ -324,3 +333,13 @@ Người yêu cầu: chủ dự án · Hiệu lực: 24/12/2026 · Ảnh hưởn
 | 1.3, 9.4 | Thêm hiệu ứng nhấn liquid glass. Lớp kính nổi thay cho viền trong navy của Primary khi Active, giữ nền `#FF9A5C` |
 | 9.1, 12 | Cho phép một ngoại lệ gradient là vệt sáng lúc nhấn. Cấm dùng kính mờ làm nền cố định |
 | 11.1 | Thêm ánh xạ `LiquidPress` → `press-glass` |
+
+### CHANGELOG · v1.0, cập nhật 25/12/2026
+
+Người yêu cầu: chủ dự án · Hiệu lực: 25/12/2026 · Ảnh hưởng: header, footer và tab trình duyệt trên mọi màn U, B, A.
+
+| Mục | Thay đổi |
+|---|---|
+| 1.2, 3.1 | Header chuyển sang nền navy, mục đang chọn là viên thuốc cam thay cho gạch chân. Thêm nhóm token `--header-*` |
+| 9.1 | Logo mới: máy bay giấy và đường chữ S, thay biểu tượng la bàn. Thêm favicon SVG |
+| 11.1 | Thêm ánh xạ cho màu header và logo |

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { chromium } from '@playwright/test';
+import { chromium, expect } from '@playwright/test';
 
 const BASE = (process.env.LANDING_TEST_URL ?? 'http://127.0.0.1:5179').replace(/\/$/, '');
 const SCREENSHOT_DIR = process.env.LANDING_SCREENSHOT_DIR || '';
@@ -254,6 +254,72 @@ try {
     `headerBottom=${headerAudit.headerBottom} h1Top=${headerAudit.h1Top}`);
   check('header-no-legacy-more-dropdown', (await page.locator('.more-toggle').count()) === 0);
 
+  // Navy header: brand logo, one active pill, readable text and focus ring in both themes
+  const auditHeader = target => target.evaluate(() => {
+    const rgba = str => {
+      const cv = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+      cv.clearRect(0, 0, 1, 1); cv.fillStyle = str; cv.fillRect(0, 0, 1, 1);
+      return [...cv.getImageData(0, 0, 1, 1).data];
+    };
+    const over = (top, base) => [0, 1, 2].map(i => (top[i] * top[3] + base[i] * (255 - top[3])) / 255);
+    const lum = c => c.slice(0, 3).map(v => v / 255)
+      .map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+      .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const ratio = (a, b) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
+    const header = document.querySelector('header');
+    const base = rgba(getComputedStyle(header).backgroundColor);
+    const controls = [...header.querySelectorAll('button')].filter(el => el.offsetParent && el.textContent.trim());
+    const ratios = controls.map(el => {
+      const label = el.querySelector('span:last-of-type') ?? el;
+      return ratio(rgba(getComputedStyle(label).color), over(rgba(getComputedStyle(el).backgroundColor), base));
+    });
+    const active = [...header.querySelectorAll('nav [aria-current="page"]')];
+    return {
+      bg: base.slice(0, 3).join(','),
+      controls: controls.length,
+      minRatio: Math.min(...ratios),
+      focusRatio: ratio(rgba(getComputedStyle(header).getPropertyValue('--color-focus').trim()), base),
+      logo: Boolean(header.querySelector('[data-brand-logo]')),
+      active: active.map(el => el.textContent.trim()),
+      activeBg: active[0] ? rgba(getComputedStyle(active[0]).backgroundColor).slice(0, 3).join(',') : '',
+    };
+  });
+  const headerOk = (a, bg) => a.bg === bg && a.logo && a.controls >= 6 && a.minRatio >= 4.5 && a.focusRatio >= 3 &&
+    a.active.length === 1 && a.active[0] === 'Khám phá' && a.activeBg === '244,129,63';
+  const lightHeader = await auditHeader(page);
+  check('header-navy-light-contrast-active-pill', headerOk(lightHeader, '7,43,59'), JSON.stringify(lightHeader));
+  const themeToggle = page.locator('header .preference-theme');
+  await themeToggle.click();
+  await page.waitForTimeout(400);
+  const darkHeader = await auditHeader(page);
+  check('header-navy-dark-contrast-active-pill', headerOk(darkHeader, '5,32,45'), JSON.stringify(darkHeader));
+  await themeToggle.click();
+  await page.waitForTimeout(400);
+  const favicon = await page.evaluate(async () => {
+    const href = document.querySelector('link[rel="icon"]')?.getAttribute('href');
+    const res = await fetch(href);
+    return { href, ok: res.ok, svg: (await res.text()).startsWith('<svg') };
+  });
+  check('favicon-is-brand-svg', favicon.href === '/favicon.svg' && favicon.ok && favicon.svg, JSON.stringify(favicon));
+  // English labels are the longest; 1024px is the narrowest width that shows the desktop nav
+  await page.setViewportSize({ width: 1024, height: 900 });
+  await page.locator('header .preference-locale').click();
+  await page.waitForTimeout(300);
+  const tight = await page.evaluate(() => {
+    const row = document.querySelector('header .st-container');
+    const boxes = [...row.children].map(el => el.getBoundingClientRect());
+    const name = row.querySelector('.brand-badge > span');
+    return {
+      gaps: boxes.slice(1).map((b, i) => Math.round(b.left - boxes[i].right)),
+      nameCut: name.scrollWidth > name.clientWidth,
+      overflow: document.documentElement.scrollWidth > window.innerWidth,
+    };
+  });
+  check('header-1024-english-fits', tight.gaps.every(g => g >= 0) && !tight.nameCut && !tight.overflow, JSON.stringify(tight));
+  await page.locator('header .preference-locale').click();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.waitForTimeout(300);
+
   // Compact page height (much shorter than old 4862px)
   const docHeight = await page.evaluate(() => document.documentElement.scrollHeight);
   check('compact-landing-height', docHeight < 3600, `scrollHeight=${docHeight}`);
@@ -287,16 +353,50 @@ try {
   await page.locator('.explore-categories button').first().click();
   await page.locator('#diem-den[aria-busy="false"]').waitFor();
 
-  // Load more expands grid in-place
+  // Load more expands grid in-place by +9 with dedupe, focus management, detail-back preservation, and filter reset
   await page.reload({ waitUntil: 'networkidle' });
   await page.locator('#diem-den[aria-busy="false"]').waitFor();
-  const initialGridCards = await page.locator('#diem-den .place-card').count();
-  await page.locator('.journey-more button').click();
-  await page.waitForTimeout(300);
-  const expandedGridCards = await page.locator('#diem-den .place-card').count();
-  check('load-more-expands-grid-in-place',
-    new URL(page.url()).pathname === '/kham-pha' && expandedGridCards > initialGridCards,
-    `${initialGridCards} -> ${expandedGridCards}`);
+  const gridCards = page.locator('#diem-den .journey-destinations > article.place-card');
+  const countEl = page.locator('[data-testid="explore-visible-count"]');
+  const loadMoreBtn = page.getByRole('button', { name: 'Xem thêm điểm đến', exact: true });
+  await expect(gridCards).toHaveCount(9);
+  const initialCountText = (await countEl.innerText()).trim();
+  check('load-more-starts-at-9-with-counter', initialCountText.startsWith('Đang xem 9/'), initialCountText);
+
+  await loadMoreBtn.focus();
+  await page.keyboard.press('Enter');
+  await expect(gridCards).toHaveCount(18);
+  const ids18 = await gridCards.evaluateAll(els => els.map(el => el.getAttribute('data-place-id')));
+  const focusedAfter18 = await page.evaluate(() => document.activeElement?.getAttribute('data-place-id'));
+  check('load-more-9-to-18-no-dupes-focus',
+    ids18.length === 18 && new Set(ids18).size === 18 && focusedAfter18 === ids18[9],
+    `focused=${focusedAfter18}, expected=${ids18[9]}`);
+
+  await loadMoreBtn.focus();
+  await page.keyboard.press('Enter');
+  await expect(gridCards).toHaveCount(27);
+  const ids27 = await gridCards.evaluateAll(els => els.map(el => el.getAttribute('data-place-id')));
+  const focusedAfter27 = await page.evaluate(() => document.activeElement?.getAttribute('data-place-id'));
+  check('load-more-18-to-27-no-dupes-focus',
+    ids27.length === 27 && new Set(ids27).size === 27 && focusedAfter27 === ids27[18],
+    `focused=${focusedAfter27}, expected=${ids27[18]}`);
+
+  // Opening detail and going back keeps visibleCount=27
+  await gridCards.nth(10).getByRole('button', { name: /Xem chi tiết/i }).click();
+  await page.getByRole('button', { name: /Quay lại/i }).first().waitFor({ timeout: 5000 });
+  await page.getByRole('button', { name: /Quay lại/i }).first().click();
+  await expect(gridCards).toHaveCount(27);
+  check('detail-back-preserves-visible-count', true, 'kept=27');
+
+  // Switching category resets visibleCount back to <= 9; resetting filters returns to 9
+  await page.locator('.explore-categories button').nth(1).click();
+  await page.locator('#diem-den[aria-busy="false"]').waitFor();
+  const filteredCardCount = await gridCards.count();
+  check('filter-resets-visible-count-to-max-9', filteredCardCount > 0 && filteredCardCount <= 9, `count=${filteredCardCount}`);
+  await page.getByRole('button', { name: 'Đặt lại', exact: true }).click();
+  await page.locator('#diem-den[aria-busy="false"]').waitFor();
+  await expect(gridCards).toHaveCount(9);
+  check('reset-filters-returns-to-9', true, 'count=9');
 
   // Single merged guide section with 3 steps; navigation lives in header/hero only
   const guideAudit = await page.evaluate(() => {
@@ -480,6 +580,84 @@ try {
   }));
   check('reduced-motion-disables-animations', rmAudit.lineAnim === 'none' && rmAudit.hiddenReveals === 0, JSON.stringify(rmAudit));
   await rm.close();
+
+  // === 6. CURSOR PAGING (+9 STEP, limit=12, BUFFERING, COUNTER, HIDE AT END) ===
+  {
+    const all30 = Array.from({ length: 30 }, (_, i) => ({
+      place_id: `cursor-place-${i + 1}`,
+      id: `cursor-place-${i + 1}`,
+      name: `Điểm đến phân trang ${i + 1}`,
+      name_en: `Paged Destination ${i + 1}`,
+      address: 'Việt Nam',
+      category_id: 'cat-nature',
+      category_name: 'Thiên nhiên',
+      category_name_en: 'Nature',
+      geographic_unit_id: 'prov-hn',
+      price_min: null,
+      price_max: null,
+      currency: 'VND',
+      rating_avg: null,
+      review_count: 0,
+      version: 1,
+    }));
+    const cursorReqs = [];
+    const cp = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    cp.on('pageerror', e => pageErrors.push('cursor:' + e.message));
+    await cp.route('**/data/osm-places.json', route => route.fulfill({ json: { items: [] } }));
+    await cp.route('**/data/b2/places-preview.json', route => route.fulfill({ status: 404, json: {} }));
+    await cp.route(url => url.pathname.startsWith('/api/'), async route => {
+      const reqUrl = new URL(route.request().url());
+      if (reqUrl.pathname.endsWith('/places')) {
+        cursorReqs.push(Object.fromEntries(reqUrl.searchParams));
+        const cur = reqUrl.searchParams.get('cursor');
+        if (!cur) return route.fulfill({ json: { items: all30.slice(0, 12), next_cursor: 'page-2' } });
+        if (cur === 'page-2') return route.fulfill({ json: { items: all30.slice(12, 24), next_cursor: 'page-3' } });
+        if (cur === 'page-3') return route.fulfill({ json: { items: all30.slice(24, 30), next_cursor: null } });
+      }
+      if (reqUrl.pathname.endsWith('/categories')) return route.fulfill({ json: { items: MOCK_CATEGORIES } });
+      if (reqUrl.pathname.endsWith('/destinations')) return route.fulfill({ json: { items: MOCK_DESTINATIONS } });
+      if (reqUrl.pathname.endsWith('/geographic-units')) return route.fulfill({ json: { items: MOCK_PROVINCES } });
+      return route.fulfill({ json: { items: [] } });
+    });
+
+    await cp.goto(BASE + '/kham-pha', { waitUntil: 'networkidle' });
+    await cp.locator('#diem-den[aria-busy="false"]').waitFor({ timeout: 10000 });
+    const cCards = cp.locator('#diem-den .journey-destinations > article.place-card');
+    const cCounter = cp.locator('[data-testid="explore-visible-count"]');
+    const cMore = cp.getByRole('button', { name: 'Xem thêm điểm đến', exact: true });
+
+    await expect(cCards).toHaveCount(9);
+    await expect(cCounter).toHaveText('Đang xem 9+ địa điểm');
+    check('cursor-paging-initial-9-plus', cursorReqs.length === 1 && cursorReqs[0].limit === '12', JSON.stringify(cursorReqs[0]));
+
+    await cMore.click();
+    await expect(cCards).toHaveCount(18);
+    await expect(cCounter).toHaveText('Đang xem 18+ địa điểm');
+    const cFocus1 = await cp.evaluate(() => document.activeElement?.getAttribute('data-place-id'));
+    check('cursor-paging-step-18-plus-buffered',
+      cursorReqs.length === 2 && cursorReqs[1].limit === '12' && cursorReqs[1].cursor === 'page-2' && cFocus1 === 'cursor-place-10',
+      `reqs=${cursorReqs.length}, focus=${cFocus1}`);
+
+    await cMore.click();
+    await expect(cCards).toHaveCount(27);
+    await expect(cCounter).toHaveText('Đang xem 27/30 địa điểm');
+    await expect(cMore).toBeVisible();
+    const cFocus2 = await cp.evaluate(() => document.activeElement?.getAttribute('data-place-id'));
+    check('cursor-paging-step-27-of-30',
+      cursorReqs.length === 3 && cursorReqs[2].limit === '12' && cursorReqs[2].cursor === 'page-3' && cFocus2 === 'cursor-place-19',
+      `reqs=${cursorReqs.length}, focus=${cFocus2}`);
+
+    await cMore.click();
+    await expect(cCards).toHaveCount(30);
+    await expect(cCounter).toHaveText('Đang xem 30/30 địa điểm');
+    await expect(cMore).toHaveCount(0);
+    const cIds30 = await cCards.evaluateAll(els => els.map(el => el.getAttribute('data-place-id')));
+    check('cursor-paging-buffer-30-hides-button',
+      cursorReqs.length === 3 && new Set(cIds30).size === 30,
+      `reqs=${cursorReqs.length}, unique=${new Set(cIds30).size}`);
+
+    await cp.close();
+  }
 
   check('zero-page-errors', pageErrors.length === 0, JSON.stringify(pageErrors));
   console.log(`\nALL PASS: ${checks.length} checks, 0 failures, 0 pageErrors`);
