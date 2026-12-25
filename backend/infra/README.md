@@ -86,6 +86,8 @@ MongoDB không có FK: media ownership/parent-version/reorder/reference và cont
 
 ## CI và phần tiếp theo
 
+[ci.yml](../../.github/workflows/ci.yml) là điểm vào duy nhất của CI trên PR. [ci_scope.py](../../.github/scripts/ci_scope.py) chọn job theo file thay đổi: PR chỉ sửa frontend bỏ qua job backend, đường dẫn chưa có luật thì chạy tất cả. `ci-gate` chỉ đạt khi mọi job cần chạy đều đạt. Không thêm `paths` vào `ci.yml`.
+
 `.github/workflows/p01-services.yml`: matrix 6 service, build/unit/security, DB riêng, migrate/restart/smoke/constraint tests, image artifact; shared contract change chạy checks cả sáu. CI source đã parse, **chưa chạy GitHub Actions**. Domain/provider/fault tests, dependency scans và production deployment gate còn phải bổ sung theo P01.
 
 Tiếp tục M1 của năm service còn lại: taxonomy/geo/registry/itinerary/visibility fixtures theo common IDs, runtime broker/storage và các adapter stub. Identity issuer/JWKS/options/user fixture đã có. Sau đó M2 domain APIs/rules/security, M3 transport/contract/fault tests; Intelligence chỉ triển khai training sau nghiệm thu Basic. Candidate P00 chưa có chữ ký N1/N2/freeze; tiếp tục code dựa revision `1.0.0-candidate`, không tự ghi gate đã được con người duyệt.

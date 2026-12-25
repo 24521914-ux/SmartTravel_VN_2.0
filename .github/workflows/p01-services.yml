@@ -1,10 +1,7 @@
 name: P01 independent services
+# Called by ci.yml, which decides when it is needed.
 on:
-  pull_request:
-    paths: ['backend/services/**', 'backend/infra/**', 'backend/platform/**', 'backend/contracts/**', 'frontend/**', 'backend/.gitattributes', 'backend/.mvn/**', 'backend/mvnw*', '.github/workflows/p01-services.yml']
-  push:
-    branches: [main]
-    paths: ['backend/services/**', 'backend/infra/**', 'backend/platform/**', 'backend/contracts/**', 'frontend/**', 'backend/.gitattributes', '.github/workflows/p01-services.yml']
+  workflow_call:
   workflow_dispatch:
 permissions:
   contents: read
@@ -92,35 +89,3 @@ jobs:
           python backend/platform/test_contract_policy.py
           python backend/platform/test_contract_stubs.py
           python backend/platform/test_event_harness.py
-  platform:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-          cache: maven
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-      - name: Gateway live signed-JWKS routing, security, CORS and request limits
-        run: bash backend/mvnw -B -f backend/platform/api-gateway/pom.xml clean verify
-      - name: Frontend client behavior, auth concurrency and type/build checks
-        working-directory: frontend
-        run: |
-          npm ci
-          npm run test:contracts
-          npm run build
-          npm audit --omit=dev --audit-level=high
-      - name: Build Gateway revision image
-        run: docker build -t smarttravel-api-gateway:${{ github.sha }} backend/platform/api-gateway
-      - uses: actions/upload-artifact@v4
-        # Keep completed test gates usable during an external artifact-storage outage.
-        continue-on-error: true
-        with:
-          name: platform-${{ github.sha }}
-          path: backend/platform/api-gateway/target/surefire-reports/
