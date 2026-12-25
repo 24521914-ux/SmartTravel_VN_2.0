@@ -653,6 +653,27 @@ export function useTripWorkspace(
     });
   }, [items, dayBase, tripId, dayId, locale, flashMoved, mutate]);
 
+  const applyOrder = useCallback(async (orderedIds: string[]): Promise<MutateOutcome> => {
+    if (!dayBase || orderedIds.length === 0) return { ok: false };
+    const previousItems = itemsRef.current;
+    const byId = new Map(previousItems.map(it => [rowId(it), it]));
+    const nextItems = orderedIds.map(id => byId.get(id)).filter((it): it is Resource => Boolean(it));
+    if (nextItems.length !== previousItems.length) return { ok: false };
+    itemsRef.current = nextItems;
+    setItems(nextItems);
+    return mutate({
+      tripId,
+      dayId,
+      path: `${dayBase}/items/order`,
+      method: 'PUT',
+      body: { item_ids: orderedIds },
+      revertOnError: () => {
+        itemsRef.current = previousItems;
+        setItems(previousItems);
+      },
+    });
+  }, [dayBase, tripId, dayId, mutate]);
+
   const moveItemToDay = useCallback(async (
     itemId: string,
     targetDayId: string,
@@ -844,6 +865,7 @@ export function useTripWorkspace(
     reloadConflict,
     markEditorDirty,
     reorder,
+    applyOrder,
     moveItemToDay,
     clearDayItems,
     extendTripOneDay,

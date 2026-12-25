@@ -35,6 +35,43 @@ public class CatalogAdapter {
             require(Double.isFinite(lat)&&Double.isFinite(lon)&&Math.abs(lat)<=90&&Math.abs(lon)<=180,503,"CATALOG_INVALID_RESPONSE"); return p;
         }catch(org.springframework.web.server.ResponseStatusException e){throw e;}catch(Exception e){if(e instanceof InterruptedException)Thread.currentThread().interrupt();throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE,"CATALOG_UNAVAILABLE");}
     }
+    @SuppressWarnings("unchecked") public Map<UUID,Map<String,Object>> placesBatch(List<UUID> ids) {
+        Map<UUID,Map<String,Object>> result=new LinkedHashMap<>();
+        if(ids==null||ids.isEmpty())return result;
+        List<UUID> unique=new ArrayList<>(new LinkedHashSet<>(ids));
+        final int chunkSize=15;
+        for(int offset=0;offset<unique.size();offset+=chunkSize){
+            List<UUID> chunk=unique.subList(offset,Math.min(offset+chunkSize,unique.size()));
+            Set<UUID> allowed=new HashSet<>(chunk);
+            try {
+                var req=HttpRequest.newBuilder(URI.create(base+"/internal/v1/places/batch")).timeout(TIMEOUT).header("Content-Type","application/json").header("Authorization","Bearer "+token.get()).POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(Map.of("ids",chunk)))).build();
+                var res=http.send(req,new vn.smarttravel.trip.shared.http.LimitedBodyHandler(262144)); require(res.statusCode()==200,503,"CATALOG_UNAVAILABLE");
+                require(res.body().length<=262144,503,"CATALOG_INVALID_RESPONSE");
+                var b=json.readValue(res.body(),Map.class);
+                var rows=b.get("items") instanceof List<?> list?(List<Map<String,Object>>)list:List.<Map<String,Object>>of();
+                for(var p:rows){
+                    if(!isValidBatchPlace(p))continue;
+                    UUID pid=id(p.get("place_id"));
+                    if(allowed.contains(pid))result.put(pid,p);
+                }
+            }catch(org.springframework.web.server.ResponseStatusException e){throw e;}catch(Exception e){if(e instanceof InterruptedException)Thread.currentThread().interrupt();throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE,"CATALOG_UNAVAILABLE");}
+        }
+        return result;
+    }
+    private static boolean isValidBatchPlace(Map<String,Object> p){
+        if(p==null)return false;
+        try {
+            Object rawId=p.get("place_id");
+            if(!(rawId instanceof String idStr))return false;
+            UUID.fromString(idStr);
+            if(!"PUBLISHED".equals(p.get("status"))||!"VND".equals(p.get("currency")))return false;
+            if(p.get("source_version")==null||number(p.get("source_version"))<=0)return false;
+            if(!(p.get("name") instanceof String name)||name.isBlank())return false;
+            if(p.get("latitude")==null||p.get("longitude")==null)return false;
+            double lat=Double.parseDouble(p.get("latitude").toString()),lon=Double.parseDouble(p.get("longitude").toString());
+            return Double.isFinite(lat)&&Double.isFinite(lon)&&Math.abs(lat)<=90&&Math.abs(lon)<=180;
+        }catch(Exception ignored){return false;}
+    }
     @SuppressWarnings("unchecked") public Map<String,Object> destination(UUID id) {
         try {
             String cursor=null;var seen=new HashSet<String>();

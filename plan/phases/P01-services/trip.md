@@ -38,7 +38,7 @@ API: me/trips, trip destinations/days/items/order/transfers, route-estimates, sn
 
 - [ ] P01-TR-09: Không gắn item/day/transfer của trip khác; đổi date reject nếu chưa xử lý item ngoài khoảng; order concurrent trả 409 và không mất item.
 - [ ] P01-TR-10: Catalog stub down vẫn đọc trip snapshot; add mới fail đúng policy; provider timeout không bịa duration; locked/currency/private owner đúng.
-- [ ] P01-TR-11: Handoff migrations/image/API/events/test/local-run, fixture itinerary/routes, provider config và limits; chưa có tối ưu tuyến sâu.
+- [ ] P01-TR-11: Handoff migrations/image/API/events/test/local-run, fixture itinerary/routes, provider config và limits; chưa có tối ưu tuyến sâu (mở rộng sau P01: xem [P05-trip.md](../P05-trip.md) về tối ưu đề xuất theo yêu cầu cho 1 ngày).
 
 **Gate:** D/E xác nhận READY_FOR_INTEGRATION. Không cần recommendation engine, auth issuer hoặc Catalog thật để hoàn thành Trip.
 

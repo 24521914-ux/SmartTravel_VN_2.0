@@ -299,7 +299,7 @@ export function AppContent() {
         )}
 
         {activeSection === 'Tài khoản' && (
-          <AccountPanel />
+          <AccountPanel onNavigate={handleNavigate} />
         )}
 
         {activeSection === 'Doanh nghiệp' && (

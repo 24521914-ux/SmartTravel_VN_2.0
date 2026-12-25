@@ -1,0 +1,508 @@
+[
+  {
+    "id": "ninh-binh-2d",
+    "title_vi": "Ninh Bình 2 ngày — Tràng An & Tam Cốc",
+    "title_en": "2 Days in Ninh Binh — Trang An & Tam Coc",
+    "match_keywords": ["ninh bình", "ninh binh", "tràng an", "tam cốc"],
+    "region_key": "ninh-binh",
+    "days": [
+      {
+        "day_no": 1,
+        "title_vi": "Di sản Tràng An & Cố đô",
+        "title_en": "Trang An Heritage & Ancient Capital",
+        "start_time": "08:00",
+        "stops": [
+          {
+            "id": "nb-d1-s1",
+            "name_vi": "Cố đô Hoa Lư",
+            "name_en": "Hoa Lu Ancient Capital",
+            "province": "Ninh Bình",
+            "region_key": "ninh-binh",
+            "latitude": 20.2689,
+            "longitude": 105.9175,
+            "category_code": "attraction",
+            "duration_minutes": 90,
+            "planned_start": "08:30",
+            "activity_type": "VISIT"
+          },
+          {
+            "id": "nb-d1-s2",
+            "name_vi": "Nhà hàng Đức Dê Ninh Bình",
+            "name_en": "Duc De Ninh Binh Restaurant",
+            "province": "Ninh Bình",
+            "region_key": "ninh-binh",
+            "latitude": 20.2312,
+            "longitude": 105.9614,
+            "category_code": "restaurant",
+            "duration_minutes": 60,
+            "planned_start": "11:30",
+            "activity_type": "LUNCH"
+          },
+          {
+            "id": "nb-d1-s3",
+            "name_vi": "Quần thể danh thắng Tràng An",
+            "name_en": "Trang An Scenic Landscape Complex",
+            "province": "Ninh Bình",
+            "region_key": "ninh-binh",
+            "latitude": 20.2527,
+            "longitude": 105.9181,
+            "category_code": "scenic",
+            "duration_minutes": 150,
+            "planned_start": "13:30",
+            "activity_type": "VISIT"
+          }
+        ]
+      },
+      {
+        "day_no": 2,
+        "title_vi": "Sông nước Tam Cốc & chùa cổ",
+        "title_en": "Tam Coc River & Pagoda",
+        "start_time": "08:00",
+        "stops": [
+          {
+            "id": "nb-d2-s1",
+            "name_vi": "Bến thuyền Tam Cốc",
+            "name_en": "Tam Coc Boat Wharf",
+            "province": "Ninh Bình",
+            "region_key": "ninh-binh",
+            "latitude": 20.2172,
+            "longitude": 105.9407,
+            "category_code": "scenic",
+            "duration_minutes": 120,
+            "planned_start": "08:00",
+            "activity_type": "VISIT"
+          },
+          {
+            "id": "nb-d2-s2",
+            "name_vi": "Chookie's Beer Garden",
+            "name_en": "Chookie's Beer Garden",
+            "province": "Ninh Bình",
+            "region_key": "ninh-binh",
+            "latitude": 20.2130,
+            "longitude": 105.9230,
+            "category_code": "restaurant",
+            "duration_minutes": 60,
+            "planned_start": "12:00",
+            "activity_type": "LUNCH"
+          },
+          {
+            "id": "nb-d2-s3",
+            "name_vi": "Chùa Bích Động",
+            "name_en": "Bich Dong Pagoda",
+            "province": "Ninh Bình",
+            "region_key": "ninh-binh",
+            "latitude": 20.1973,
+            "longitude": 105.9388,
+            "category_code": "attraction",
+            "duration_minutes": 90,
+            "planned_start": "14:00",
+            "activity_type": "VISIT"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "da-nang-hoi-an-3d",
+    "title_vi": "Đà Nẵng – Hội An 3 ngày — Biển xanh & Phố cổ",
+    "title_en": "3 Days in Da Nang & Hoi An — Coast & Old Town",
+    "match_keywords": ["đà nẵng", "da nang", "hội an", "hoi an"],
+    "region_key": "da-nang",
+    "days": [
+      {
+        "day_no": 1,
+        "title_vi": "Biển Mỹ Khê & Cầu Rồng",
+        "title_en": "My Khe Beach & Dragon Bridge",
+        "start_time": "08:00",
+        "stops": [
+          {
+            "id": "dn-d1-s1",
+            "name_vi": "Bãi biển Mỹ Khê",
+            "name_en": "My Khe Beach",
+            "province": "Đà Nẵng",
+            "region_key": "da-nang",
+            "latitude": 16.0703,
+            "longitude": 108.2464,
+            "category_code": "scenic",
+            "duration_minutes": 90,
+            "planned_start": "08:00",
+            "activity_type": "VISIT"
+          },
+          {
+            "id": "dn-d1-s2",
+            "name_vi": "Chợ Hàn",
+            "name_en": "Han Market",
+            "province": "Đà Nẵng",
+            "region_key": "da-nang",
+            "latitude": 16.068269,
+            "longitude": 108.224517,
+            "category_code": "cuisine",
+            "duration_minutes": 60,
+            "planned_start": "11:30",
+            "activity_type": "LUNCH"
+          },
+          {
+            "id": "dn-d1-s3",
+            "name_vi": "Cầu Rồng",
+            "name_en": "Dragon Bridge",
+            "province": "Đà Nẵng",
+            "region_key": "da-nang",
+            "latitude": 16.061201,
+            "longitude": 108.22662,
+            "category_code": "attraction",
+            "duration_minutes": 60,
+            "planned_start": "16:30",
+            "activity_type": "VISIT"
+          }
+        ]
+      },
+      {
+        "day_no": 2,
+        "title_vi": "Ngũ Hành Sơn & Phố cổ Hội An",
+        "title_en": "Marble Mountains & Hoi An Old Town",
+        "start_time": "08:00",
+        "stops": [
+          {
+            "id": "dn-d2-s1",
+            "name_vi": "Danh thắng Ngũ Hành Sơn",
+            "name_en": "Marble Mountains",
+            "province": "Đà Nẵng",
+            "region_key": "da-nang",
+            "latitude": 15.9955,
+            "longitude": 108.2588,
+            "category_code": "scenic",
+            "duration_minutes": 120,
+            "planned_start": "08:30",
+            "activity_type": "VISIT"
+          },
+          {
+            "id": "dn-d2-s2",
+            "name_vi": "Chợ Hội An",
+            "name_en": "Hoi An Market",
+            "province": "Quảng Nam",
+            "region_key": "hoi-an",
+            "latitude": 15.8776,
+            "longitude": 108.3323,
+            "category_code": "cuisine",
+            "duration_minutes": 60,
+            "planned_start": "12:00",
+            "activity_type": "LUNCH"
+          },
+          {
+            "id": "dn-d2-s3",
+            "name_vi": "Chùa Cầu Hội An",
+            "name_en": "Japanese Covered Bridge",
+            "province": "Quảng Nam",
+            "region_key": "hoi-an",
+            "latitude": 15.8772,
+            "longitude": 108.3260,
+            "category_code": "attraction",
+            "duration_minutes": 60,
+            "planned_start": "15:30",
+            "activity_type": "VISIT"
+          }
+        ]
+      },
+      {
+        "day_no": 3,
+        "title_vi": "Làng rau Trà Quế & Di sản Chăm",
+        "title_en": "Tra Que Village & Cham Sculpture Museum",
+        "start_time": "08:00",
+        "stops": [
+          {
+            "id": "dn-d3-s1",
+            "name_vi": "Làng rau Trà Quế",
+            "name_en": "Tra Que Vegetable Village",
+            "province": "Quảng Nam",
+            "region_key": "hoi-an",
+            "latitude": 15.9024,
+            "longitude": 108.3344,
+            "category_code": "attraction",
+            "duration_minutes": 90,
+            "planned_start": "08:30",
+            "activity_type": "VISIT"
+          },
+          {
+            "id": "dn-d3-s2",
+            "name_vi": "Cơm Gà Bà Buội",
+            "name_en": "Ba Buoi Chicken Rice",
+            "province": "Quảng Nam",
+            "region_key": "hoi-an",
+            "latitude": 15.8785,
+            "longitude": 108.3304,
+            "category_code": "restaurant",
+            "duration_minutes": 60,
+            "planned_start": "12:00",
+            "activity_type": "LUNCH"
+          },
+          {
+            "id": "dn-d3-s3",
+            "name_vi": "Bảo tàng Nghệ thuật Điêu khắc Chăm Đà Nẵng",
+            "name_en": "Da Nang Museum of Cham Sculpture",
+            "province": "Đà Nẵng",
+            "region_key": "da-nang",
+            "latitude": 16.060229,
+            "longitude": 108.223223,
+            "category_code": "museum",
+            "duration_minutes": 90,
+            "planned_start": "15:00",
+            "activity_type": "VISIT"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "hue-2d",
+    "title_vi": "Cố đô Huế 2 ngày — Di sản & Sông Hương",
+    "title_en": "2 Days in Imperial Hue — Heritage & Perfume River",
+    "match_keywords": ["huế", "hue"],
+    "region_key": "hue",
+    "days": [
+      {
+        "day_no": 1,
+        "title_vi": "Đại Nội & Chùa Thiên Mụ",
+        "title_en": "Imperial Citadel & Thien Mu Pagoda",
+        "start_time": "08:00",
+        "stops": [
+          {
+            "id": "hu-d1-s1",
+            "name_vi": "Hoàng thành Huế",
+            "name_en": "Imperial City of Hue",
+            "province": "Thừa Thiên Huế",
+            "region_key": "hue",
+            "latitude": 16.4702,
+            "longitude": 107.5773,
+            "category_code": "attraction",
+            "duration_minutes": 120,
+            "planned_start": "08:30",
+            "activity_type": "VISIT"
+          },
+          {
+            "id": "hu-d1-s2",
+            "name_vi": "Chợ Đông Ba",
+            "name_en": "Dong Ba Market",
+            "province": "Thừa Thiên Huế",
+            "region_key": "hue",
+            "latitude": 16.4726,
+            "longitude": 107.5885,
+            "category_code": "cuisine",
+            "duration_minutes": 60,
+            "planned_start": "12:00",
+            "activity_type": "LUNCH"
+          },
+          {
+            "id": "hu-d1-s3",
+            "name_vi": "Chùa Thiên Mụ",
+            "name_en": "Thien Mu Pagoda",
+            "province": "Thừa Thiên Huế",
+            "region_key": "hue",
+            "latitude": 16.4536,
+            "longitude": 107.5448,
+            "category_code": "attraction",
+            "duration_minutes": 90,
+            "planned_start": "14:30",
+            "activity_type": "VISIT"
+          }
+        ]
+      },
+      {
+        "day_no": 2,
+        "title_vi": "Lăng Tự Đức & Làng hương Thủy Xuân",
+        "title_en": "Tomb of Tu Duc & Incense Village",
+        "start_time": "08:00",
+        "stops": [
+          {
+            "id": "hu-d2-s1",
+            "name_vi": "Lăng Tự Đức",
+            "name_en": "Tomb of Tu Duc",
+            "province": "Thừa Thiên Huế",
+            "region_key": "hue",
+            "latitude": 16.4326,
+            "longitude": 107.5658,
+            "category_code": "attraction",
+            "duration_minutes": 90,
+            "planned_start": "08:30",
+            "activity_type": "VISIT"
+          },
+          {
+            "id": "hu-d2-s2",
+            "name_vi": "Quán Hạnh",
+            "name_en": "Quan Hanh Hue Specialties",
+            "province": "Thừa Thiên Huế",
+            "region_key": "hue",
+            "latitude": 16.4664,
+            "longitude": 107.5951,
+            "category_code": "restaurant",
+            "duration_minutes": 60,
+            "planned_start": "12:00",
+            "activity_type": "LUNCH"
+          },
+          {
+            "id": "hu-d2-s3",
+            "name_vi": "Làng hương Thủy Xuân",
+            "name_en": "Thuy Xuan Incense Village",
+            "province": "Thừa Thiên Huế",
+            "region_key": "hue",
+            "latitude": 16.4331,
+            "longitude": 107.5629,
+            "category_code": "attraction",
+            "duration_minutes": 75,
+            "planned_start": "14:30",
+            "activity_type": "VISIT"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "da-lat-3d",
+    "title_vi": "Đà Lạt 3 ngày — Cao nguyên thông & Hồ sớm",
+    "title_en": "3 Days in Da Lat — Pine Highlands & Lakes",
+    "match_keywords": ["đà lạt", "da lat", "lâm đồng"],
+    "region_key": "da-lat",
+    "days": [
+      {
+        "day_no": 1,
+        "title_vi": "Hồ Xuân Hương & Ga Đà Lạt",
+        "title_en": "Xuan Huong Lake & Railway Station",
+        "start_time": "08:00",
+        "stops": [
+          {
+            "id": "dl-d1-s1",
+            "name_vi": "Hồ Xuân Hương",
+            "name_en": "Xuan Huong Lake",
+            "province": "Lâm Đồng",
+            "region_key": "da-lat",
+            "latitude": 11.9404,
+            "longitude": 108.4583,
+            "category_code": "scenic",
+            "duration_minutes": 90,
+            "planned_start": "08:00",
+            "activity_type": "VISIT"
+          },
+          {
+            "id": "dl-d1-s2",
+            "name_vi": "Chợ Đà Lạt",
+            "name_en": "Da Lat Market",
+            "province": "Lâm Đồng",
+            "region_key": "da-lat",
+            "latitude": 11.9417,
+            "longitude": 108.4380,
+            "category_code": "cuisine",
+            "duration_minutes": 60,
+            "planned_start": "11:30",
+            "activity_type": "LUNCH"
+          },
+          {
+            "id": "dl-d1-s3",
+            "name_vi": "Ga Đà Lạt",
+            "name_en": "Da Lat Railway Station",
+            "province": "Lâm Đồng",
+            "region_key": "da-lat",
+            "latitude": 11.9418,
+            "longitude": 108.4547,
+            "category_code": "attraction",
+            "duration_minutes": 75,
+            "planned_start": "14:30",
+            "activity_type": "VISIT"
+          }
+        ]
+      },
+      {
+        "day_no": 2,
+        "title_vi": "Đồi chè Cầu Đất & Thiền viện Trúc Lâm",
+        "title_en": "Cau Dat Tea Hills & Truc Lam Monastery",
+        "start_time": "08:00",
+        "stops": [
+          {
+            "id": "dl-d2-s1",
+            "name_vi": "Đồi chè Cầu Đất",
+            "name_en": "Cau Dat Tea Hills",
+            "province": "Lâm Đồng",
+            "region_key": "da-lat",
+            "latitude": 11.8545,
+            "longitude": 108.5721,
+            "category_code": "scenic",
+            "duration_minutes": 120,
+            "planned_start": "08:00",
+            "activity_type": "VISIT"
+          },
+          {
+            "id": "dl-d2-s2",
+            "name_vi": "Lẩu gà lá é Tao Ngộ",
+            "name_en": "Tao Ngo Chicken Hotpot",
+            "province": "Lâm Đồng",
+            "region_key": "da-lat",
+            "latitude": 11.9302,
+            "longitude": 108.4485,
+            "category_code": "restaurant",
+            "duration_minutes": 60,
+            "planned_start": "12:00",
+            "activity_type": "LUNCH"
+          },
+          {
+            "id": "dl-d2-s3",
+            "name_vi": "Thiền viện Trúc Lâm Đà Lạt",
+            "name_en": "Truc Lam Zen Monastery",
+            "province": "Lâm Đồng",
+            "region_key": "da-lat",
+            "latitude": 11.9073,
+            "longitude": 108.4351,
+            "category_code": "attraction",
+            "duration_minutes": 90,
+            "planned_start": "14:30",
+            "activity_type": "VISIT"
+          }
+        ]
+      },
+      {
+        "day_no": 3,
+        "title_vi": "Dinh Bảo Đại III & Vườn hoa thành phố",
+        "title_en": "Bao Dai Palace III & City Flower Garden",
+        "start_time": "08:00",
+        "stops": [
+          {
+            "id": "dl-d3-s1",
+            "name_vi": "Dinh Bảo Đại III",
+            "name_en": "Bao Dai Summer Palace III",
+            "province": "Lâm Đồng",
+            "region_key": "da-lat",
+            "latitude": 11.9216,
+            "longitude": 108.4312,
+            "category_code": "attraction",
+            "duration_minutes": 90,
+            "planned_start": "08:30",
+            "activity_type": "VISIT"
+          },
+          {
+            "id": "dl-d3-s2",
+            "name_vi": "Bánh ướt lòng gà Trang",
+            "name_en": "Trang Steamed Rice Cake",
+            "province": "Lâm Đồng",
+            "region_key": "da-lat",
+            "latitude": 11.9438,
+            "longitude": 108.4357,
+            "category_code": "restaurant",
+            "duration_minutes": 60,
+            "planned_start": "12:00",
+            "activity_type": "LUNCH"
+          },
+          {
+            "id": "dl-d3-s3",
+            "name_vi": "Vườn hoa thành phố Đà Lạt",
+            "name_en": "Da Lat Flower Garden",
+            "province": "Lâm Đồng",
+            "region_key": "da-lat",
+            "latitude": 11.9481,
+            "longitude": 108.4501,
+            "category_code": "scenic",
+            "duration_minutes": 90,
+            "planned_start": "14:30",
+            "activity_type": "VISIT"
+          }
+        ]
+      }
+    ]
+  }
+]

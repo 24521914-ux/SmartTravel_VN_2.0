@@ -41,4 +41,36 @@ class CatalogAdapterTests {
             assertThatThrownBy(()->adapter.destination(UUID.randomUUID())).isInstanceOfSatisfying(ResponseStatusException.class,e->assertThat(e.getStatusCode().value()).isEqualTo(503));
         } finally { server.stop(0); }
     }
+    @Test void placesBatchChunksBy15AndSkipsUnpublishedOrInvalidRows() throws Exception {
+        var json=new ObjectMapper();var chunkSizes=new ArrayList<Integer>();
+        List<UUID> ids=new ArrayList<>();for(int i=0;i<18;i++)ids.add(UUID.randomUUID());
+        UUID unpublished=ids.get(1),nonVnd=ids.get(2),badCoords=ids.get(3);
+        var server=HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);
+        server.createContext("/internal/v1/places/batch",exchange->{
+            var req=json.readTree(exchange.getRequestBody());
+            var arr=req.path("ids");chunkSizes.add(arr.size());
+            var items=new ArrayList<Map<String,Object>>();
+            for(var node:arr){
+                UUID pid=UUID.fromString(node.asText());
+                if(pid.equals(ids.get(0)))continue; // missing
+                items.add(Map.of(
+                    "place_id",pid.toString(),
+                    "name",pid.equals(badCoords)?"Bad":"Valid "+pid,
+                    "status",pid.equals(unpublished)?"HIDDEN":"PUBLISHED",
+                    "currency",pid.equals(nonVnd)?"USD":"VND",
+                    "source_version",1,
+                    "latitude",pid.equals(badCoords)?120.0:16.06,
+                    "longitude",108.22
+                ));
+            }
+            byte[] bytes=json.writeValueAsBytes(Map.of("items",items,"missing_ids",List.of()));
+            exchange.sendResponseHeaders(200,bytes.length);exchange.getResponseBody().write(bytes);exchange.close();
+        });server.start();
+        try {
+            var adapter=new CatalogAdapter(json,"http://127.0.0.1:"+server.getAddress().getPort(),"fixture",vn.smarttravel.trip.shared.http.WorkloadTokens.disabled());
+            var found=adapter.placesBatch(ids);
+            assertThat(chunkSizes).containsExactly(15,3);
+            assertThat(found).hasSize(14).doesNotContainKeys(ids.get(0),unpublished,nonVnd,badCoords);
+        } finally { server.stop(0); }
+    }
 }
