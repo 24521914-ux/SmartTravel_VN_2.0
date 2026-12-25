@@ -28,3 +28,14 @@ export function FacebookLogo({ size = 18 }: { size?: number }) {
     </svg>
   );
 }
+
+/** Paper plane on an S-shaped path. Colours are for navy surfaces (header, footer); the favicon is public/favicon.svg. */
+export function SmartTravelLogo({ size = 36 }: { size?: number }) {
+  return (
+    <svg data-brand-logo width={size} height={size} viewBox="0 0 32 32" aria-hidden="true" className="shrink-0">
+      <path fill="none" stroke="#8EDAF3" strokeWidth="4.4" strokeLinecap="round" d="M12.6 6.6C7.4 7.4 5.6 11.6 9 14.6C12 17.2 19.6 17.4 20 22.4C20.3 26.6 15.4 28.2 8.6 27.8" />
+      <path fill="#F4813F" d="M31 1.4L23.6 19.2L20.2 12.2L13.2 8.8Z" />
+      <path fill="#FFFFFF" d="M31 1.4L20.2 12.2L22 15.9Z" />
+    </svg>
+  );
+}

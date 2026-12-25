@@ -1,6 +1,7 @@
 import { useAuth } from '../providers/AuthProvider';
 import { useAppPreferences } from '../providers/AppPreferences';
-import { Button, Icon } from '../../shared/ui';
+import { Button } from '../../shared/ui';
+import { SmartTravelLogo } from '../../shared/ui/BrandLogos';
 
 export function AppFooter({ onNavigate }: { onNavigate: (section: string) => void }) {
   const { isAdmin, isBusiness } = useAuth();
@@ -20,12 +21,7 @@ export function AppFooter({ onNavigate }: { onNavigate: (section: string) => voi
           {/* Col 1: Brand */}
           <div className="flex flex-col gap-3">
             <div className="flex items-center gap-2.5">
-              <span
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/25 bg-white/10 text-[var(--footer-fg)]"
-                aria-hidden="true"
-              >
-                <Icon name="compass" size={18} weight="bold" />
-              </span>
+              <SmartTravelLogo size={32} />
               <strong className="text-[16px] font-bold text-[var(--footer-fg)]">SmartTravel VN</strong>
             </div>
             <p className="m-0 text-[14px] leading-[22px] text-[var(--footer-fg)] opacity-85">

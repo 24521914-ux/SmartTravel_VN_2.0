@@ -139,6 +139,8 @@ const categoryIcon = (name: string) =>
             ? 'leaf'
             : 'compass';
 
+const EXPLORE_PAGE_STEP = 9;
+
 interface MergedExploreCatalog {
   places: Resource[];
   categories: Resource[];
@@ -173,7 +175,9 @@ export function ExploreSection({
   const appliedFilters = useRef<Record<string, string>>({});
   const [destinationsList, setDestinationsList] = useState<Resource[]>([]);
   const [geographicUnits, setGeographicUnits] = useState<Resource[]>([]);
-  const [expanded, setExpanded] = useState(false);
+  const [visibleCount, setVisibleCount] = useState(EXPLORE_PAGE_STEP);
+  const pendingFocusIndexRef = useRef<number | null>(null);
+  const gridRef = useRef<HTMLDivElement>(null);
   const masterCatalog = useRef<MergedExploreCatalog | null>(null);
   const openDataRef = useRef<Resource[]>([]);
   const requestId = useRef(0);
@@ -283,7 +287,7 @@ export function ExploreSection({
             setCategories(merged.categories);
             setDestinationsList(merged.destinations);
             setGeographicUnits(merged.geographicUnits);
-            setPlaces(merged.places);
+            setPlaces(dedupePlacesById(merged.places));
             setCursor(null);
             return;
           }
@@ -312,7 +316,7 @@ export function ExploreSection({
                 setCategories(merged.categories);
                 setDestinationsList(merged.destinations);
                 setGeographicUnits(merged.geographicUnits);
-                setPlaces(merged.places);
+                setPlaces(dedupePlacesById(merged.places));
                 setCursor(null);
               })
               .catch(() => {
@@ -335,7 +339,7 @@ export function ExploreSection({
           setCategories(merged.categories);
           setDestinationsList(merged.destinations);
           setGeographicUnits(merged.geographicUnits);
-          setPlaces(merged.places);
+          setPlaces(dedupePlacesById(merged.places));
           setCursor(null);
           return;
         }
@@ -366,13 +370,18 @@ export function ExploreSection({
       if (id !== requestId.current) return;
       if (cachedOpenData.length) openDataRef.current = cachedOpenData;
       const hydratedItems = hydratePlacesWithOpenData(data.items, cachedOpenData);
-      setPlaces(old =>
-        nextCursor
-          ? [...old, ...hydratedItems.filter(p => !old.some(x => (x.place_id ?? x.id) === (p.place_id ?? p.id)))]
-          : hydratedItems,
-      );
+      setPlaces(old => {
+        const next = nextCursor
+          ? dedupePlacesById([...old, ...hydratedItems])
+          : dedupePlacesById(hydratedItems);
+        if (nextCursor && next.filter(p => !isFixture(p)).length <= old.filter(p => !isFixture(p)).length) {
+          pendingFocusIndexRef.current = null;
+        }
+        return next;
+      });
       setCursor(data.next_cursor ?? null);
     } catch {
+      pendingFocusIndexRef.current = null;
       if (id === requestId.current && !usableInitialData) setError(true);
     } finally {
       if (id === requestId.current) {
@@ -414,7 +423,8 @@ export function ExploreSection({
   function search(e: FormEvent) {
     e.preventDefault();
     setAppliedQuery(query.trim());
-    setExpanded(true);
+    pendingFocusIndexRef.current = null;
+    setVisibleCount(EXPLORE_PAGE_STEP);
     appliedFilters.current = { ...filters };
     void loadPlaces(query.trim(), category, undefined, true);
     results.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
@@ -427,14 +437,16 @@ export function ExploreSection({
     setCategory('');
     setFilters({});
     appliedFilters.current = {};
-    setExpanded(true);
+    pendingFocusIndexRef.current = null;
+    setVisibleCount(EXPLORE_PAGE_STEP);
     void loadPlaces(cleanTerm, '', undefined, true);
     results.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
   }
 
   function chooseCategory(id: string) {
     setCategory(id);
-    setExpanded(true);
+    pendingFocusIndexRef.current = null;
+    setVisibleCount(EXPLORE_PAGE_STEP);
     void loadPlaces(appliedQuery, id, undefined, true);
   }
 
@@ -444,7 +456,8 @@ export function ExploreSection({
     setCategory('');
     setFilters({});
     appliedFilters.current = {};
-    setExpanded(false);
+    pendingFocusIndexRef.current = null;
+    setVisibleCount(EXPLORE_PAGE_STEP);
     void loadPlaces('', '', undefined, true);
   }
 
@@ -517,6 +530,19 @@ export function ExploreSection({
     }
   }
 
+  useEffect(() => {
+    if (selectedPlace) return;
+    const targetIndex = pendingFocusIndexRef.current;
+    if (targetIndex === null) return;
+    const visibleNow = places.filter(p => !isFixture(p)).slice(0, visibleCount).length;
+    if (visibleNow <= targetIndex) return;
+    pendingFocusIndexRef.current = null;
+    requestAnimationFrame(() => {
+      const cards = gridRef.current?.querySelectorAll<HTMLElement>(':scope > article.place-card');
+      cards?.[targetIndex]?.focus({ preventScroll: false });
+    });
+  }, [places, visibleCount, selectedPlace]);
+
   if (selectedPlace) {
     return (
       <PlaceDetailPage
@@ -531,13 +557,22 @@ export function ExploreSection({
 
   const destinations = places.filter(p => !isFixture(p));
   const fixtures = places.filter(isFixture);
-  const visible = expanded ? destinations : destinations.slice(0, 9);
+  const visible = destinations.slice(0, visibleCount);
   const cleanCategories = categories.filter(c => c.name && (c.category_id ?? c.id) && !isTestCategory(c));
   const cleanDestinations = destinationsList.filter(row => !isTestCategory(row));
   const cleanGeographicUnits = geographicUnits.filter(row => !isTestCategory(row));
   const provinceCount = cleanGeographicUnits.filter(u => u.level === 'PROVINCE').length;
-  const hasMoreLocal = !expanded && destinations.length > 9;
-  const canLoadMore = hasMoreLocal || Boolean(cursor);
+  const canLoadMore = visibleCount < destinations.length || Boolean(cursor);
+
+  function handleLoadMore() {
+    const currentVisible = visible.length;
+    const nextCount = visibleCount + EXPLORE_PAGE_STEP;
+    pendingFocusIndexRef.current = currentVisible;
+    setVisibleCount(nextCount);
+    if (destinations.length < nextCount && cursor) {
+      void loadPlaces(appliedQuery, category, cursor);
+    }
+  }
 
   function findMatchedPlace(spot: FeaturedSpot): Resource | null {
     const pool = masterCatalog.current?.places ?? destinations;
@@ -828,6 +863,7 @@ export function ExploreSection({
           <>
             {visible.length > 0 && (
               <div
+                ref={gridRef}
                 className="journey-destinations grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 lg:gap-6"
                 aria-label={text('Danh sách điểm đến', 'Destinations list')}
               >
@@ -836,6 +872,7 @@ export function ExploreSection({
                     key={String(p.place_id ?? p.id)}
                     place={p}
                     variant="default"
+                    tabIndex={-1}
                     imagePriority={idx < 3 ? 'high' : 'auto'}
                     isFavorite={favoriteIds.has(String(p.place_id ?? p.id))}
                     onSelect={place => void selectPlace(place)}
@@ -897,22 +934,36 @@ export function ExploreSection({
           </>
         )}
 
-        {!error && visible.length > 0 && canLoadMore && (
-          <div className="journey-more flex justify-center pt-2">
-            <Button
-              variant="outline"
-              size="md"
-              icon="arrow"
-              disabled={busy || loading}
-              onClick={() => {
-                if (hasMoreLocal) setExpanded(true);
-                else if (cursor) void loadPlaces(appliedQuery, category, cursor);
-              }}
+        {!error && visible.length > 0 && (
+          <div className="journey-more flex flex-col items-center gap-3 pt-2">
+            <p
+              data-testid="explore-visible-count"
+              aria-live="polite"
+              className="m-0 text-[14px] leading-[20px] tabular-nums text-[var(--color-text-secondary)]"
             >
-              {loading
-                ? text('Đang tải thêm...', 'Loading more...')
-                : text('Xem thêm điểm đến', 'Load more destinations')}
-            </Button>
+              {cursor === null
+                ? text(
+                    `Đang xem ${visible.length}/${destinations.length} địa điểm`,
+                    `Showing ${visible.length}/${destinations.length} places`,
+                  )
+                : text(
+                    `Đang xem ${visible.length}+ địa điểm`,
+                    `Showing ${visible.length}+ places`,
+                  )}
+            </p>
+            {canLoadMore && (
+              <Button
+                variant="outline"
+                size="md"
+                icon="arrow"
+                disabled={busy || loading}
+                onClick={handleLoadMore}
+              >
+                {loading
+                  ? text('Đang tải thêm...', 'Loading more...')
+                  : text('Xem thêm điểm đến', 'Load more destinations')}
+              </Button>
+            )}
           </div>
         )}
       </section>
