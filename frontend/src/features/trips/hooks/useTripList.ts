@@ -15,6 +15,7 @@ export interface TripCreatePayload {
   end_date: string;
   budget: number | null;
   currency: 'VND';
+  default_transport_mode?: 'MOTORBIKE' | 'DRIVE' | 'BICYCLE' | 'WALK' | 'SELF_MANAGED';
   initialDestination?: string;
 }
 

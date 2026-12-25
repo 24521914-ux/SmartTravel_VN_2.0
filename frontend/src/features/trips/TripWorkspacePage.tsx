@@ -33,7 +33,7 @@ import { CSS } from '@dnd-kit/utilities';
 import type { Resource, TravelClient } from '../../shared/api';
 import { useAppPreferences } from '../../app/providers/AppPreferences';
 import { useToast } from '../../app/providers/ToastProvider';
-import { Button, Icon, Skeleton } from '../../shared/ui';
+import { Button, Icon, Input, Skeleton } from '../../shared/ui';
 import {
   Dialog,
   DialogContent,
@@ -75,6 +75,9 @@ import {
   formatDayEyebrowDate,
   formatDurationShort,
   todayInVietnam,
+  type ActivityType,
+  type DayScheduleItem,
+  type ScheduleWarning,
   type TripWarningCode,
 } from './tripDateUtils';
 import {
@@ -117,6 +120,7 @@ interface DroppableDayTabProps {
   index: number;
   active: boolean;
   stopCount: number | null;
+  warningCount?: number;
   onSelect: () => void;
   onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
   registerTabRef: (dayId: string, el: HTMLButtonElement | null) => void;
@@ -127,6 +131,7 @@ function DroppableDayTab({
   index,
   active,
   stopCount,
+  warningCount = 0,
   onSelect,
   onKeyDown,
   registerTabRef,
@@ -171,7 +176,17 @@ function DroppableDayTab({
           data-slot="day-warning-badge"
           data-day-warning-slot={id}
           className="inline-flex shrink-0 empty:hidden"
-        />
+        >
+          {warningCount > 0 && (
+            <span
+              data-testid="day-warning-badge"
+              aria-label={text(`${warningCount} cảnh báo lịch trình`, `${warningCount} schedule warnings`)}
+              className="inline-flex min-w-5 items-center justify-center rounded-full bg-[var(--status-warning-bg)] px-1.5 text-[11px] leading-[18px] font-bold tabular-nums text-[var(--status-warning-fg)]"
+            >
+              {warningCount}
+            </span>
+          )}
+        </span>
       </span>
       {stopCount !== null && (
         <span
@@ -187,6 +202,35 @@ function DroppableDayTab({
   );
 }
 
+const ACTIVITY_LABELS: Record<ActivityType, { vi: string; en: string }> = {
+  VISIT: { vi: 'Tham quan', en: 'Visit' },
+  BREAKFAST: { vi: 'Bữa sáng', en: 'Breakfast' },
+  LUNCH: { vi: 'Bữa trưa', en: 'Lunch' },
+  DINNER: { vi: 'Bữa tối', en: 'Dinner' },
+  CAFE: { vi: 'Cà phê', en: 'Cafe' },
+  STAY: { vi: 'Lưu trú', en: 'Stay' },
+};
+
+function formatScheduleWarning(w: ScheduleWarning, locale: 'vi' | 'en'): string {
+  if (w.code === 'CLOSED_ON_DAY') {
+    return locale === 'en' ? 'Closed on this day' : 'Đóng cửa trong ngày này';
+  }
+  if (w.code === 'CLOSED_AT_TIME') {
+    return locale === 'en' ? 'Outside opening hours' : 'Ngoài giờ mở cửa';
+  }
+  if (w.code === 'OUTSIDE_MEAL_WINDOW') {
+    return locale === 'en' ? 'Outside recommended meal window' : 'Ngoài khung giờ ăn gợi ý';
+  }
+  if (w.code === 'ARRIVE_LATE') {
+    const travelMin = w.travel_minutes ?? 0;
+    const availMin = w.available_minutes ?? 0;
+    return locale === 'en'
+      ? `Arrives late (travel ${travelMin}m vs ${availMin}m gap)`
+      : `Có thể đến trễ (di chuyển ${travelMin}p, chỉ có ${availMin}p)`;
+  }
+  return w.message;
+}
+
 interface SortableStopProps {
   item: Resource;
   index: number;
@@ -194,8 +238,10 @@ interface SortableStopProps {
   selected: boolean;
   highlighted: boolean;
   disabled: boolean;
+  scheduleItem?: DayScheduleItem;
   onSelect: () => void;
   onEdit: () => void;
+  onApplySuggestedStart: (time: string) => void;
   onMove: (from: number, to: number, dir: 'up' | 'down') => void;
   onOpenMoveDialog: () => void;
   onLockedMoveAttempt: () => void;
@@ -210,8 +256,10 @@ const SortableStopRow = forwardRef<HTMLDivElement, SortableStopProps>(function S
     selected,
     highlighted,
     disabled,
+    scheduleItem,
     onSelect,
     onEdit,
+    onApplySuggestedStart,
     onMove,
     onOpenMoveDialog,
     onLockedMoveAttempt,
@@ -301,10 +349,36 @@ const SortableStopRow = forwardRef<HTMLDivElement, SortableStopProps>(function S
       </span>
 
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {scheduleItem && (
+            <span
+              data-testid="stop-schedule-time"
+              className={cn(
+                'inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-[11px] leading-[16px] font-semibold tabular-nums',
+                scheduleItem.time_unknown || !scheduleItem.estimated_arrival
+                  ? 'bg-[var(--color-surface-subtle)] text-[var(--color-text-secondary)]'
+                  : 'bg-[var(--selection-bg)] text-[var(--color-link)]',
+              )}
+            >
+              {scheduleItem.time_unknown || !scheduleItem.estimated_arrival
+                ? text('Chưa tính được giờ', 'Time unavailable')
+                : scheduleItem.estimated_end
+                  ? `${scheduleItem.estimated_arrival}–${scheduleItem.estimated_end}`
+                  : scheduleItem.estimated_arrival}
+            </span>
+          )}
           <strong className="truncate text-[14px] leading-[20px] font-semibold text-[var(--color-heading)]">
             {name}
           </strong>
+          {(() => {
+            const act = String(item.activity_type ?? 'VISIT').toUpperCase() as ActivityType;
+            if (act === 'VISIT' || !ACTIVITY_LABELS[act]) return null;
+            return (
+              <span className="inline-flex shrink-0 items-center rounded-full border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-2 py-0.5 text-[11px] leading-[15px] font-medium text-[var(--color-text-secondary)]">
+                {locale === 'en' ? ACTIVITY_LABELS[act].en : ACTIVITY_LABELS[act].vi}
+              </span>
+            );
+          })()}
           {locked && (
             <span aria-label={text('Đã khóa', 'Locked')} className="inline-flex shrink-0">
               <Icon name="lock" size={13} className="text-[var(--status-warning-fg)]" />
@@ -327,6 +401,45 @@ const SortableStopRow = forwardRef<HTMLDivElement, SortableStopProps>(function S
             <span className="max-w-[200px] truncate">{item.note}</span>
           )}
         </div>
+        {scheduleItem && scheduleItem.notes.includes('HOURS_UNKNOWN') && (
+          <span
+            data-testid="stop-hours-unknown-note"
+            className="text-[11px] leading-[16px] text-[var(--color-text-secondary)]"
+          >
+            {text('Chưa rõ giờ mở cửa', 'Opening hours unknown')}
+          </span>
+        )}
+        {scheduleItem && scheduleItem.warnings.length > 0 && (
+          <div className="mt-1 flex flex-col gap-1">
+            {scheduleItem.warnings.map((w, wi) => (
+              <div
+                key={`${w.code}-${wi}`}
+                data-testid={`stop-warning-${w.code}`}
+                className="flex flex-wrap items-center gap-1.5 rounded-[10px] bg-[var(--status-warning-bg)] px-2 py-1 text-[12px] leading-[16px] text-[var(--status-warning-fg)]"
+                onClick={e => e.stopPropagation()}
+              >
+                <Icon name="warning" size={13} className="shrink-0" />
+                <span>{formatScheduleWarning(w, locale)}</span>
+                {w.suggested_start && !locked && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={disabled}
+                    data-testid="stop-warning-apply-fix"
+                    className="min-h-7 px-2 py-0.5 text-[11px]"
+                    onClick={e => {
+                      e.stopPropagation();
+                      onApplySuggestedStart(w.suggested_start!);
+                    }}
+                  >
+                    {text(`Đổi sang ${w.suggested_start}`, `Switch to ${w.suggested_start}`)}
+                  </Button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {durationLabel && (
@@ -436,9 +549,25 @@ export function TripWorkspacePage({
   const [moveDialogItem, setMoveDialogItem] = useState<Resource | null>(null);
   const [confirmClearDay, setConfirmClearDay] = useState(false);
   const [confirmDeleteTrip, setConfirmDeleteTrip] = useState(false);
+  const [dayStartDraft, setDayStartDraft] = useState('08:00');
   const [isDesktop, setIsDesktop] = useState(() =>
     typeof window === 'undefined' ? true : window.matchMedia('(min-width: 1024px)').matches,
   );
+
+  useEffect(() => {
+    const raw = ws.activeDay?.start_time;
+    const normalized =
+      typeof raw === 'string' && raw.trim().length >= 5 ? raw.trim().slice(0, 5) : '08:00';
+    setDayStartDraft(normalized);
+  }, [ws.dayId, ws.activeDay?.start_time]);
+
+  const scheduleByItemId = useMemo(() => {
+    const map = new Map<string, DayScheduleItem>();
+    for (const entry of ws.schedule?.items ?? []) {
+      map.set(entry.item_id, entry);
+    }
+    return map;
+  }, [ws.schedule]);
 
   const moveBtnRefs = useRef<Map<string, HTMLButtonElement | null>>(new Map());
   const dayTabRefs = useRef<Map<string, HTMLButtonElement | null>>(new Map());
@@ -974,6 +1103,7 @@ export function TripWorkspacePage({
                       index={idx}
                       active={active}
                       stopCount={stopCount}
+                      warningCount={ws.dayWarningCounts[id] ?? 0}
                       onSelect={() => void ws.chooseDay(d)}
                       onKeyDown={e => handleDayTabKeyDown(idx, e)}
                       registerTabRef={registerTabRef}
@@ -1026,34 +1156,88 @@ export function TripWorkspacePage({
 
             {ws.activeDay ? (
               <>
-                <div className="flex items-center justify-between gap-2">
-                  <h2 className="m-0 text-[18px] leading-[26px] font-semibold text-[var(--color-heading)] sm:text-[20px] sm:leading-[28px]">
-                    {formatDayEyebrowDate(ws.activeDay.date, locale)}
-                    {' · '}
-                    {text(`${ws.items.length} điểm`, `${ws.items.length} stops`)}
-                  </h2>
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button
-                        variant="subtle"
-                        size="sm"
-                        className="min-h-8 px-2"
-                        aria-label={text('Tùy chọn ngày', 'Day options')}
-                      >
-                        <Icon name="dotsThree" size={16} />
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                      <DropdownMenuItem
-                        destructive
-                        disabled={ws.disabled || ws.items.length === 0}
-                        onSelect={() => setConfirmClearDay(true)}
-                      >
-                        <Icon name="trash" size={15} />
-                        <span>{text('Xóa hết địa điểm trong ngày', 'Clear all stops in day')}</span>
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    <h2 className="m-0 text-[18px] leading-[26px] font-semibold text-[var(--color-heading)] sm:text-[20px] sm:leading-[28px]">
+                      {formatDayEyebrowDate(ws.activeDay.date, locale)}
+                      {' · '}
+                      {text(`${ws.items.length} điểm`, `${ws.items.length} stops`)}
+                    </h2>
+                    {(() => {
+                      const totalDist = ws.legs.reduce((sum, l) => sum + (l.distance_m != null ? Number(l.distance_m) : 0), 0);
+                      const hasDist = ws.legs.some(l => l.distance_m != null) && totalDist > 0;
+                      const knownDurLegs = ws.legs.filter(l => l.duration_seconds != null);
+                      const totalDurMin = knownDurLegs.length > 0
+                        ? Math.round(knownDurLegs.reduce((sum, l) => sum + Number(l.duration_seconds), 0) / 60)
+                        : null;
+                      const durText = totalDurMin !== null ? formatDurationShort(totalDurMin, locale) : null;
+                      const partial = knownDurLegs.length > 0 && ws.legs.some(l => l.duration_seconds == null && l.mode !== 'SELF_MANAGED');
+                      if (!hasDist && !durText) return null;
+                      return (
+                        <span
+                          data-testid="day-travel-totals"
+                          className="inline-flex items-center gap-1 rounded-full bg-[var(--color-surface-subtle)] px-2.5 py-0.5 text-[12px] font-medium tabular-nums text-[var(--color-text-secondary)]"
+                        >
+                          <Icon name="route" size={12} />
+                          {hasDist ? `${(totalDist / 1000).toLocaleString(locale === 'en' ? 'en-US' : 'vi-VN', { maximumFractionDigits: 1 })} km` : ''}
+                          {hasDist && durText ? ' · ' : ''}
+                          {durText ? `${partial ? '~' : ''}${durText}` : ''}
+                        </span>
+                      );
+                    })()}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <label className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[var(--color-text-secondary)]">
+                      <Icon name="clock" size={14} />
+                      <span className="hidden sm:inline">{text('Bắt đầu', 'Start')}</span>
+                      <Input
+                        type="time"
+                        value={dayStartDraft}
+                        aria-label={text('Giờ bắt đầu ngày', 'Day start time')}
+                        data-testid="day-start-time-input"
+                        disabled={ws.disabled}
+                        className="h-8 min-h-8 w-[108px] px-2 text-[12px] tabular-nums"
+                        onChange={e => setDayStartDraft(e.target.value)}
+                        onKeyDown={e => {
+                          if (e.key === 'Enter') {
+                            (e.currentTarget as HTMLInputElement).blur();
+                          }
+                        }}
+                        onBlur={() => {
+                          const current = typeof ws.activeDay?.start_time === 'string'
+                            ? ws.activeDay.start_time.slice(0, 5)
+                            : '08:00';
+                          if (/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(dayStartDraft) && dayStartDraft !== current) {
+                            void ws.updateDayStartTime(ws.dayId, dayStartDraft);
+                          } else {
+                            setDayStartDraft(current);
+                          }
+                        }}
+                      />
+                    </label>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button
+                          variant="subtle"
+                          size="sm"
+                          className="min-h-8 px-2"
+                          aria-label={text('Tùy chọn ngày', 'Day options')}
+                        >
+                          <Icon name="dotsThree" size={16} />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuItem
+                          destructive
+                          disabled={ws.disabled || ws.items.length === 0}
+                          onSelect={() => setConfirmClearDay(true)}
+                        >
+                          <Icon name="trash" size={15} />
+                          <span>{text('Xóa hết địa điểm trong ngày', 'Clear all stops in day')}</span>
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </div>
                 </div>
 
                 {ws.items.length === 0 ? (
@@ -1089,8 +1273,12 @@ export function TripWorkspacePage({
                               selected={ws.selectedItemId === id}
                               highlighted={ws.lastMovedItemId === id}
                               disabled={ws.disabled}
+                              scheduleItem={scheduleByItemId.get(id)}
                               onSelect={() => ws.setSelectedItemId(id)}
                               onEdit={() => setActiveSheet({ kind: 'stop', itemId: id })}
+                              onApplySuggestedStart={nextStart => {
+                                void ws.updateItem(id, { planned_start: nextStart });
+                              }}
                               onMove={handleMoveButton}
                               onOpenMoveDialog={() => setMoveDialogItem(item)}
                               onLockedMoveAttempt={handleLockedMoveAttempt}
@@ -1102,20 +1290,44 @@ export function TripWorkspacePage({
                                 data-leg-id={rowId(leg)}
                                 className="ml-8 flex flex-wrap items-center justify-between gap-2 border-l-2 border-dashed border-[var(--color-border-control)] py-1 pl-3 text-[12px] text-[var(--color-text-secondary)]"
                               >
-                                <span className="inline-flex items-center gap-1.5">
-                                  <Icon name="route" size={13} />
-                                  {leg.distance_m != null
-                                    ? `${(Number(leg.distance_m) / 1000).toLocaleString(locale === 'en' ? 'en-US' : 'vi-VN', { maximumFractionDigits: 1 })} km`
-                                    : text('Chưa rõ khoảng cách', 'Distance pending')}
-                                  {(!leg.geometry || Boolean(leg.fallback)) && (
-                                    <span>({text('đường chim bay', 'straight-line')})</span>
-                                  )}
-                                  {leg.status === 'PENDING' && (
-                                    <span>· {text('Đang tính…', 'Calculating…')}</span>
+                                <span className="inline-flex flex-wrap items-center gap-1.5">
+                                  <Icon
+                                    name={
+                                      leg.mode === 'MOTORBIKE'
+                                        ? 'motorbike'
+                                        : leg.mode === 'DRIVE'
+                                          ? 'car'
+                                          : leg.mode === 'BICYCLE'
+                                            ? 'bicycle'
+                                            : leg.mode === 'WALK'
+                                              ? 'walk'
+                                              : 'route'
+                                    }
+                                    size={13}
+                                  />
+                                  {leg.mode === 'SELF_MANAGED' ? (
+                                    <span>{text('Tự túc di chuyển', 'Self-managed')}</span>
+                                  ) : (
+                                    <>
+                                      {leg.distance_m != null
+                                        ? `${(Number(leg.distance_m) / 1000).toLocaleString(locale === 'en' ? 'en-US' : 'vi-VN', { maximumFractionDigits: 1 })} km`
+                                        : text('Chưa rõ khoảng cách', 'Distance pending')}
+                                      {leg.duration_seconds != null && (
+                                        <span className="tabular-nums">
+                                          · {formatDurationShort(Math.round(Number(leg.duration_seconds) / 60), locale)}
+                                        </span>
+                                      )}
+                                      {leg.status !== 'PENDING' && (Boolean(leg.fallback) || !leg.geometry) && (
+                                        <span>({text('đường chim bay', 'straight-line')})</span>
+                                      )}
+                                      {leg.status === 'PENDING' && (
+                                        <span>· {text('Đang tính…', 'Calculating…')}</span>
+                                      )}
+                                    </>
                                   )}
                                 </span>
                                 <Select
-                                  value={String(leg.mode ?? 'DRIVE')}
+                                  value={String(leg.mode ?? 'MOTORBIKE')}
                                   onValueChange={val => void ws.updateLegMode(rowId(leg), val)}
                                   disabled={ws.disabled}
                                 >
@@ -1126,9 +1338,10 @@ export function TripWorkspacePage({
                                     <SelectValue />
                                   </SelectTrigger>
                                   <SelectContent>
-                                    <SelectItem value="DRIVE">{text('Ô tô', 'Drive')}</SelectItem>
-                                    <SelectItem value="WALK">{text('Đi bộ', 'Walk')}</SelectItem>
+                                    <SelectItem value="MOTORBIKE">{text('Xe máy', 'Motorbike')}</SelectItem>
+                                    <SelectItem value="DRIVE">{text('Ô tô', 'Car')}</SelectItem>
                                     <SelectItem value="BICYCLE">{text('Xe đạp', 'Bicycle')}</SelectItem>
+                                    <SelectItem value="WALK">{text('Đi bộ', 'Walk')}</SelectItem>
                                     <SelectItem value="SELF_MANAGED">{text('Tự túc', 'Self-managed')}</SelectItem>
                                   </SelectContent>
                                 </Select>
@@ -1277,8 +1490,8 @@ export function TripWorkspacePage({
                 suggestedPlace={suggestedPlace}
                 hasActiveDay={Boolean(ws.activeDay)}
                 disabled={ws.disabled}
-                onAddPlace={async place => {
-                  const outcome = await ws.addPlaceToActiveDay(place);
+                onAddPlace={async (place, suggestedActivityType) => {
+                  const outcome = await ws.addPlaceToActiveDay(place, suggestedActivityType);
                   if (outcome.ok) {
                     showToast(text('Đã thêm điểm dừng vào ngày.', 'Added stop to day.'), 'success');
                   }

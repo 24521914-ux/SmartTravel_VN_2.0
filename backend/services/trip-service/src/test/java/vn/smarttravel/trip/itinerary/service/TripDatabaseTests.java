@@ -559,5 +559,89 @@ class TripDatabaseTests {
             assertThat(db.queryForObject("SELECT count(*) FROM trip.trip_destinations",Long.class)).isZero();
         }finally{release.countDown();executor.shutdownNow();}
     }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void v9RoutingModeScheduleQuotaAndLazyResetsWorkOnRealPostgres() throws Exception {
+        // Legacy default on V9 migration keeps DRIVE, while new trips default to MOTORBIKE
+        UUID created = create();
+        assertThat(service.get(created, USER)).containsEntry("default_transport_mode", "MOTORBIKE");
+        UUID dayId = day(created);
+        UUID a = add(created, dayId, PLACE);
+        UUID b = add(created, dayId, PLACE2);
+        var autoLegs = legs(created, dayId);
+        assertThat(autoLegs).hasSize(1);
+        assertThat(autoLegs.getFirst()).containsEntry("mode", "MOTORBIKE");
+
+        // Update trip default_transport_mode to SELF_MANAGED; new leg starts SELF_MANAGED
+        service.patch(created, USER, match(created), map("default_transport_mode", "SELF_MANAGED"));
+        assertThat(service.get(created, USER)).containsEntry("default_transport_mode", "SELF_MANAGED");
+        add(created, dayId, PLACE);
+        var afterSelfManaged = legs(created, dayId);
+        assertThat(afterSelfManaged).hasSize(2);
+        assertThat(afterSelfManaged.get(1)).containsEntry("mode", "SELF_MANAGED").containsEntry("status", "SELF_MANAGED");
+
+        // Update day start_time and item planned_start/activity_type + clear note to empty string
+        String dayPath = "/api/v1/trips/" + created + "/days/" + dayId;
+        var patchedDay = http("PATCH", dayPath, map("start_time", "09:30"), 200, match(created), null);
+        assertThat(patchedDay).containsEntry("start_time", "09:30");
+        var patchedItem = http("PATCH", dayPath + "/items/" + a,
+            map("planned_start", "14:30", "activity_type", "LUNCH", "note", ""), 200, match(created), null);
+        assertThat(patchedItem).containsEntry("planned_start", "14:30").containsEntry("activity_type", "LUNCH").containsEntry("note", "");
+
+        // GET .../schedule returns OUTSIDE_MEAL_WINDOW warning with suggested_start=11:30 & HOURS_UNKNOWN note excluded
+        var scheduleResp = mvc.perform(MockMvcRequestBuilders.get(dayPath + "/schedule")
+                .with(jwt().jwt(j -> j.subject(USER.toString()).claim("scope", "trip:read trip:write"))))
+            .andReturn().getResponse();
+        assertThat(scheduleResp.getStatus()).isEqualTo(200);
+        var schedule = JSON.readValue(scheduleResp.getContentAsString(), Map.class);
+        assertThat(schedule).containsEntry("start_time", "09:30").containsEntry("warning_count", 1);
+        var schedItems = (List<Map<String, Object>>) schedule.get("items");
+        assertThat(schedItems.getFirst().get("suggested_start")).isEqualTo("11:30");
+        assertThat((List<String>) schedItems.getFirst().get("notes")).contains("HOURS_UNKNOWN");
+
+        // Clear planned_start back to null
+        var cleared = http("PATCH", dayPath + "/items/" + a, map("planned_start", null), 200, match(created), null);
+        assertThat(cleared.get("planned_start")).isNull();
+
+        // Atomic routing_daily_quota enforcement
+        db.update("DELETE FROM trip.routing_daily_quota");
+        assertThat(store.consumeDailyQuota("geoapify_global_credits", "ALL", 2, 3)).contains(2);
+        assertThat(store.consumeDailyQuota("geoapify_global_credits", "ALL", 2, 3)).isEmpty();
+        assertThat(store.currentDailyQuota("geoapify_global_credits", "ALL")).isEqualTo(2);
+        assertThat(store.consumeDailyQuota("geoapify_global_credits", "ALL", 1, 3)).contains(3);
+
+        // Lazy leg retention resets only expired GEOAPIFY READY legs, preserving fresh ones
+        UUID freshTrip = create(), freshDay = day(freshTrip);
+        add(freshTrip, freshDay, PLACE); add(freshTrip, freshDay, PLACE2); add(freshTrip, freshDay, PLACE);
+        var rLegs = legs(freshTrip, freshDay);
+        UUID expiredLeg = id(rLegs.get(0).get("leg_id"));
+        UUID freshLeg = id(rLegs.get(1).get("leg_id"));
+        db.update("UPDATE trip.day_travel_legs SET status='READY',distance_m=1500,duration_seconds=300,fallback=false,route_payload='{\"provider\":\"GEOAPIFY\"}'::jsonb,updated_at=now()-interval '31 days' WHERE leg_id=?", expiredLeg);
+        db.update("UPDATE trip.day_travel_legs SET status='READY',distance_m=1200,duration_seconds=240,fallback=false,route_payload='{\"provider\":\"GEOAPIFY\"}'::jsonb,updated_at=now()-interval '5 days' WHERE leg_id=?", freshLeg);
+        var retentionService = new DayTravelService(store, null, routingAdapter, 30, false);
+        var afterRetention = (List<Map<String, Object>>) retentionService.list(freshTrip, USER, freshDay).get("items");
+        assertThat(afterRetention.get(0)).containsEntry("status", "PENDING").containsEntry("distance_m", null);
+        assertThat(afterRetention.get(1)).containsEntry("status", "READY").containsEntry("distance_m", 1200);
+
+        // Lazy 6h fallback retry cooldown (when Geoapify active and global credits remain)
+        UUID oldFb = expiredLeg;
+        db.update("UPDATE trip.day_travel_legs SET status='FALLBACK',fallback=true,distance_m=1000,duration_seconds=NULL,updated_at=now()-interval '7 hours' WHERE leg_id=?", oldFb);
+        db.update("UPDATE trip.day_travel_legs SET status='FALLBACK',fallback=true,distance_m=1000,duration_seconds=NULL,updated_at=now()-interval '2 hours' WHERE leg_id=?", freshLeg);
+        var geoAdapter = new vn.smarttravel.trip.itinerary.client.RoutingAdapter(store, "http://127.0.0.1:1/unused", "geoapify", "test-key", "http://127.0.0.1:1/unused", 15, 2800, 1000);
+        var retryService = new DayTravelService(store, null, geoAdapter, 0, true);
+        var afterRetry = (List<Map<String, Object>>) retryService.list(freshTrip, USER, freshDay).get("items");
+        assertThat(afterRetry.get(0)).containsEntry("status", "PENDING");
+        assertThat(afterRetry.get(1)).containsEntry("status", "FALLBACK");
+
+        // Column default check (existing row default 'DRIVE' was migrated by V9 step 1, new column default is 'MOTORBIKE')
+        String colDefault = db.queryForObject(
+            "SELECT column_default FROM information_schema.columns WHERE table_schema='trip' AND table_name='trips' AND column_name='default_transport_mode'",
+            String.class
+        );
+        assertThat(colDefault).contains("MOTORBIKE");
+        // Unused variable sanity
+        assertThat(b).isNotNull();
+    }
     @AfterAll static void stop(){stub.stop(0);}
 }

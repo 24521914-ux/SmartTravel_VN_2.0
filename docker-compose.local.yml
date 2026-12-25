@@ -149,6 +149,9 @@ services:
 
   trip:
     depends_on: {trip-db: {condition: service_healthy}}
+    environment:
+      TRIP_ROUTING_PROVIDER: http
+      GEOAPIFY_API_KEY: ''
     ports: [127.0.0.1:58104:8104]
 
   ingestion:

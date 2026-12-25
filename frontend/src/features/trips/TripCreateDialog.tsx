@@ -17,7 +17,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '../../shared/ui/Select';
-import { MAX_TRIP_DAYS, countInclusiveDays, todayInVietnam, addDaysIso } from './tripDateUtils';
+import { MAX_TRIP_DAYS, countInclusiveDays, todayInVietnam, addDaysIso, type TransportMode } from './tripDateUtils';
 import { formatTripError } from './hooks/useTripWorkspace';
 import type { TemplateDraft, TripCreatePayload } from './hooks/useTripList';
 
@@ -43,6 +43,7 @@ export function TripCreateDialog({
   const [startDate, setStartDate] = useState(todayInVietnam());
   const [endDate, setEndDate] = useState(addDaysIso(todayInVietnam(), 2));
   const [budgetText, setBudgetText] = useState('');
+  const [defaultTransportMode, setDefaultTransportMode] = useState<TransportMode>('MOTORBIKE');
   const [destinationId, setDestinationId] = useState<string>(NONE_DEST);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -61,6 +62,7 @@ export function TripCreateDialog({
       setEndDate(addDaysIso(start, 2));
       setDestinationId(NONE_DEST);
     }
+    setDefaultTransportMode('MOTORBIKE');
     setBudgetText('');
     setErrorMsg('');
   }, [open, initialDraft]);
@@ -103,6 +105,7 @@ export function TripCreateDialog({
         end_date: endDate,
         budget: parsedBudget,
         currency: 'VND',
+        default_transport_mode: defaultTransportMode,
         initialDestination: destinationId !== NONE_DEST ? destinationId : undefined,
       });
       onOpenChange(false);
@@ -217,6 +220,27 @@ export function TripCreateDialog({
               </Select>
             </FormField>
           </div>
+
+          <FormField
+            id="trip-create-mode"
+            label={text('Phương tiện mặc định', 'Default transport mode')}
+          >
+            <Select
+              value={defaultTransportMode}
+              onValueChange={val => setDefaultTransportMode(val as TransportMode)}
+            >
+              <SelectTrigger id="trip-create-mode" aria-label={text('Phương tiện mặc định', 'Default transport mode')}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="MOTORBIKE">{text('Xe máy', 'Motorbike')}</SelectItem>
+                <SelectItem value="DRIVE">{text('Ô tô', 'Car')}</SelectItem>
+                <SelectItem value="BICYCLE">{text('Xe đạp', 'Bicycle')}</SelectItem>
+                <SelectItem value="WALK">{text('Đi bộ', 'Walk')}</SelectItem>
+                <SelectItem value="SELF_MANAGED">{text('Tự túc', 'Self-managed')}</SelectItem>
+              </SelectContent>
+            </Select>
+          </FormField>
 
           {errorMsg && (
             <p
