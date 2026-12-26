@@ -54,6 +54,9 @@ function enumerateDates(startIso, endIso) {
   return out;
 }
 
+// The app classifies trips by the current day in Vietnam, so "ongoing" fixtures must move with it.
+const TODAY = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' });
+
 function addDays(iso, delta) {
   const [y, m, d] = iso.split('-').map(Number);
   const dt = new Date(Date.UTC(y, m - 1, d + delta));
@@ -698,7 +701,7 @@ try {
   {
     const state = makeState([
       { trip_id: 't-future', name: 'Planned Future', start_date: '2027-06-01', end_date: '2027-06-03', state: 'PLANNED', version: 1 },
-      { trip_id: 't-ongoing', name: 'Ongoing Now', start_date: '2026-12-23', end_date: '2026-12-26', state: 'PLANNED', version: 1 },
+      { trip_id: 't-ongoing', name: 'Ongoing Now', start_date: addDays(TODAY, -1), end_date: addDays(TODAY, 2), state: 'PLANNED', version: 1 },
       { trip_id: 't-draft-old', name: 'Overdue Draft', start_date: '2025-01-01', end_date: '2025-01-03', state: 'DRAFT', version: 1 },
       { trip_id: 't-ended', name: 'Planned Ended', start_date: '2025-05-01', end_date: '2025-05-03', state: 'PLANNED', version: 1 },
       { trip_id: 't-done', name: 'Completed Trip', start_date: '2025-08-01', end_date: '2025-08-02', state: 'COMPLETED', version: 1 },
@@ -713,6 +716,7 @@ try {
     await mountMockApi(page, state);
     await page.goto(`${BASE}/chuyen-di`, { waitUntil: 'networkidle' });
 
+    await page.locator('[data-testid="trip-list-card"]').first().waitFor();
     const upcomingTitles = await page.locator('[data-testid="trip-list-card"] h3').allInnerTexts();
     assert.deepEqual(upcomingTitles, ['Ongoing Now', 'Planned Future'], `Bad upcoming order: ${JSON.stringify(upcomingTitles)}`);
     pass('tier1-upcoming-tab-ongoing-first');
@@ -1086,7 +1090,8 @@ try {
     await page.waitForTimeout(200);
     const appliedOrder = await items.evaluateAll(els => els.map(e => e.getAttribute('data-item-id')));
     assert.deepEqual(appliedOrder, [origOrder[0], origOrder[2], origOrder[1]]);
-    await page.getByRole('button', { name: 'Hoàn tác', exact: true }).click();
+    // An earlier move toast may still be on screen with its own undo button.
+    await page.getByRole('status').filter({ hasText: 'Đã áp dụng lộ trình tối ưu.' }).getByRole('button', { name: 'Hoàn tác', exact: true }).click();
     await page.waitForTimeout(200);
     assert.deepEqual(await items.evaluateAll(els => els.map(e => e.getAttribute('data-item-id'))), origOrder);
     // Reset Day 3 back to 1 stop so mobile-390x844 check sees clean state
