@@ -27,17 +27,21 @@ import static vn.smarttravel.trip.shared.web.ApiValues.*;
 @EnabledIfEnvironmentVariable(named="DOMAIN_DB_TESTS",matches="true")
 class TripDatabaseTests {
     static final ObjectMapper JSON=new ObjectMapper();
-    static final UUID USER=UUID.fromString("00000000-0000-4000-8000-000000000001"),OTHER=UUID.randomUUID(),PLACE=UUID.fromString("10000000-0000-4000-8000-000000000001"),PLACE2=UUID.fromString("10000000-0000-4000-8000-000000000002"),DEST=UUID.fromString("20000000-0000-4000-8000-000000000001");
+    static final UUID USER=UUID.fromString("00000000-0000-4000-8000-000000000001"),OTHER=UUID.randomUUID(),PLACE=UUID.fromString("10000000-0000-4000-8000-000000000001"),PLACE2=UUID.fromString("10000000-0000-4000-8000-000000000002"),PLACE3=UUID.fromString("10000000-0000-4000-8000-000000000003"),MISSING_PLACE=UUID.fromString("10000000-0000-4000-8000-000000000099"),DEST=UUID.fromString("20000000-0000-4000-8000-000000000001");
     static final Map<String,Object> CATALOG_SNAPSHOT=catalogSnapshotFixture();
     static final HttpServer stub=start();
-    static volatile boolean catalogDown,routingDown;
+    static volatile boolean catalogDown,routingDown,matrixDown;
     static volatile long catalogVersion=1;
     static volatile Integer catalogPrice=10000;
     static volatile String catalogCurrency="VND";
     static volatile long routingDelayMillis;
     static volatile double catalogLatitude=10.76;
     static volatile Object routeGeometry;
+    static volatile Set<UUID> missingCatalogPlaces=Set.of();
+    static volatile Map<UUID,String> statusByPlace=Map.of();
+    static volatile List<List<Map<String,Object>>> customMatrixRows;
     static final java.util.concurrent.atomic.AtomicInteger routingCalls=new java.util.concurrent.atomic.AtomicInteger();
+    static final java.util.concurrent.atomic.AtomicInteger matrixCalls=new java.util.concurrent.atomic.AtomicInteger();
     @Autowired TripService service;
     @Autowired DayTravelService travel;
     @Autowired vn.smarttravel.trip.itinerary.repository.LocalFixturesRepository fixtures;
@@ -48,7 +52,7 @@ class TripDatabaseTests {
     @Autowired JdbcTemplate db;
     @Autowired MockMvc mvc;
     @Autowired org.springframework.transaction.PlatformTransactionManager transactions;
-    static HttpServer start(){try{var server=HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);server.createContext("/",exchange->{try{String path=exchange.getRequestURI().getPath();Object response;int status=200;if(path.equals("/route")){routingCalls.incrementAndGet();if(routingDelayMillis>0)try{Thread.sleep(routingDelayMillis);}catch(InterruptedException error){Thread.currentThread().interrupt();}status=routingDown?429:200;response=map("distance_m",1500,"duration_seconds",300,"geometry",routeGeometry);}else if(path.contains("destinations")){status=catalogDown?503:200;response=map("items",List.of(map("destination_id",DEST.toString(),"name","Licensed synthetic destination","status","ACTIVE","version",1)),"next_cursor",null);}else {status=catalogDown?503:200;var request=JSON.readTree(exchange.getRequestBody());var id=UUID.fromString(request.path("ids").get(0).asText());response=map("items",List.of(snapshot(id)),"missing_ids",List.of());}byte[] bytes=JSON.writeValueAsBytes(response);exchange.getResponseHeaders().set("Content-Type","application/json");exchange.sendResponseHeaders(status,bytes.length);exchange.getResponseBody().write(bytes);}finally{exchange.close();}});server.start();return server;}catch(Exception e){throw new ExceptionInInitializerError(e);}}
+    static HttpServer start(){try{var server=HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);server.createContext("/",exchange->{try{String path=exchange.getRequestURI().getPath();Object response;int status=200;if(path.equals("/route")){routingCalls.incrementAndGet();if(routingDelayMillis>0)try{Thread.sleep(routingDelayMillis);}catch(InterruptedException error){Thread.currentThread().interrupt();}status=routingDown?429:200;response=map("distance_m",1500,"duration_seconds",300,"geometry",routeGeometry);}else if(path.equals("/matrix")){matrixCalls.incrementAndGet();if(matrixDown){status=503;response=map("message","matrix down");}else if(customMatrixRows!=null){response=map("sources_to_targets",customMatrixRows);}else{var request=JSON.readTree(exchange.getRequestBody());int sCount=request.path("sources").size(),tCount=request.path("targets").size();List<List<Map<String,Object>>> rows=new ArrayList<>();for(int i=0;i<sCount;i++){List<Map<String,Object>> row=new ArrayList<>();for(int j=0;j<tCount;j++){row.add(map("distance",i==j?0:1000*(i+1)+j*200,"time",i==j?0:180*(i+1)+j*60));}rows.add(row);}response=map("sources_to_targets",rows);}}else if(path.contains("destinations")){status=catalogDown?503:200;response=map("items",List.of(map("destination_id",DEST.toString(),"name","Licensed synthetic destination","status","ACTIVE","version",1)),"next_cursor",null);}else {status=catalogDown?503:200;var request=JSON.readTree(exchange.getRequestBody());var items=new ArrayList<Map<String,Object>>();var missing=new ArrayList<String>();for(var idNode:request.path("ids")){var id=UUID.fromString(idNode.asText());if(missingCatalogPlaces.contains(id)){missing.add(id.toString());continue;}var snap=snapshot(id);if(statusByPlace.containsKey(id))snap.put("status",statusByPlace.get(id));items.add(snap);}response=map("items",items,"missing_ids",missing);}byte[] bytes=JSON.writeValueAsBytes(response);exchange.getResponseHeaders().set("Content-Type","application/json");exchange.sendResponseHeaders(status,bytes.length);exchange.getResponseBody().write(bytes);}finally{exchange.close();}});server.start();return server;}catch(Exception e){throw new ExceptionInInitializerError(e);}}
     @SuppressWarnings("unchecked")
     static Map<String,Object> catalogSnapshotFixture(){
         try {
@@ -62,9 +66,9 @@ class TripDatabaseTests {
         value.putAll(map("place_id",place.toString(),"name","Synthetic licensed place","status","PUBLISHED","version",catalogVersion,"latitude",catalogLatitude,"longitude",place.equals(PLACE)?106.66:106.68,"category_ids",List.of(DEST.toString()),"tag_ids",List.of(),"amenity_ids",List.of(),"geographic_unit_id",DEST.toString(),"destination_ids",List.of(DEST.toString()),"price",catalogPrice,"currency",catalogCurrency,"opening_hours",List.of(),"media_keys",List.of(),"source_version",catalogVersion));
         return value;
     }
-    @DynamicPropertySource static void properties(DynamicPropertyRegistry r){String url="http://127.0.0.1:"+stub.getAddress().getPort();r.add("trip.catalog.base-url",()->url);r.add("trip.routing.url",()->url+"/route");r.add("security.jwt.jwk-set-uri",()->url+"/jwks");r.add("security.jwt.issuer",()->"test");r.add("trip.transport.enabled",()->"false");}
+    @DynamicPropertySource static void properties(DynamicPropertyRegistry r){String url="http://127.0.0.1:"+stub.getAddress().getPort();r.add("trip.catalog.base-url",()->url);r.add("trip.routing.url",()->url+"/route");r.add("trip.routing.matrix-url",()->url+"/matrix");r.add("security.jwt.jwk-set-uri",()->url+"/jwks");r.add("security.jwt.issuer",()->"test");r.add("trip.transport.enabled",()->"false");}
     private void clearAuditFixture(){var config=new org.springframework.jdbc.datasource.DriverManagerDataSource(System.getenv("DB_URL"),System.getenv("DB_MIGRATION_USER"),System.getenv("DB_MIGRATION_PASSWORD"));new org.springframework.jdbc.core.JdbcTemplate(config).update("DELETE FROM trip.audit_logs");}
-    @BeforeEach void reset(){clearAuditFixture();catalogDown=routingDown=false;catalogVersion=1;catalogPrice=10000;catalogCurrency="VND";routingDelayMillis=0;catalogLatitude=10.76;routeGeometry=null;routingCalls.set(0);db.update("DELETE FROM trip.trips");for(String table:List.of("outbox_events","inbox_events","idempotency_records","route_estimates","user_tombstones","user_status","destination_status"))db.update("DELETE FROM trip."+table);}
+    @BeforeEach void reset(){clearAuditFixture();catalogDown=routingDown=matrixDown=false;catalogVersion=1;catalogPrice=10000;catalogCurrency="VND";routingDelayMillis=0;catalogLatitude=10.76;routeGeometry=null;missingCatalogPlaces=Set.of();statusByPlace=Map.of();customMatrixRows=null;routingCalls.set(0);matrixCalls.set(0);db.update("DELETE FROM trip.trips");for(String table:List.of("outbox_events","inbox_events","idempotency_records","route_estimates","routing_daily_quota","user_tombstones","user_status","destination_status"))db.update("DELETE FROM trip."+table);}
     Map<String,Object> body(){return map("name","Fixture itinerary","start_date","2026-10-01","end_date","2026-10-05","timezone","Asia/Ho_Chi_Minh","currency","VND","budget",50000);}
     long version(UUID trip){return ((Number)service.get(trip,USER).get("version")).longValue();}
     String match(UUID trip){return "\""+version(trip)+"\"";}
@@ -558,6 +562,253 @@ class TripDatabaseTests {
             release.countDown();event.get(10,TimeUnit.SECONDS);assertThatThrownBy(()->add.get(10,TimeUnit.SECONDS)).hasCauseInstanceOf(ResponseStatusException.class).hasStackTraceContaining("DESTINATION_UNAVAILABLE");
             assertThat(db.queryForObject("SELECT count(*) FROM trip.trip_destinations",Long.class)).isZero();
         }finally{release.countDown();executor.shutdownNow();}
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void v9RoutingModeScheduleQuotaAndLazyResetsWorkOnRealPostgres() throws Exception {
+        // Legacy default on V9 migration keeps DRIVE, while new trips default to MOTORBIKE
+        UUID created = create();
+        assertThat(service.get(created, USER)).containsEntry("default_transport_mode", "MOTORBIKE");
+        UUID dayId = day(created);
+        UUID a = add(created, dayId, PLACE);
+        UUID b = add(created, dayId, PLACE2);
+        var autoLegs = legs(created, dayId);
+        assertThat(autoLegs).hasSize(1);
+        assertThat(autoLegs.getFirst()).containsEntry("mode", "MOTORBIKE");
+
+        // Update trip default_transport_mode to SELF_MANAGED; new leg starts SELF_MANAGED
+        service.patch(created, USER, match(created), map("default_transport_mode", "SELF_MANAGED"));
+        assertThat(service.get(created, USER)).containsEntry("default_transport_mode", "SELF_MANAGED");
+        add(created, dayId, PLACE);
+        var afterSelfManaged = legs(created, dayId);
+        assertThat(afterSelfManaged).hasSize(2);
+        assertThat(afterSelfManaged.get(1)).containsEntry("mode", "SELF_MANAGED").containsEntry("status", "SELF_MANAGED");
+
+        // Update day start_time and item planned_start/activity_type + clear note to empty string
+        String dayPath = "/api/v1/trips/" + created + "/days/" + dayId;
+        var patchedDay = http("PATCH", dayPath, map("start_time", "09:30"), 200, match(created), null);
+        assertThat(patchedDay).containsEntry("start_time", "09:30");
+        var patchedItem = http("PATCH", dayPath + "/items/" + a,
+            map("planned_start", "14:30", "activity_type", "LUNCH", "note", ""), 200, match(created), null);
+        assertThat(patchedItem).containsEntry("planned_start", "14:30").containsEntry("activity_type", "LUNCH").containsEntry("note", "");
+
+        // GET .../schedule returns OUTSIDE_MEAL_WINDOW warning with suggested_start=11:30 & HOURS_UNKNOWN note excluded
+        var scheduleResp = mvc.perform(MockMvcRequestBuilders.get(dayPath + "/schedule")
+                .with(jwt().jwt(j -> j.subject(USER.toString()).claim("scope", "trip:read trip:write"))))
+            .andReturn().getResponse();
+        assertThat(scheduleResp.getStatus()).isEqualTo(200);
+        var schedule = JSON.readValue(scheduleResp.getContentAsString(), Map.class);
+        assertThat(schedule).containsEntry("start_time", "09:30").containsEntry("warning_count", 1);
+        var schedItems = (List<Map<String, Object>>) schedule.get("items");
+        assertThat(schedItems.getFirst().get("suggested_start")).isEqualTo("11:30");
+        assertThat((List<String>) schedItems.getFirst().get("notes")).contains("HOURS_UNKNOWN");
+
+        // Clear planned_start back to null
+        var cleared = http("PATCH", dayPath + "/items/" + a, map("planned_start", null), 200, match(created), null);
+        assertThat(cleared.get("planned_start")).isNull();
+
+        // Atomic routing_daily_quota enforcement
+        db.update("DELETE FROM trip.routing_daily_quota");
+        assertThat(store.consumeDailyQuota("geoapify_global_credits", "ALL", 2, 3)).contains(2);
+        assertThat(store.consumeDailyQuota("geoapify_global_credits", "ALL", 2, 3)).isEmpty();
+        assertThat(store.currentDailyQuota("geoapify_global_credits", "ALL")).isEqualTo(2);
+        assertThat(store.consumeDailyQuota("geoapify_global_credits", "ALL", 1, 3)).contains(3);
+
+        // Lazy leg retention resets only expired GEOAPIFY READY legs, preserving fresh ones
+        UUID freshTrip = create(), freshDay = day(freshTrip);
+        add(freshTrip, freshDay, PLACE); add(freshTrip, freshDay, PLACE2); add(freshTrip, freshDay, PLACE);
+        var rLegs = legs(freshTrip, freshDay);
+        UUID expiredLeg = id(rLegs.get(0).get("leg_id"));
+        UUID freshLeg = id(rLegs.get(1).get("leg_id"));
+        db.update("UPDATE trip.day_travel_legs SET status='READY',distance_m=1500,duration_seconds=300,fallback=false,route_payload='{\"provider\":\"GEOAPIFY\"}'::jsonb,updated_at=now()-interval '31 days' WHERE leg_id=?", expiredLeg);
+        db.update("UPDATE trip.day_travel_legs SET status='READY',distance_m=1200,duration_seconds=240,fallback=false,route_payload='{\"provider\":\"GEOAPIFY\"}'::jsonb,updated_at=now()-interval '5 days' WHERE leg_id=?", freshLeg);
+        var retentionService = new DayTravelService(store, null, routingAdapter, 30, false);
+        var afterRetention = (List<Map<String, Object>>) retentionService.list(freshTrip, USER, freshDay).get("items");
+        assertThat(afterRetention.get(0)).containsEntry("status", "PENDING").containsEntry("distance_m", null);
+        assertThat(afterRetention.get(1)).containsEntry("status", "READY").containsEntry("distance_m", 1200);
+
+        // Lazy 6h fallback retry cooldown (when Geoapify active and global credits remain)
+        UUID oldFb = expiredLeg;
+        db.update("UPDATE trip.day_travel_legs SET status='FALLBACK',fallback=true,distance_m=1000,duration_seconds=NULL,updated_at=now()-interval '7 hours' WHERE leg_id=?", oldFb);
+        db.update("UPDATE trip.day_travel_legs SET status='FALLBACK',fallback=true,distance_m=1000,duration_seconds=NULL,updated_at=now()-interval '2 hours' WHERE leg_id=?", freshLeg);
+        var geoAdapter = new vn.smarttravel.trip.itinerary.client.RoutingAdapter(store, "http://127.0.0.1:1/unused", "geoapify", "test-key", "http://127.0.0.1:1/unused", 15, 2800, 1000);
+        var retryService = new DayTravelService(store, null, geoAdapter, 0, true);
+        var afterRetry = (List<Map<String, Object>>) retryService.list(freshTrip, USER, freshDay).get("items");
+        assertThat(afterRetry.get(0)).containsEntry("status", "PENDING");
+        assertThat(afterRetry.get(1)).containsEntry("status", "FALLBACK");
+
+        // Column default check (existing row default 'DRIVE' was migrated by V9 step 1, new column default is 'MOTORBIKE')
+        String colDefault = db.queryForObject(
+            "SELECT column_default FROM information_schema.columns WHERE table_schema='trip' AND table_name='trips' AND column_name='default_transport_mode'",
+            String.class
+        );
+        assertThat(colDefault).contains("MOTORBIKE");
+        // Unused variable sanity
+        assertThat(b).isNotNull();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void seededCreateTripSupportsIdempotencySkipsUnavailablePlacesAndBuildsLegsAtomically() throws Exception {
+        missingCatalogPlaces = Set.of(MISSING_PLACE);
+        statusByPlace = Map.of(PLACE3, "HIDDEN");
+        var seededPayload = map(
+            "name", "Seeded Template Trip",
+            "start_date", "2026-11-01",
+            "end_date", "2026-11-02",
+            "timezone", "Asia/Ho_Chi_Minh",
+            "currency", "VND",
+            "default_transport_mode", "MOTORBIKE",
+            "days", List.of(
+                map(
+                    "day_offset", 0,
+                    "start_time", "08:30",
+                    "items", List.of(
+                        map("place_id", PLACE.toString(), "duration_minutes", 90, "planned_start", "08:30", "activity_type", "VISIT", "note", "Stop A"),
+                        map("place_id", MISSING_PLACE.toString(), "duration_minutes", 60, "planned_start", "11:30", "activity_type", "LUNCH", "note", "Missing Stop"),
+                        map("place_id", PLACE2.toString(), "duration_minutes", 60, "planned_start", "13:00", "activity_type", "VISIT", "note", "Stop B")
+                    )
+                ),
+                map(
+                    "day_offset", 1,
+                    "start_time", "09:00",
+                    "items", List.of(
+                        map("place_id", PLACE3.toString(), "duration_minutes", 60, "planned_start", "09:00", "activity_type", "VISIT", "note", "Hidden Stop")
+                    )
+                )
+            )
+        );
+        var created = http("POST", "/api/v1/me/trips", seededPayload, 201, null, "tpl-idem-key-1");
+        UUID tripId = id(created.get("trip_id"));
+        assertThat(created).containsEntry("requested_count", 4).containsEntry("added_count", 2);
+        var skipped = (List<Map<String, Object>>) created.get("skipped_places");
+        assertThat(skipped).hasSize(2);
+        assertThat(skipped.stream().map(m -> m.get("name").toString())).containsExactly("Missing Stop", "Hidden Stop");
+
+        // Replay with identical Idempotency-Key returns same trip_id without creating a second trip
+        var replay = http("POST", "/api/v1/me/trips", seededPayload, 201, null, "tpl-idem-key-1");
+        assertThat(replay.get("trip_id").toString()).isEqualTo(tripId.toString());
+        assertThat(db.queryForObject("SELECT count(*) FROM trip.trips", Long.class)).isEqualTo(1L);
+
+        // Same key with mismatched payload returns 409 IDEMPOTENCY_CONFLICT
+        var modifiedPayload = new LinkedHashMap<>(seededPayload);
+        modifiedPayload.put("name", "Different Name");
+        var conflictResp = mvc.perform(MockMvcRequestBuilders.post("/api/v1/me/trips")
+                .with(jwt().jwt(j -> j.subject(USER.toString()).claim("scope", "trip:read trip:write")))
+                .header("Idempotency-Key", "tpl-idem-key-1")
+                .contentType("application/json")
+                .content(JSON.writeValueAsBytes(modifiedPayload)))
+            .andReturn().getResponse();
+        assertThat(conflictResp.getStatus()).isEqualTo(409);
+        assertThat(conflictResp.getContentAsString()).contains("IDEMPOTENCY_CONFLICT");
+
+        // Verify snapshots, custom day start_time, items, travel legs, and outbox events created in 1 tx
+        var daysList = (List<Map<String, Object>>) service.days(tripId, USER, null).get("items");
+        assertThat(daysList).hasSize(2);
+        assertThat(daysList.get(0)).containsEntry("start_time", "08:30");
+        assertThat(daysList.get(1)).containsEntry("start_time", "09:00");
+        UUID d1 = id(daysList.get(0).get("day_id"));
+        assertThat(legs(tripId, d1)).hasSize(1);
+        assertThat(legs(tripId, d1).getFirst()).containsEntry("mode", "MOTORBIKE");
+        assertThat(db.queryForObject("SELECT count(*) FROM trip.itinerary_items WHERE trip_id=?", Long.class, tripId)).isEqualTo(2L);
+        assertThat(db.queryForObject("SELECT count(*) FROM trip.place_snapshots WHERE trip_id=?", Long.class, tripId)).isEqualTo(2L);
+        assertThat(db.queryForObject("SELECT count(*) FROM trip.outbox_events WHERE event_type='trip.item.added.v1'", Long.class)).isEqualTo(2L);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void optimizeEndpointIsNonMutatingEnforcesQuotasGlobalReserve503AndSeparateMatrixCache() throws Exception {
+        UUID trip = create(), dayId = day(trip);
+        UUID a = add(trip, dayId, PLACE);
+        UUID b = add(trip, dayId, PLACE2);
+        UUID c = add(trip, dayId, PLACE3);
+        long versionBefore = version(trip);
+        List<UUID> orderBefore = List.of(a, b, c);
+
+        // First populate single-leg geometry cache for PLACE->PLACE2
+        routeGeometry = map("type", "LineString", "coordinates", List.of(List.of(106.66, 10.76), List.of(106.68, 10.76)));
+        worker.processOne();
+        String legCacheKey = db.queryForObject("SELECT route_key FROM trip.route_estimates LIMIT 1", String.class);
+        String legPayloadBefore = db.queryForObject("SELECT route_payload::text FROM trip.route_estimates WHERE route_key=?", String.class, legCacheKey);
+        assertThat(legPayloadBefore).contains("LineString");
+
+        // Configure matrix where order [a, c, b] is strictly shorter than [a, b, c]
+        customMatrixRows = List.of(
+            List.of(map("distance", 0, "time", 0), map("distance", 9000, "time", 900), map("distance", 1000, "time", 120)),
+            List.of(map("distance", 9000, "time", 900), map("distance", 0, "time", 0), map("distance", 1000, "time", 120)),
+            List.of(map("distance", 1000, "time", 120), map("distance", 1000, "time", 120), map("distance", 0, "time", 0))
+        );
+        String optimizePath = "/api/v1/trips/" + trip + "/days/" + dayId + "/optimize";
+        var resp = mvc.perform(MockMvcRequestBuilders.post(optimizePath)
+                .with(jwt().jwt(j -> j.subject(USER.toString()).claim("scope", "trip:read trip:write")))
+                .contentType("application/json")
+                .content(JSON.writeValueAsBytes(map("keep_first", true, "keep_last", false))))
+            .andReturn().getResponse();
+        assertThat(resp.getStatus()).as(resp.getContentAsString()).isEqualTo(200);
+        var proposal = JSON.readValue(resp.getContentAsString(), Map.class);
+        assertThat(proposal).containsEntry("improved", true).containsEntry("algorithm", "EXACT");
+        assertThat((List<String>) proposal.get("proposed_item_ids")).containsExactly(a.toString(), c.toString(), b.toString());
+
+        // DB order and trip version MUST remain untouched
+        assertThat(version(trip)).isEqualTo(versionBefore);
+        var orderAfter = db.queryForList("SELECT item_id FROM trip.itinerary_items WHERE day_id=? ORDER BY sort_order", UUID.class, dayId);
+        assertThat(orderAfter).isEqualTo(orderBefore);
+
+        // Single-leg geometry cache entry MUST remain intact (matrix uses matrix: prefix)
+        String legPayloadAfter = db.queryForObject("SELECT route_payload::text FROM trip.route_estimates WHERE route_key=?", String.class, legCacheKey);
+        assertThat(legPayloadAfter).isEqualTo(legPayloadBefore);
+
+        // Remaining 4 calls hit 5/user/day cap; 6th call returns 429 ROUTING_QUOTA_EXCEEDED
+        for (int i = 0; i < 4; i++) {
+            var ok = mvc.perform(MockMvcRequestBuilders.post(optimizePath)
+                    .with(jwt().jwt(j -> j.subject(USER.toString()).claim("scope", "trip:read trip:write"))))
+                .andReturn().getResponse();
+            assertThat(ok.getStatus()).isEqualTo(200);
+        }
+        var sixth = mvc.perform(MockMvcRequestBuilders.post(optimizePath)
+                .with(jwt().jwt(j -> j.subject(USER.toString()).claim("scope", "trip:read trip:write"))))
+            .andReturn().getResponse();
+        assertThat(sixth.getStatus()).isEqualTo(429);
+        assertThat(sixth.getContentAsString()).contains("ROUTING_QUOTA_EXCEEDED");
+
+        // Another user with stub failing -> 503 ROUTING_UNAVAILABLE without mutating DB
+        matrixDown = true;
+        db.update("DELETE FROM trip.route_estimates");
+        var failed = mvc.perform(MockMvcRequestBuilders.post(optimizePath)
+                .with(jwt().jwt(j -> j.subject(OTHER.toString()).claim("scope", "trip:read trip:write"))))
+            .andReturn().getResponse();
+        assertThat(failed.getStatus()).isEqualTo(404); // OTHER doesn't own USER's trip
+        db.update("DELETE FROM trip.routing_daily_quota");
+        var failedOwner = mvc.perform(MockMvcRequestBuilders.post(optimizePath)
+                .with(jwt().jwt(j -> j.subject(USER.toString()).claim("scope", "trip:read trip:write"))))
+            .andReturn().getResponse();
+        assertThat(failedOwner.getStatus()).isEqualTo(503);
+        assertThat(version(trip)).isEqualTo(versionBefore);
+
+        // Verify global reserve enforcement (1800 allowed, 1801 refused) against real PostgreSQL routing_daily_quota
+        matrixDown = false;
+        db.update("DELETE FROM trip.routing_daily_quota");
+        db.update("DELETE FROM trip.route_estimates");
+        String stubMatrixUrl = "http://127.0.0.1:" + stub.getAddress().getPort() + "/matrix";
+        var geoMatrixAdapter = new vn.smarttravel.trip.itinerary.client.RoutingAdapter(
+            store, "http://127.0.0.1:1/unused", stubMatrixUrl, "geoapify", "test-key",
+            "http://127.0.0.1:1/unused", stubMatrixUrl, 15, 2800, 1000, 5
+        );
+        List<Map<String, Object>> twoStops = List.of(map("latitude", 10.76, "longitude", 106.66), map("latitude", 10.78, "longitude", 106.68));
+        customMatrixRows = List.of(
+            List.of(map("distance", 0, "time", 0), map("distance", 1200, "time", 180)),
+            List.of(map("distance", 1300, "time", 200), map("distance", 0, "time", 0))
+        );
+        db.update("INSERT INTO trip.routing_daily_quota(quota_date,scope,actor_key,used_count) VALUES (CURRENT_DATE,'geoapify_global_credits','ALL',1796)");
+        assertThat(geoMatrixAdapter.routeMatrix(twoStops, "MOTORBIKE", UUID.randomUUID()).creditsUsed()).isEqualTo(4);
+        assertThat(store.currentDailyQuota("geoapify_global_credits", "ALL")).isEqualTo(1800);
+        db.update("DELETE FROM trip.route_estimates");
+        assertThatThrownBy(() -> geoMatrixAdapter.routeMatrix(twoStops, "MOTORBIKE", UUID.randomUUID()))
+            .isInstanceOfSatisfying(ResponseStatusException.class, e -> {
+                assertThat(e.getStatusCode().value()).isEqualTo(429);
+                assertThat(e.getReason()).isEqualTo("ROUTING_QUOTA_EXCEEDED");
+            });
     }
     @AfterAll static void stop(){stub.stop(0);}
 }

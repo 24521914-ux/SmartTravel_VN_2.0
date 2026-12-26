@@ -4,6 +4,7 @@ import type { Resource } from '../../shared/api';
 import { useAppPreferences } from '../../app/providers/AppPreferences';
 import { Button, Icon } from '../../shared/ui';
 import { placeImageCandidates } from '../places/media';
+import { formatDurationShort } from './tripDateUtils';
 import { cn } from '../../shared/lib/cn';
 
 export const rowId = (row: Resource) =>
@@ -192,37 +193,63 @@ export function TripMap({
     group.clearLayers();
 
     const routeColor = readToken('--brand-navy', 'currentColor');
+    const fallbackColor = readToken('--color-text-secondary', 'gray');
     const selectedBg = readToken('--brand-navy', 'black');
     const selectedFg = readToken('--footer-fg', 'white');
     const defaultBg = readToken('--footer-fg', 'white');
     const defaultFg = readToken('--brand-navy', 'black');
 
-    let drawnRoute = false;
-    legs.forEach(leg => {
-      const geometry = leg.geometry as { type?: string; coordinates?: number[][] } | null;
-      if (geometry?.type === 'LineString' && Array.isArray(geometry.coordinates)) {
-        const line = geometry.coordinates
-          .filter(
-            p =>
-              p.length >= 2 &&
-              Number.isFinite(p[0]) &&
-              Number.isFinite(p[1]) &&
-              Math.abs(p[1]) <= 90 &&
-              Math.abs(p[0]) <= 180,
-          )
-          .map(p => [p[1], p[0]] as L.LatLngTuple);
-        if (line.length > 1) {
-          drawnRoute = true;
-          L.polyline(line, { className: 'st-trip-route', color: routeColor, weight: 3, dashArray: '8 8', opacity: 0.85 }).addTo(group);
-        }
-      }
-    });
+    for (let i = 0; i < points.length - 1; i += 1) {
+      const fromPt = points[i];
+      const toPt = points[i + 1];
+      const idA = rowId(fromPt.item);
+      const idB = rowId(toPt.item);
+      const leg = legs.find(
+        l => String(l.from_item_id) === idA && String(l.to_item_id) === idB,
+      );
+      if (leg?.mode === 'SELF_MANAGED') continue;
 
-    if (!drawnRoute && points.length > 1) {
-      L.polyline(
-        points.map(p => [p.lat, p.lon] as L.LatLngTuple),
-        { className: 'st-trip-route', color: routeColor, weight: 3, dashArray: '8 8', opacity: 0.7 },
-      ).addTo(group);
+      const geometry = leg?.geometry as { type?: string; coordinates?: number[][] } | null | undefined;
+      const line =
+        geometry?.type === 'LineString' && Array.isArray(geometry.coordinates) && !leg?.fallback
+          ? geometry.coordinates
+              .filter(
+                p =>
+                  p.length >= 2 &&
+                  Number.isFinite(p[0]) &&
+                  Number.isFinite(p[1]) &&
+                  Math.abs(p[1]) <= 90 &&
+                  Math.abs(p[0]) <= 180,
+              )
+              .map(p => [p[1], p[0]] as L.LatLngTuple)
+          : [];
+
+      if (line.length > 1) {
+        L.polyline(line, {
+          className: 'st-trip-route',
+          color: routeColor,
+          weight: 3.5,
+          opacity: 0.9,
+        }).addTo(group);
+      } else {
+        const fallbackLine = L.polyline(
+          [
+            [fromPt.lat, fromPt.lon],
+            [toPt.lat, toPt.lon],
+          ],
+          {
+            className: 'st-trip-route-fallback',
+            color: fallbackColor,
+            weight: 2.5,
+            dashArray: '6 6',
+            opacity: 0.72,
+          },
+        ).addTo(group);
+        fallbackLine.bindTooltip(
+          text('Đường chim bay', 'Straight-line estimate'),
+          { sticky: true },
+        );
+      }
     }
 
     points.forEach(point => {
@@ -289,6 +316,18 @@ export function TripMap({
     0,
   );
   const hasDistance = legs.some(leg => leg.distance_m != null);
+  const knownDurationLegs = legs.filter(leg => leg.duration_seconds != null);
+  const totalDurationSeconds = knownDurationLegs.reduce(
+    (sum, leg) => sum + Number(leg.duration_seconds),
+    0,
+  );
+  const hasDuration = knownDurationLegs.length > 0;
+  const partialDuration =
+    hasDuration &&
+    legs.some(leg => leg.duration_seconds == null && leg.mode !== 'SELF_MANAGED');
+  const durationLabel = hasDuration
+    ? formatDurationShort(Math.round(totalDurationSeconds / 60), locale)
+    : null;
 
   return (
     <div className="relative isolate h-full min-h-[380px] w-full overflow-hidden rounded-[16px] border border-[var(--color-border)] bg-[var(--color-surface-subtle)] lg:rounded-none lg:border-0 lg:border-l">
@@ -318,10 +357,13 @@ export function TripMap({
       {/* Top-left compact route summary */}
       <div className="pointer-events-none absolute left-3 top-3 z-[var(--z-table-sticky)] flex items-center gap-2 rounded-full border border-[var(--color-border)] bg-[var(--color-surface)]/95 px-3 py-1.5 text-[12px] font-semibold text-[var(--color-heading)] shadow-[var(--shadow-card)]">
         <Icon name="route" size={14} className="text-[var(--color-link)]" />
-        <span>
+        <span data-testid="trip-map-summary">
           {text(`Ngày ${dayNumber} · ${items.length} điểm`, `Day ${dayNumber} · ${items.length} stops`)}
           {hasDistance && totalDistanceMeters > 0
             ? ` · ${(totalDistanceMeters / 1000).toLocaleString(locale === 'en' ? 'en-US' : 'vi-VN', { maximumFractionDigits: 1 })} km`
+            : ''}
+          {durationLabel
+            ? ` · ${partialDuration ? '~' : ''}${durationLabel}${partialDuration ? text(' (một phần)', ' (partial)') : ''}`
             : ''}
         </span>
       </div>

@@ -10,6 +10,8 @@ import {
   countInclusiveDays,
   enumerateIsoDates,
   parseTripWarnings,
+  type ActivityType,
+  type DaySchedule,
   type DaySummaryCacheEntry,
   type TripWarningCode,
 } from '../tripDateUtils';
@@ -126,6 +128,8 @@ export function useTripWorkspace(
   const [activeDay, setActiveDay] = useState<Resource | null>(null);
   const [items, setItems] = useState<Resource[]>([]);
   const [legs, setLegs] = useState<Resource[]>([]);
+  const [schedule, setSchedule] = useState<DaySchedule | null>(null);
+  const [dayWarningCounts, setDayWarningCounts] = useState<Record<string, number>>({});
   const [selectedItemId, setSelectedItemId] = useState('');
   const [daySummaries, setDaySummaries] = useState<Record<string, DaySummaryCacheEntry>>({});
 
@@ -234,11 +238,25 @@ export function useTripWorkspace(
     );
   }, [fetchSingleDaySummary]);
 
+  const applySchedule = useCallback((targetDayId: string, nextSchedule: DaySchedule | null) => {
+    if (dayRef.current === targetDayId) {
+      setSchedule(nextSchedule);
+    }
+    if (nextSchedule && typeof nextSchedule.warning_count === 'number') {
+      setDayWarningCounts(prev =>
+        prev[targetDayId] === nextSchedule.warning_count
+          ? prev
+          : { ...prev, [targetDayId]: nextSchedule.warning_count },
+      );
+    }
+  }, []);
+
   const loadDayData = useCallback(async (selected: Resource, gen = requestGen.current) => {
     const selectedId = rowId(selected);
-    const [rows, segs] = await Promise.all([
+    const [rows, segs, sched] = await Promise.all([
       travel.readAll('trip', `/trips/${tripId}/days/${selectedId}/items`),
       travel.readAll('trip', `/trips/${tripId}/days/${selectedId}/travel-legs`),
+      travel.read<DaySchedule>('trip', `/trips/${tripId}/days/${selectedId}/schedule`).catch(() => null),
     ]);
     if (gen !== requestGen.current) return;
     setActiveDay(selected);
@@ -246,10 +264,11 @@ export function useTripWorkspace(
     itemsRef.current = rows.items;
     setItems(rows.items);
     setLegs(segs.items);
+    applySchedule(selectedId, sched && Array.isArray(sched.items) ? sched : null);
     setSelectedItemId(prev => (rows.items.some(i => rowId(i) === prev) ? prev : rowId(rows.items[0] ?? {})));
     updateCachedDayItems(selectedId, rows.items, Number(tripRef.current?.version ?? 1));
     onDayUrlSync?.(selectedId);
-  }, [travel, tripId, updateCachedDayItems, onDayUrlSync]);
+  }, [travel, tripId, applySchedule, updateCachedDayItems, onDayUrlSync]);
 
   const reloadDaysOnly = useCallback(async () => {
     if (!tripId) return;
@@ -358,6 +377,8 @@ export function useTripWorkspace(
   useEffect(() => {
     daySummariesRef.current = {};
     setDaySummaries({});
+    setSchedule(null);
+    setDayWarningCounts({});
     void loadWorkspace();
     return () => {
       requestGen.current++;
@@ -379,7 +400,7 @@ export function useTripWorkspace(
     return () => { active = false; };
   }, [travel]);
 
-  // Poll PENDING travel legs every 2.5s while any leg is PENDING
+  // Poll PENDING travel legs every 2.5s while any leg is PENDING; refresh schedule when status settles
   const hasPendingLegs = legs.some(l => l.status === 'PENDING');
   useEffect(() => {
     if (!tripId || !dayId || !hasPendingLegs) return;
@@ -387,7 +408,19 @@ export function useTripWorkspace(
     const timer = window.setInterval(() => {
       void travel
         .readAll('trip', `/trips/${tripId}/days/${dayId}/travel-legs`)
-        .then(data => { if (active) setLegs(data.items); })
+        .then(async data => {
+          if (!active) return;
+          setLegs(data.items);
+          const stillPending = data.items.some(l => l.status === 'PENDING');
+          if (!stillPending) {
+            const sched = await travel
+              .read<DaySchedule>('trip', `/trips/${tripId}/days/${dayId}/schedule`)
+              .catch(() => null);
+            if (active && sched && Array.isArray(sched.items)) {
+              applySchedule(dayId, sched);
+            }
+          }
+        })
         .catch(() => {
           if (active) {
             setNotice(
@@ -402,7 +435,7 @@ export function useTripWorkspace(
       active = false;
       window.clearInterval(timer);
     };
-  }, [tripId, dayId, hasPendingLegs, travel, locale]);
+  }, [tripId, dayId, hasPendingLegs, travel, locale, applySchedule]);
 
   // beforeunload guard on dirty/saving/failed/conflict states
   useEffect(() => {
@@ -474,15 +507,17 @@ export function useTripWorkspace(
           }
           void loadDaySummaries(sorted);
         } else if (targetDayId) {
-          const [rows, segs] = await Promise.all([
+          const [rows, segs, sched] = await Promise.all([
             travel.readAll('trip', `/trips/${id}/days/${targetDayId}/items`),
             travel.readAll('trip', `/trips/${id}/days/${targetDayId}/travel-legs`),
+            travel.read<DaySchedule>('trip', `/trips/${id}/days/${targetDayId}/schedule`).catch(() => null),
           ]);
           if (dayRef.current === targetDayId) {
             itemsRef.current = rows.items;
             setItems(rows.items);
             setLegs(segs.items);
           }
+          applySchedule(targetDayId, sched && Array.isArray(sched.items) ? sched : null);
           updateCachedDayItems(targetDayId, rows.items, nextVersion);
         }
       }
@@ -617,6 +652,27 @@ export function useTripWorkspace(
       },
     });
   }, [items, dayBase, tripId, dayId, locale, flashMoved, mutate]);
+
+  const applyOrder = useCallback(async (orderedIds: string[]): Promise<MutateOutcome> => {
+    if (!dayBase || orderedIds.length === 0) return { ok: false };
+    const previousItems = itemsRef.current;
+    const byId = new Map(previousItems.map(it => [rowId(it), it]));
+    const nextItems = orderedIds.map(id => byId.get(id)).filter((it): it is Resource => Boolean(it));
+    if (nextItems.length !== previousItems.length) return { ok: false };
+    itemsRef.current = nextItems;
+    setItems(nextItems);
+    return mutate({
+      tripId,
+      dayId,
+      path: `${dayBase}/items/order`,
+      method: 'PUT',
+      body: { item_ids: orderedIds },
+      revertOnError: () => {
+        itemsRef.current = previousItems;
+        setItems(previousItems);
+      },
+    });
+  }, [dayBase, tripId, dayId, mutate]);
 
   const moveItemToDay = useCallback(async (
     itemId: string,
@@ -781,6 +837,8 @@ export function useTripWorkspace(
     expectedDates,
     items: hydratedItems,
     legs,
+    schedule,
+    dayWarningCounts,
     selectedItemId,
     setSelectedItemId,
     daySummaries,
@@ -807,6 +865,7 @@ export function useTripWorkspace(
     reloadConflict,
     markEditorDirty,
     reorder,
+    applyOrder,
     moveItemToDay,
     clearDayItems,
     extendTripOneDay,
@@ -828,7 +887,15 @@ export function useTripWorkspace(
       }),
     removeItem: (itemId: string) =>
       mutate({ tripId, dayId, path: `${dayBase}/items/${itemId}`, method: 'DELETE' }),
-    addPlaceToActiveDay: (place: Resource) => {
+    updateDayStartTime: (targetDayId: string, startTime: string) =>
+      mutate({
+        tripId,
+        dayId: targetDayId,
+        path: `${base}/days/${targetDayId}`,
+        method: 'PATCH',
+        body: { start_time: startTime },
+      }),
+    addPlaceToActiveDay: (place: Resource, activityType?: ActivityType) => {
       const placeId = String(place.place_id ?? place.id ?? '');
       if (!placeId || !dayBase) return Promise.resolve({ ok: false } as MutateOutcome);
       const label = String(place.name_vi ?? place.name ?? '').trim() || 'Ghé thăm điểm đến';
@@ -841,6 +908,7 @@ export function useTripWorkspace(
           place_id: placeId,
           note: label.slice(0, 1024),
           duration_minutes: 60,
+          activity_type: activityType ?? 'VISIT',
           locked: false,
           recommendation_request_id: null,
         },

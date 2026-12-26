@@ -191,6 +191,21 @@ jobs:
               --output none
           fi
 
+      - name: Sync Trip Geoapify secret
+        if: matrix.service.name == 'trip'
+        env:
+          GEOAPIFY_API_KEY: ${{ secrets.GEOAPIFY_API_KEY }}
+        run: |
+          if [ -n "$GEOAPIFY_API_KEY" ]; then
+            echo "Syncing geoapify-api-key secret on Container App trip..."
+            az containerapp secret set \
+              --resource-group "${{ env.AZURE_RG }}" \
+              --name trip \
+              --secrets "geoapify-api-key=${GEOAPIFY_API_KEY}" \
+              --only-show-errors \
+              --output none
+          fi
+
       - name: Update Azure Container App (${{ matrix.service.name }})
         env:
           SERVICE_NAME: ${{ matrix.service.name }}
@@ -205,6 +220,13 @@ jobs:
           IDENTITY_MAIL_FROM: ${{ vars.IDENTITY_MAIL_FROM }}
           IDENTITY_EMAIL_VERIFICATION_REQUIRED: ${{ vars.IDENTITY_EMAIL_VERIFICATION_REQUIRED }}
           IDENTITY_NOTIFICATION_EMAIL_ENABLED: ${{ vars.IDENTITY_NOTIFICATION_EMAIL_ENABLED }}
+          HAS_GEOAPIFY_API_KEY: ${{ secrets.GEOAPIFY_API_KEY != '' }}
+          TRIP_ROUTING_PROVIDER: ${{ vars.TRIP_ROUTING_PROVIDER }}
+          TRIP_ROUTE_CACHE_TTL_MINUTES: ${{ vars.TRIP_ROUTE_CACHE_TTL_MINUTES }}
+          TRIP_ROUTE_LEG_RETENTION_DAYS: ${{ vars.TRIP_ROUTE_LEG_RETENTION_DAYS }}
+          TRIP_GEOAPIFY_DAILY_CREDIT_LIMIT: ${{ vars.TRIP_GEOAPIFY_DAILY_CREDIT_LIMIT }}
+          TRIP_GEOAPIFY_RESERVED_ROUTING_CREDITS: ${{ vars.TRIP_GEOAPIFY_RESERVED_ROUTING_CREDITS }}
+          TRIP_FALLBACK_RETRY_ENABLED: ${{ vars.TRIP_FALLBACK_RETRY_ENABLED }}
         run: |
           IMAGE="ghcr.io/${{ steps.meta.outputs.owner }}/smarttravel-${SERVICE_NAME}:${{ github.sha }}"
           echo "Rolling out $IMAGE to Container App ${SERVICE_NAME} in ${{ env.AZURE_RG }}..."
@@ -246,6 +268,24 @@ jobs:
             if [ "${#EXTRA_ENV[@]}" -gt 0 ]; then
               UPDATE_ARGS+=(--set-env-vars "${EXTRA_ENV[@]}")
             fi
+          fi
+          if [ "$SERVICE_NAME" = "trip" ]; then
+            TRIP_ENV=(
+              "TRIP_ROUTING_PROVIDER=${TRIP_ROUTING_PROVIDER:-http}"
+              "TRIP_ROUTE_CACHE_TTL_MINUTES=${TRIP_ROUTE_CACHE_TTL_MINUTES:-15}"
+              "TRIP_ROUTE_LEG_RETENTION_DAYS=${TRIP_ROUTE_LEG_RETENTION_DAYS:-0}"
+              "TRIP_GEOAPIFY_DAILY_CREDIT_LIMIT=${TRIP_GEOAPIFY_DAILY_CREDIT_LIMIT:-2800}"
+              "TRIP_GEOAPIFY_RESERVED_ROUTING_CREDITS=${TRIP_GEOAPIFY_RESERVED_ROUTING_CREDITS:-1000}"
+            )
+            if [ "$HAS_GEOAPIFY_API_KEY" = "true" ]; then
+              TRIP_ENV+=(
+                "GEOAPIFY_API_KEY=secretref:geoapify-api-key"
+                "TRIP_FALLBACK_RETRY_ENABLED=${TRIP_FALLBACK_RETRY_ENABLED:-true}"
+              )
+            else
+              TRIP_ENV+=("TRIP_FALLBACK_RETRY_ENABLED=${TRIP_FALLBACK_RETRY_ENABLED:-false}")
+            fi
+            UPDATE_ARGS+=(--set-env-vars "${TRIP_ENV[@]}")
           fi
           az containerapp update "${UPDATE_ARGS[@]}"
 

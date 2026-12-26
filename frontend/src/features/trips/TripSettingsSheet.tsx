@@ -24,6 +24,7 @@ import {
   formatDateDayMonth,
   parseOutOfRangeDays,
   type OutOfRangeDayInfo,
+  type TransportMode,
 } from './tripDateUtils';
 import { TripDestinations } from './TripDestinations';
 import { IntercityTransfers } from './IntercityTransfers';
@@ -59,6 +60,9 @@ export function TripSettingsSheet({
   const [startDate, setStartDate] = useState(String(trip.start_date ?? ''));
   const [endDate, setEndDate] = useState(String(trip.end_date ?? ''));
   const [budget, setBudget] = useState(trip.budget == null ? '' : String(trip.budget));
+  const [defaultTransportMode, setDefaultTransportMode] = useState<TransportMode>(
+    (String(trip.default_transport_mode ?? 'DRIVE') as TransportMode),
+  );
   const [state, setState] = useState(String(trip.state ?? 'DRAFT'));
   const [dateError, setDateError] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -69,9 +73,10 @@ export function TripSettingsSheet({
     setStartDate(String(trip.start_date ?? ''));
     setEndDate(String(trip.end_date ?? ''));
     setBudget(trip.budget == null ? '' : String(trip.budget));
+    setDefaultTransportMode(String(trip.default_transport_mode ?? 'DRIVE') as TransportMode);
     setState(String(trip.state ?? 'DRAFT'));
     setDateError('');
-  }, [trip.trip_id, trip.version, trip.name, trip.start_date, trip.end_date, trip.budget, trip.state]);
+  }, [trip.trip_id, trip.version, trip.name, trip.start_date, trip.end_date, trip.budget, trip.default_transport_mode, trip.state]);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -100,6 +105,7 @@ export function TripSettingsSheet({
       end_date: endDate,
       currency: 'VND',
       timezone: 'Asia/Ho_Chi_Minh',
+      default_transport_mode: defaultTransportMode,
       ...(parsedBudget !== null && Number.isFinite(parsedBudget) ? { budget: parsedBudget } : {}),
     };
     const nextState = state !== String(trip.state ?? 'DRAFT') ? state : undefined;
@@ -165,6 +171,24 @@ export function TripSettingsSheet({
             onChange={e => setBudget(e.target.value)}
             placeholder={text('Chưa đặt ngân sách', 'No budget set')}
           />
+        </FormField>
+
+        <FormField id="trip-settings-mode" label={text('Phương tiện mặc định', 'Default transport mode')}>
+          <Select
+            value={defaultTransportMode}
+            onValueChange={val => setDefaultTransportMode(val as TransportMode)}
+          >
+            <SelectTrigger id="trip-settings-mode" aria-label={text('Phương tiện mặc định', 'Default transport mode')}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="MOTORBIKE">{text('Xe máy', 'Motorbike')}</SelectItem>
+              <SelectItem value="DRIVE">{text('Ô tô', 'Car')}</SelectItem>
+              <SelectItem value="BICYCLE">{text('Xe đạp', 'Bicycle')}</SelectItem>
+              <SelectItem value="WALK">{text('Đi bộ', 'Walk')}</SelectItem>
+              <SelectItem value="SELF_MANAGED">{text('Tự túc', 'Self-managed')}</SelectItem>
+            </SelectContent>
+          </Select>
         </FormField>
 
         <FormField id="trip-settings-state" label={text('Trạng thái chuyến đi', 'Trip status')}>

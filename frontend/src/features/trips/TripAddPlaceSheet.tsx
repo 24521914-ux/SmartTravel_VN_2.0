@@ -12,6 +12,7 @@ import {
 } from '../../shared/ui/Select';
 import { EmptyState } from '../../shared/patterns/EmptyState';
 import { placeImageCandidates } from '../places/media';
+import type { ActivityType } from './tripDateUtils';
 
 export interface TripAddPlaceSheetProps {
   travel: TravelClient;
@@ -19,7 +20,31 @@ export interface TripAddPlaceSheetProps {
   suggestedPlace?: Resource | null;
   hasActiveDay: boolean;
   disabled: boolean;
-  onAddPlace: (place: Resource) => Promise<void>;
+  onAddPlace: (place: Resource, suggestedActivityType?: ActivityType) => Promise<void>;
+}
+
+export function suggestActivityTypeForPlace(
+  place: Resource,
+  categories: Resource[],
+): ActivityType {
+  const catIds = new Set<string>();
+  if (typeof place.category_id === 'string') catIds.add(place.category_id);
+  if (Array.isArray(place.category_ids)) {
+    for (const cid of place.category_ids) {
+      if (typeof cid === 'string') catIds.add(cid);
+    }
+  }
+  const catText = categories
+    .filter(c => catIds.has(String(c.category_id ?? c.id ?? '')))
+    .map(c => `${String(c.name ?? '')} ${String(c.name_vi ?? '')} ${String(c.name_en ?? '')}`)
+    .join(' ');
+  const combined = `${String(place.name ?? '')} ${String(place.name_vi ?? '')} ${String(place.name_en ?? '')} ${catText}`.toLowerCase();
+  if (/cafe|cà phê|coffee|bakery|trà sữa|tiệm bánh/.test(combined)) return 'CAFE';
+  if (/khách sạn|hotel|resort|homestay|lưu trú|hostel/.test(combined)) return 'STAY';
+  if (/ăn sáng|bữa sáng|breakfast|phở sáng/.test(combined)) return 'BREAKFAST';
+  if (/bữa tối|ăn tối|dinner/.test(combined)) return 'DINNER';
+  if (/nhà hàng|quán ăn|ẩm thực|ăn uống|restaurant|dining|food/.test(combined)) return 'LUNCH';
+  return 'VISIT';
 }
 
 const ALL_CAT = '__all__';
@@ -79,7 +104,7 @@ export function TripAddPlaceSheet({
     if (!pid || disabled) return;
     setAddingId(pid);
     try {
-      await onAddPlace(place);
+      await onAddPlace(place, suggestActivityTypeForPlace(place, categories));
     } finally {
       setAddingId('');
     }

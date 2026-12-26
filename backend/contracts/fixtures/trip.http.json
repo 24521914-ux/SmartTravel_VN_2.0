@@ -18,6 +18,7 @@
           "timezone": "Asia/Ho_Chi_Minh",
           "currency": "VND",
           "budget": 0,
+          "default_transport_mode": "MOTORBIKE",
           "state": "DRAFT",
           "version": 1
         }
@@ -41,7 +42,24 @@
       "end_date": "2026-10-08",
       "timezone": "Asia/Ho_Chi_Minh",
       "currency": "VND",
-      "budget": 0
+      "budget": 0,
+      "default_transport_mode": "MOTORBIKE",
+      "days": [
+        {
+          "date": "2026-10-08",
+          "day_offset": 0,
+          "start_time": "09:00",
+          "items": [
+            {
+              "place_id": "10000000-0000-4000-8000-000000000001",
+              "duration_minutes": 0,
+              "planned_start": null,
+              "activity_type": "VISIT",
+              "note": "synthetic"
+            }
+          ]
+        }
+      ]
     },
     "response": {
       "trip_id": "40000000-0000-4000-8000-000000000001",
@@ -52,8 +70,17 @@
       "timezone": "Asia/Ho_Chi_Minh",
       "currency": "VND",
       "budget": 0,
+      "default_transport_mode": "MOTORBIKE",
       "state": "DRAFT",
-      "version": 1
+      "version": 1,
+      "requested_count": 0,
+      "added_count": 0,
+      "skipped_places": [
+        {
+          "place_id": "10000000-0000-4000-8000-000000000001",
+          "name": "synthetic"
+        }
+      ]
     }
   },
   "getTrip": {
@@ -73,6 +100,7 @@
       "timezone": "Asia/Ho_Chi_Minh",
       "currency": "VND",
       "budget": 0,
+      "default_transport_mode": "MOTORBIKE",
       "state": "DRAFT",
       "version": 1
     }
@@ -92,6 +120,7 @@
       "timezone": "Asia/Ho_Chi_Minh",
       "currency": "VND",
       "budget": 0,
+      "default_transport_mode": "MOTORBIKE",
       "out_of_range_policy": "MOVE_TO_LAST_DAY"
     },
     "response": {
@@ -103,6 +132,7 @@
       "timezone": "Asia/Ho_Chi_Minh",
       "currency": "VND",
       "budget": 0,
+      "default_transport_mode": "MOTORBIKE",
       "state": "DRAFT",
       "version": 1
     }
@@ -136,6 +166,7 @@
       "timezone": "Asia/Ho_Chi_Minh",
       "currency": "VND",
       "budget": 0,
+      "default_transport_mode": "MOTORBIKE",
       "state": "DRAFT",
       "version": 1
     }
@@ -243,6 +274,7 @@
         {
           "day_id": "00000000-0000-4000-8000-000000000001",
           "date": "2026-10-08",
+          "start_time": "09:00",
           "version": 1
         }
       ],
@@ -260,11 +292,13 @@
       "Idempotency-Key": "synthetic-fixed-key"
     },
     "request": {
-      "date": "2026-10-08"
+      "date": "2026-10-08",
+      "start_time": "09:00"
     },
     "response": {
       "day_id": "00000000-0000-4000-8000-000000000001",
       "date": "2026-10-08",
+      "start_time": "09:00",
       "version": 1
     }
   },
@@ -279,6 +313,7 @@
     "response": {
       "day_id": "00000000-0000-4000-8000-000000000001",
       "date": "2026-10-08",
+      "start_time": "09:00",
       "version": 1
     }
   },
@@ -291,11 +326,13 @@
       "Idempotency-Key": "synthetic-fixed-key"
     },
     "request": {
-      "date": "2026-10-08"
+      "date": "2026-10-08",
+      "start_time": "09:00"
     },
     "response": {
       "day_id": "00000000-0000-4000-8000-000000000001",
       "date": "2026-10-08",
+      "start_time": "09:00",
       "version": 1
     }
   },
@@ -323,6 +360,8 @@
           "place_id": "10000000-0000-4000-8000-000000000001",
           "note": "synthetic",
           "duration_minutes": 0,
+          "planned_start": null,
+          "activity_type": "VISIT",
           "locked": false,
           "rank": 0,
           "source_version": 1,
@@ -388,6 +427,8 @@
       "place_id": "10000000-0000-4000-8000-000000000001",
       "note": "synthetic",
       "duration_minutes": 0,
+      "planned_start": null,
+      "activity_type": "VISIT",
       "locked": false,
       "recommendation_request_id": null
     },
@@ -396,6 +437,8 @@
       "place_id": "10000000-0000-4000-8000-000000000001",
       "note": "synthetic",
       "duration_minutes": 0,
+      "planned_start": null,
+      "activity_type": "VISIT",
       "locked": false,
       "rank": 0,
       "source_version": 1,
@@ -457,6 +500,8 @@
       "place_id": "10000000-0000-4000-8000-000000000001",
       "note": "synthetic",
       "duration_minutes": 0,
+      "planned_start": null,
+      "activity_type": "VISIT",
       "locked": false,
       "rank": 0,
       "source_version": 1,
@@ -517,6 +562,8 @@
       "place_id": "10000000-0000-4000-8000-000000000001",
       "note": "synthetic",
       "duration_minutes": 0,
+      "planned_start": null,
+      "activity_type": "VISIT",
       "locked": false,
       "rank": 0
     },
@@ -525,6 +572,8 @@
       "place_id": "10000000-0000-4000-8000-000000000001",
       "note": "synthetic",
       "duration_minutes": 0,
+      "planned_start": null,
+      "activity_type": "VISIT",
       "locked": false,
       "rank": 0,
       "source_version": 1,

@@ -358,6 +358,17 @@ def build_app_spec(
             add_env("WORKLOAD_CLIENT_ID", "trip")
             add_secret_env("WORKLOAD_CLIENT_SECRET", "workload-secret")
             add_env("TRIP_TRAVEL_WORKER_DELAY_MS", env_vars.get("TRIP_TRAVEL_WORKER_DELAY_MS", "5000"))
+            geoapify_key = env_vars.get("GEOAPIFY_API_KEY", "").strip()
+            if geoapify_key:
+                add_secret("geoapify-api-key", geoapify_key)
+                add_secret_env("GEOAPIFY_API_KEY", "geoapify-api-key")
+            add_env("TRIP_ROUTING_PROVIDER", env_vars.get("TRIP_ROUTING_PROVIDER", "http"))
+            add_env("TRIP_ROUTE_CACHE_TTL_MINUTES", env_vars.get("TRIP_ROUTE_CACHE_TTL_MINUTES", "15"))
+            add_env("TRIP_ROUTE_LEG_RETENTION_DAYS", env_vars.get("TRIP_ROUTE_LEG_RETENTION_DAYS", "0"))
+            add_env("TRIP_GEOAPIFY_DAILY_CREDIT_LIMIT", env_vars.get("TRIP_GEOAPIFY_DAILY_CREDIT_LIMIT", "2800"))
+            add_env("TRIP_GEOAPIFY_RESERVED_ROUTING_CREDITS", env_vars.get("TRIP_GEOAPIFY_RESERVED_ROUTING_CREDITS", "1000"))
+            add_env("TRIP_OPTIMIZE_DAILY_USER_LIMIT", env_vars.get("TRIP_OPTIMIZE_DAILY_USER_LIMIT", "5"))
+            add_env("TRIP_FALLBACK_RETRY_ENABLED", env_vars.get("TRIP_FALLBACK_RETRY_ENABLED", "true" if geoapify_key else "false"))
 
         elif name == "ingestion":
             add_secret("db-url", env_vars["INGESTION_DB_URL"])

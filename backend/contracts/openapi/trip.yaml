@@ -97,6 +97,16 @@
                             "type": "number",
                             "minimum": 0
                           },
+                          "default_transport_mode": {
+                            "type": "string",
+                            "enum": [
+                              "MOTORBIKE",
+                              "DRIVE",
+                              "BICYCLE",
+                              "WALK",
+                              "SELF_MANAGED"
+                            ]
+                          },
                           "state": {
                             "type": "string",
                             "enum": [
@@ -120,6 +130,7 @@
                           "timezone",
                           "currency",
                           "budget",
+                          "default_transport_mode",
                           "state",
                           "version"
                         ],
@@ -751,6 +762,16 @@
                       "type": "number",
                       "minimum": 0
                     },
+                    "default_transport_mode": {
+                      "type": "string",
+                      "enum": [
+                        "MOTORBIKE",
+                        "DRIVE",
+                        "BICYCLE",
+                        "WALK",
+                        "SELF_MANAGED"
+                      ]
+                    },
                     "state": {
                       "type": "string",
                       "enum": [
@@ -763,6 +784,37 @@
                     "version": {
                       "type": "integer",
                       "minimum": 1
+                    },
+                    "requested_count": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "added_count": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "skipped_places": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "place_id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "name": {
+                            "type": "string",
+                            "minLength": 0,
+                            "maxLength": 1024
+                          }
+                        },
+                        "required": [
+                          "place_id",
+                          "name"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "maxItems": 500
                     }
                   },
                   "required": [
@@ -774,6 +826,7 @@
                     "timezone",
                     "currency",
                     "budget",
+                    "default_transport_mode",
                     "state",
                     "version"
                   ],
@@ -1340,6 +1393,85 @@
                   "budget": {
                     "type": "number",
                     "minimum": 0
+                  },
+                  "default_transport_mode": {
+                    "type": "string",
+                    "enum": [
+                      "MOTORBIKE",
+                      "DRIVE",
+                      "BICYCLE",
+                      "WALK",
+                      "SELF_MANAGED"
+                    ]
+                  },
+                  "days": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "date": {
+                          "type": "string",
+                          "format": "date"
+                        },
+                        "day_offset": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 59
+                        },
+                        "start_time": {
+                          "type": "string",
+                          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+                        },
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "place_id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "duration_minutes": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 1440
+                              },
+                              "planned_start": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+                              },
+                              "activity_type": {
+                                "type": "string",
+                                "enum": [
+                                  "VISIT",
+                                  "BREAKFAST",
+                                  "LUNCH",
+                                  "DINNER",
+                                  "CAFE",
+                                  "STAY"
+                                ]
+                              },
+                              "note": {
+                                "type": "string",
+                                "minLength": 0,
+                                "maxLength": 1024
+                              }
+                            },
+                            "required": [
+                              "place_id"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "maxItems": 100
+                        }
+                      },
+                      "required": [],
+                      "additionalProperties": false
+                    },
+                    "maxItems": 60
                   }
                 },
                 "required": [
@@ -1430,6 +1562,16 @@
                       "type": "number",
                       "minimum": 0
                     },
+                    "default_transport_mode": {
+                      "type": "string",
+                      "enum": [
+                        "MOTORBIKE",
+                        "DRIVE",
+                        "BICYCLE",
+                        "WALK",
+                        "SELF_MANAGED"
+                      ]
+                    },
                     "state": {
                       "type": "string",
                       "enum": [
@@ -1453,6 +1595,7 @@
                     "timezone",
                     "currency",
                     "budget",
+                    "default_transport_mode",
                     "state",
                     "version"
                   ],
@@ -2078,6 +2221,16 @@
                       "type": "number",
                       "minimum": 0
                     },
+                    "default_transport_mode": {
+                      "type": "string",
+                      "enum": [
+                        "MOTORBIKE",
+                        "DRIVE",
+                        "BICYCLE",
+                        "WALK",
+                        "SELF_MANAGED"
+                      ]
+                    },
                     "state": {
                       "type": "string",
                       "enum": [
@@ -2101,6 +2254,7 @@
                     "timezone",
                     "currency",
                     "budget",
+                    "default_transport_mode",
                     "state",
                     "version"
                   ],
@@ -2667,6 +2821,16 @@
                   "budget": {
                     "type": "number",
                     "minimum": 0
+                  },
+                  "default_transport_mode": {
+                    "type": "string",
+                    "enum": [
+                      "MOTORBIKE",
+                      "DRIVE",
+                      "BICYCLE",
+                      "WALK",
+                      "SELF_MANAGED"
+                    ]
                   },
                   "out_of_range_policy": {
                     "type": "string",
@@ -3345,6 +3509,16 @@
                       "type": "number",
                       "minimum": 0
                     },
+                    "default_transport_mode": {
+                      "type": "string",
+                      "enum": [
+                        "MOTORBIKE",
+                        "DRIVE",
+                        "BICYCLE",
+                        "WALK",
+                        "SELF_MANAGED"
+                      ]
+                    },
                     "state": {
                       "type": "string",
                       "enum": [
@@ -3368,6 +3542,7 @@
                     "timezone",
                     "currency",
                     "budget",
+                    "default_transport_mode",
                     "state",
                     "version"
                   ],
@@ -7121,6 +7296,10 @@
                             "type": "string",
                             "format": "date"
                           },
+                          "start_time": {
+                            "type": "string",
+                            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+                          },
                           "version": {
                             "type": "integer",
                             "minimum": 1
@@ -7129,6 +7308,7 @@
                         "required": [
                           "day_id",
                           "date",
+                          "start_time",
                           "version"
                         ],
                         "additionalProperties": false
@@ -7749,6 +7929,10 @@
                       "type": "string",
                       "format": "date"
                     },
+                    "start_time": {
+                      "type": "string",
+                      "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+                    },
                     "version": {
                       "type": "integer",
                       "minimum": 1
@@ -7757,6 +7941,7 @@
                   "required": [
                     "day_id",
                     "date",
+                    "start_time",
                     "version"
                   ],
                   "additionalProperties": false
@@ -8297,6 +8482,10 @@
                   "date": {
                     "type": "string",
                     "format": "date"
+                  },
+                  "start_time": {
+                    "type": "string",
+                    "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
                   }
                 },
                 "required": [],
@@ -8362,6 +8551,10 @@
                       "type": "string",
                       "format": "date"
                     },
+                    "start_time": {
+                      "type": "string",
+                      "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+                    },
                     "version": {
                       "type": "integer",
                       "minimum": 1
@@ -8370,6 +8563,7 @@
                   "required": [
                     "day_id",
                     "date",
+                    "start_time",
                     "version"
                   ],
                   "additionalProperties": false
@@ -8974,6 +9168,10 @@
                       "type": "string",
                       "format": "date"
                     },
+                    "start_time": {
+                      "type": "string",
+                      "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+                    },
                     "version": {
                       "type": "integer",
                       "minimum": 1
@@ -8982,6 +9180,7 @@
                   "required": [
                     "day_id",
                     "date",
+                    "start_time",
                     "version"
                   ],
                   "additionalProperties": false
@@ -9522,6 +9721,10 @@
                   "date": {
                     "type": "string",
                     "format": "date"
+                  },
+                  "start_time": {
+                    "type": "string",
+                    "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
                   }
                 },
                 "required": [],
@@ -10200,12 +10403,30 @@
                           },
                           "note": {
                             "type": "string",
-                            "minLength": 1,
+                            "minLength": 0,
                             "maxLength": 1024
                           },
                           "duration_minutes": {
                             "type": "integer",
                             "minimum": 0
+                          },
+                          "planned_start": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+                          },
+                          "activity_type": {
+                            "type": "string",
+                            "enum": [
+                              "VISIT",
+                              "BREAKFAST",
+                              "LUNCH",
+                              "DINNER",
+                              "CAFE",
+                              "STAY"
+                            ]
                           },
                           "locked": {
                             "type": "boolean"
@@ -10432,6 +10653,8 @@
                           "place_id",
                           "note",
                           "duration_minutes",
+                          "planned_start",
+                          "activity_type",
                           "locked",
                           "rank",
                           "source_version",
@@ -11067,12 +11290,30 @@
                     },
                     "note": {
                       "type": "string",
-                      "minLength": 1,
+                      "minLength": 0,
                       "maxLength": 1024
                     },
                     "duration_minutes": {
                       "type": "integer",
                       "minimum": 0
+                    },
+                    "planned_start": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+                    },
+                    "activity_type": {
+                      "type": "string",
+                      "enum": [
+                        "VISIT",
+                        "BREAKFAST",
+                        "LUNCH",
+                        "DINNER",
+                        "CAFE",
+                        "STAY"
+                      ]
                     },
                     "locked": {
                       "type": "boolean"
@@ -11299,6 +11540,8 @@
                     "place_id",
                     "note",
                     "duration_minutes",
+                    "planned_start",
+                    "activity_type",
                     "locked",
                     "rank",
                     "source_version",
@@ -11853,6 +12096,24 @@
                     "type": "integer",
                     "minimum": 0
                   },
+                  "planned_start": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+                  },
+                  "activity_type": {
+                    "type": "string",
+                    "enum": [
+                      "VISIT",
+                      "BREAKFAST",
+                      "LUNCH",
+                      "DINNER",
+                      "CAFE",
+                      "STAY"
+                    ]
+                  },
                   "locked": {
                     "type": "boolean"
                   },
@@ -11943,12 +12204,30 @@
                     },
                     "note": {
                       "type": "string",
-                      "minLength": 1,
+                      "minLength": 0,
                       "maxLength": 1024
                     },
                     "duration_minutes": {
                       "type": "integer",
                       "minimum": 0
+                    },
+                    "planned_start": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+                    },
+                    "activity_type": {
+                      "type": "string",
+                      "enum": [
+                        "VISIT",
+                        "BREAKFAST",
+                        "LUNCH",
+                        "DINNER",
+                        "CAFE",
+                        "STAY"
+                      ]
                     },
                     "locked": {
                       "type": "boolean"
@@ -12175,6 +12454,8 @@
                     "place_id",
                     "note",
                     "duration_minutes",
+                    "planned_start",
+                    "activity_type",
                     "locked",
                     "rank",
                     "source_version",
@@ -12794,12 +13075,30 @@
                     },
                     "note": {
                       "type": "string",
-                      "minLength": 1,
+                      "minLength": 0,
                       "maxLength": 1024
                     },
                     "duration_minutes": {
                       "type": "integer",
                       "minimum": 0
+                    },
+                    "planned_start": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+                    },
+                    "activity_type": {
+                      "type": "string",
+                      "enum": [
+                        "VISIT",
+                        "BREAKFAST",
+                        "LUNCH",
+                        "DINNER",
+                        "CAFE",
+                        "STAY"
+                      ]
                     },
                     "locked": {
                       "type": "boolean"
@@ -13026,6 +13325,8 @@
                     "place_id",
                     "note",
                     "duration_minutes",
+                    "planned_start",
+                    "activity_type",
                     "locked",
                     "rank",
                     "source_version",
@@ -13573,12 +13874,30 @@
                   },
                   "note": {
                     "type": "string",
-                    "minLength": 1,
+                    "minLength": 0,
                     "maxLength": 1024
                   },
                   "duration_minutes": {
                     "type": "integer",
                     "minimum": 0
+                  },
+                  "planned_start": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+                  },
+                  "activity_type": {
+                    "type": "string",
+                    "enum": [
+                      "VISIT",
+                      "BREAKFAST",
+                      "LUNCH",
+                      "DINNER",
+                      "CAFE",
+                      "STAY"
+                    ]
                   },
                   "locked": {
                     "type": "boolean"
@@ -14904,6 +15223,7 @@
                             "enum": [
                               "WALK",
                               "DRIVE",
+                              "MOTORBIKE",
                               "BICYCLE"
                             ]
                           },
@@ -15563,6 +15883,7 @@
                       "enum": [
                         "WALK",
                         "DRIVE",
+                        "MOTORBIKE",
                         "BICYCLE"
                       ]
                     },
@@ -16143,6 +16464,7 @@
                     "enum": [
                       "WALK",
                       "DRIVE",
+                      "MOTORBIKE",
                       "BICYCLE"
                     ]
                   }
@@ -16222,6 +16544,7 @@
                       "enum": [
                         "WALK",
                         "DRIVE",
+                        "MOTORBIKE",
                         "BICYCLE"
                       ]
                     },
@@ -16865,6 +17188,7 @@
                       "enum": [
                         "WALK",
                         "DRIVE",
+                        "MOTORBIKE",
                         "BICYCLE"
                       ]
                     },
@@ -17445,6 +17769,7 @@
                     "enum": [
                       "WALK",
                       "DRIVE",
+                      "MOTORBIKE",
                       "BICYCLE"
                     ]
                   }
@@ -18097,6 +18422,7 @@
                       "enum": [
                         "WALK",
                         "DRIVE",
+                        "MOTORBIKE",
                         "BICYCLE"
                       ]
                     },
@@ -18677,6 +19003,7 @@
                     "enum": [
                       "WALK",
                       "DRIVE",
+                      "MOTORBIKE",
                       "BICYCLE"
                     ]
                   }

@@ -5,6 +5,9 @@ import { chromium, expect } from '@playwright/test';
 
 const BASE = (process.env.LANDING_TEST_URL ?? 'http://127.0.0.1:5179').replace(/\/$/, '');
 const SCREENSHOT_DIR = process.env.LANDING_SCREENSHOT_DIR || '';
+const TEMPLATE_MANIFEST = JSON.parse(
+  fs.readFileSync(path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Z]:)/, '$1')), '../src/features/trips/template-stops.json'), 'utf8'),
+);
 if (SCREENSHOT_DIR) {
   fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
 }
@@ -109,13 +112,32 @@ async function setupMockApi(page, {
   rejectStaleBearer = false,
   authenticatedUser = null,
   trips = [],
+  placesOverride = null,
+  allowLogin = false,
+  delayPlacesMs = 0,
   onTripPost = null,
+  serverSkippedOnCreate = null,
 } = {}) {
+  let loggedIn = Boolean(authenticatedUser);
   await page.route(url => url.pathname.startsWith('/api/'), async route => {
     const req = route.request();
     const reqUrl = new URL(req.url());
     const authHeader = req.headers()['authorization'];
 
+    if (reqUrl.pathname.endsWith('/auth/policy')) {
+      return route.fulfill({ json: { email_verification_required: false } });
+    }
+    if (allowLogin && reqUrl.pathname.endsWith('/auth/login') && req.method() === 'POST') {
+      loggedIn = true;
+      return route.fulfill({
+        json: {
+          access_token: 'mock-login-access-token',
+          refresh_token: 'mock-login-refresh-token',
+          token_type: 'Bearer',
+          expires_in: 3600,
+        },
+      });
+    }
     if (reqUrl.pathname.endsWith('/auth/refresh')) {
       return route.fulfill({ status: 401, json: { code: 'SESSION_EXPIRED', message: 'Expired' } });
     }
@@ -123,7 +145,11 @@ async function setupMockApi(page, {
       return route.fulfill({ status: 401, json: { code: 'UNAUTHORIZED', message: 'Stale bearer' } });
     }
     if (reqUrl.pathname.endsWith('/api/v1/me') || reqUrl.pathname.endsWith('/users/me') || reqUrl.pathname.endsWith('/auth/me')) {
-      if (authenticatedUser) return route.fulfill({ json: authenticatedUser });
+      if (loggedIn) {
+        return route.fulfill({
+          json: authenticatedUser ?? { user_id: 'user-login-1', email: 'guest@smarttravel.vn', display_name: 'Khách Đăng Nhập', roles: ['USER'], version: 1 },
+        });
+      }
       return route.fulfill({ status: 401, json: { code: 'UNAUTHORIZED', message: 'Guest' } });
     }
     if (reqUrl.pathname.endsWith('/me/kyc-status')) {
@@ -132,13 +158,22 @@ async function setupMockApi(page, {
     if (reqUrl.pathname.endsWith('/me/trips')) {
       if (req.method() === 'POST') {
         const payload = req.postDataJSON();
-        onTripPost?.(payload);
+        const idemKey = req.headers()['idempotency-key'] ?? '';
+        await new Promise(r => setTimeout(r, 80));
+        onTripPost?.(payload, idemKey);
+        const requestedCount = Array.isArray(payload.days)
+          ? payload.days.reduce((sum, d) => sum + (Array.isArray(d.items) ? d.items.length : 0), 0)
+          : 0;
+        const skipped = serverSkippedOnCreate ?? [];
         return route.fulfill({
           status: 201,
           json: {
             trip_id: 'trip-created-1',
             id: 'trip-created-1',
             ...payload,
+            requested_count: requestedCount,
+            added_count: Math.max(0, requestedCount - skipped.length),
+            skipped_places: skipped,
             state: 'DRAFT',
             version: 1,
           },
@@ -166,6 +201,10 @@ async function setupMockApi(page, {
       return route.fulfill({ json: { items: [], next_cursor: null } });
     }
     if (reqUrl.pathname.endsWith('/places')) {
+      if (delayPlacesMs > 0) await new Promise(r => setTimeout(r, delayPlacesMs));
+      if (placesOverride) {
+        return route.fulfill({ json: { items: placesOverride, next_cursor: null } });
+      }
       const q = (reqUrl.searchParams.get('q') || '').toLowerCase();
       const cat = reqUrl.searchParams.get('categoryId') || '';
       const geo = reqUrl.searchParams.get('geographicUnitId') || '';
@@ -504,6 +543,92 @@ try {
   check('auth-long-name-header-no-overflow', await authEmpty.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
   check('auth-empty-trips-shows-reference-suggestions', (await authEmpty.locator('#goi-y-lich-trinh').innerText()).includes('Mẫu tham khảo'));
   await authEmpty.close();
+
+  // === 2b. PHASE 4 Y6 TEMPLATE-TO-TRIP: 4 templates / 30 stops, 1-date dialog default tomorrow, double-click idempotency, skipped banner, guest login redirect ===
+  {
+    const nbTpl = TEMPLATE_MANIFEST[0];
+    const totalStopsInManifest = TEMPLATE_MANIFEST.reduce(
+      (s, t) => s + t.days.reduce((sd, d) => sd + d.stops.length, 0),
+      0,
+    );
+    check('template-manifest-has-4-templates-30-stops',
+      TEMPLATE_MANIFEST.length === 4 && totalStopsInManifest === 30,
+      `templates=${TEMPLATE_MANIFEST.length} stops=${totalStopsInManifest}`);
+
+    // Match 5 of 6 stops in Ninh Binh template (skip stop #6 client-side)
+    const nbStops = nbTpl.days.flatMap(d => d.stops);
+    const matchingPlaces = nbStops.slice(0, 5).map((st, idx) => ({
+      place_id: `10000000-0000-4000-8000-00000000010${idx + 1}`,
+      name: st.name_vi,
+      name_en: st.name_en,
+      latitude: st.latitude,
+      longitude: st.longitude,
+      currency: 'VND',
+      status: 'PUBLISHED',
+      version: 1,
+    }));
+
+    const tripPosts = [];
+    const guestFlowPage = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    guestFlowPage.on('pageerror', e => pageErrors.push('y6-guest:' + e.message));
+    await setupMockApi(guestFlowPage, {
+      allowLogin: true,
+      delayPlacesMs: 180,
+      placesOverride: matchingPlaces,
+      serverSkippedOnCreate: [{ place_id: matchingPlaces[4].place_id, name: nbStops[4].name_vi }],
+      onTripPost: (payload, idemKey) => tripPosts.push({ payload, idemKey }),
+    });
+
+    await guestFlowPage.goto(BASE + '/chuyen-di', { waitUntil: 'networkidle' });
+    check('y6-renders-all-4-template-cards', (await guestFlowPage.locator('#goi-y-lich-trinh article').count()) === 4);
+
+    // Guest clicks "Dùng mẫu này" on Ninh Binh -> redirects to /tai-khoan preserving template
+    await guestFlowPage.getByTestId('trip-template-card-ninh-binh-2d').getByRole('button', { name: 'Dùng mẫu này', exact: true }).click();
+    await guestFlowPage.waitForTimeout(250);
+    check('y6-guest-redirect-to-account-preserves-template',
+      new URL(guestFlowPage.url()).pathname === '/tai-khoan' &&
+      (await guestFlowPage.evaluate(() => sessionStorage.getItem('smarttravel.pendingTripTemplate'))) === 'ninh-binh-2d');
+
+    // Login -> automatically navigates back to /chuyen-di, waits for delayed Catalog places, opens 1-date dialog
+    await guestFlowPage.locator('input[name="email"]').fill('guest@smarttravel.vn');
+    await guestFlowPage.locator('input[name="password"]').fill('StrongPass!1234');
+    await guestFlowPage.locator('form button[type="submit"]').click();
+    await guestFlowPage.getByTestId('template-create-dialog').waitFor({ timeout: 10000 });
+    check('y6-login-auto-returns-and-waits-for-catalog',
+      new URL(guestFlowPage.url()).pathname === '/chuyen-di' &&
+      (await guestFlowPage.evaluate(() => sessionStorage.getItem('smarttravel.pendingTripTemplate'))) === null);
+
+    // Default start date is tomorrow in Asia/Ho_Chi_Minh
+    const expectedTomorrow = await guestFlowPage.evaluate(() => {
+      const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' });
+      const [y, m, d] = today.split('-').map(Number);
+      const dt = new Date(Date.UTC(y, m - 1, d + 1));
+      return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`;
+    });
+    const actualStart = await guestFlowPage.getByTestId('template-start-date-input').inputValue();
+    check('y6-template-dialog-defaults-to-tomorrow', actualStart === expectedTomorrow, `${actualStart} vs ${expectedTomorrow}`);
+    check('y6-template-dialog-only-asks-start-date', (await guestFlowPage.getByTestId('template-create-dialog').locator('input').count()) === 1);
+
+    // Rapid double click submit -> only ONE POST /me/trips with one stable Idempotency-Key
+    const submitBtn = guestFlowPage.getByTestId('template-create-submit');
+    await submitBtn.evaluate(el => {
+      el.click();
+      el.click();
+    });
+    await guestFlowPage.waitForURL(/\/chuyen-di\/trip-created-1/, { timeout: 10000 });
+    check('y6-double-click-sends-single-idempotent-post',
+      tripPosts.length === 1 &&
+      Boolean(tripPosts[0].idemKey) &&
+      tripPosts[0].payload.default_transport_mode === 'MOTORBIKE' &&
+      tripPosts[0].payload.days.length === 2,
+      `posts=${tripPosts.length} key=${Boolean(tripPosts[0]?.idemKey)}`);
+
+    const toastText = await guestFlowPage.locator('[role="status"]').allInnerTexts();
+    check('y6-skipped-places-banner-shown',
+      toastText.some(t => t.includes('Đã thêm 4/6 địa điểm') && t.includes(nbStops[5].name_vi)),
+      JSON.stringify(toastText));
+    await guestFlowPage.close();
+  }
 
   // === 3. RESPONSIVE BREAKPOINTS (1024, 768, 375) LIGHT + DARK ===
   for (const bp of [
