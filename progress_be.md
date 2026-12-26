@@ -8,7 +8,7 @@
 
 - [ ] Tích hợp source hiện tại vào cloud `main` — **PARTIAL** · Codex, nhánh `feature/travel-workspace-integration-20261113`, PR #5 merge `ded22c8`. CI **11/11 PASS** trên `4229b54`: P00 `43387717254`, P01 `43387717316`, P02 `43387717255`, P03 `43387717308`; Java 21, DB/broker Docker thật cho P01/P02, browser không AI 9 nhóm PASS. Giữ chức năng local và cloud Compose/workload client-credentials của main. Chưa kiểm lại toàn bộ browser trên Neon/Atlas; không nâng gate hoặc ACCEPTED. Kiểm local trước commit (dirty, source `b9dd657`): Python 3.14.2 compose14/mail7/seed18 đều 0 fail/error/skip (dependency giả lập trừ render Compose); contract184 HTTP/23 message PASS; Node24 FE build/contract17 PASS; Maven Java21 toàn services309/0/0/186 (123 unit/security, DB/broker skip), Gateway23/0/0/0. Lịch sử sửa CI F-46/F-49…F-53 giữ ở mục 10; đã gỡ trùng ID hai nhánh, không mất bằng chứng.
 
-Cập nhật: **26/12/2026 01:15** (GMT+7)
+Cập nhật: **27/12/2026 01:33** (GMT+7)
 
 Kiểm lại runtime 05/11/2026: **PARTIAL**, Codex, nhánh `feature/identity-skip-email-verification`, SHA `91f15aa`, dirty. Image Identity cũ đóng gói JAR trước thay đổi; đã `mvn -f backend/services/identity-service/pom.xml package -DskipTests -q`, `python backend/platform/build_service_image.py identity --tag smarttravel-identity:p02-local`, recreate riêng Identity, readiness 200. Kiểm API qua Gateway/PostgreSQL Docker thật, Java 21: 4/0/0/0 (admin login 200, kích hoạt tài khoản PENDING qua admin status 200, đăng ký synthetic 202, đăng nhập ngay 200). Không đổi mật khẩu tài khoản người dùng. Chưa kiểm đăng nhập bằng mật khẩu người dùng sau kích hoạt; mật khẩu thử trước đó trả 401. F-45 vẫn PARTIAL: chưa full DB/broker suite/FE end-to-end/CI; không đóng gate. Các ghi chú chưa kiểm runtime bên dưới là mốc trước lần kiểm này.
 
@@ -422,13 +422,13 @@ Bảng dưới đối chiếu 172 operation public/admin trong OpenAPI (không t
 
 | Service | ✅ Hoàn thiện | 🟡 Đã nối, chưa kiểm đủ | ❌ Lỗi | ⚪ Chưa thực hiện | ⏸️ Hoãn | ➖ Không áp dụng | Tổng |
 |---|---|---|---|---|---|---|---|
-| Identity | 21 | 1 | 0 | 0 | 0 | 1 | 23 |
+| Identity | 20 | 2 | 0 | 0 | 0 | 1 | 23 |
 | Catalog | 64 | 2 | 0 | 0 | 0 | 0 | 66 |
-| Community | 30 | 0 | 0 | 0 | 0 | 0 | 30 |
+| Community | 28 | 2 | 0 | 0 | 0 | 0 | 30 |
 | Trip | 28 | 0 | 0 | 0 | 0 | 3 | 31 |
 | Ingestion | 14 | 0 | 0 | 0 | 0 | 0 | 14 |
 | Intelligence | 0 | 0 | 0 | 0 | 14 | 0 | 14 |
-| **Tổng (Candidate)** | **157** | **3** | **0** | **0** | **14** | **4** | **178** |
+| **Tổng (Candidate)** | **154** | **6** | **0** | **0** | **14** | **4** | **178** |
 
 *Bảng tổng nhóm Extension ngoài 178 API candidate P00 (chi tiết từng dòng ngay trong các mục bên dưới):*
 
@@ -438,7 +438,8 @@ Bảng dưới đối chiếu 172 operation public/admin trong OpenAPI (không t
 | Recommendation Ranking (Intelligence — PR #8) | 4 | 3 | 1 | 0 | 0 | 1 | 9 nhóm |
 | Business KYB/KYC, Place Contribute & Moderation (Identity + Catalog + Community) | 0 | 11 | 0 | 0 | 0 | 0 | 11 nhóm |
 | Trip Phase 2 Days & Cross-day Move (Trip — `feature/trip-days-move`) | 0 | 3 | 0 | 0 | 0 | 0 | 3 |
-| **Tổng (Extension)** | **5** | **20** | **1** | **0** | **0** | **1** | **27** |
+| Trip Phase 3 Schedule & Phase 4 Optimize (Trip — `feature/trip-routing-optimize-main`) | 0 | 2 | 0 | 0 | 0 | 0 | 2 |
+| **Tổng (Extension)** | **5** | **22** | **1** | **0** | **0** | **1** | **29** |
 
 #### Identity
 
@@ -800,6 +801,7 @@ Mới nhất ở trên. Mỗi dòng: ngày giờ · thay đổi · PR/commit.
 
 | Thời điểm | Thay đổi | PR / commit |
 |---|---|---|
+| 27/12/2026 01:33 | Đưa **Phase 3 và 4 Trip** về `main`: PR #36/#37 đã merge vào nhánh feature sau khi PR #35 vào `main`, nên code chưa có trên `main`. Gộp `9da58f7` vào `e2bb2a2` (`dea5fc0`), chỉ conflict `progress_be.md`. Local trên checkout sạch `dea5fc0` (Windows, Java 21.0.10, PG 16 + RabbitMQ 4.1 Docker thật): `trip-service/test-local.py --transport` **85/0/0/0**, `check-local.py` image PASS (Flyway V1–V9), `test_service_layout` 7/0/0/0, `validate_contracts` PASS (184/24/3), checksums 3, policy 9, stubs 3, `test_p02_compose` 14 (đều 0 fail/error/skip), `p03_nonai_tests.py` 99 run/0/0/1 skip. Lần chạy Trip đầu lỗi 71/87 do `TEMP` dạng tên ngắn 8.3 làm Java không mở được socket nội bộ, chạy lại với `TEMP` khác thì PASS. Sửa bảng tổng mục 9 theo số dòng thật (154 ✅ · 6 🟡). Còn thiếu: P02 Gateway thật cho 2 API mới, Geoapify live (`Gate U-2`), CI, review N1/N2 | Nhánh `feature/trip-routing-optimize-main`, `dea5fc0`, `2bdbe36` |
 | 26/12/2026 01:15 | Rút gọn CI (`P04-B1-05`, PARTIAL): gộp check PR vào `ci.yml` + `ci-gate`, bỏ P00 và phần trùng, thêm retry cho smoke deploy. Chưa chạy trên GitHub Actions | Nhánh `ci/workflow-scope-gate` |
 | 25/12/2026 04:09 | Hoàn tất local **Phase 4 Trip Route Optimization & Seeded Template Create** (`feature/trip-template-optimize`, baseline `d955168`): `RoutingAdapter.routeMatrix` (namespace `matrix:`, credit `max(s,t)*min(min(s,t),10)`, hạn mức `5/user/day` + dự phòng `1000` credit toàn cục, timeout `<=4s`, không lộ `apiKey`), `DayRouteOptimizer` (exact B&B `<=9` điểm di chuyển, heuristic `10..20` ngân sách `1000ms`, `422 DAY_TOO_LARGE_FOR_OPTIMIZE` cho `>20`), `POST .../days/{day}/optimize` (không ghi đè DB), `CatalogAdapter.placesBatch` (chunk `15`), `POST /me/trips` seeded `days[]` + `Idempotency-Key` (1 transaction, `skipped_places`), cập nhật contract (`trip-planner.openapi.json`, `trip.yaml`, `trip.http.json`, `request-contracts.json`, `checksums.json`, 0 sửa đổi `events/`), config (`application.properties`, `docker-compose.yml`, `.env.example`, `deploy_b1.py`, `test_p02_compose.py`), `P05-trip.md`/`P01-services/trip.md`. Kiểm local (Windows, Java 21.0.10, PG 16 + RabbitMQ 4.1 Docker thật): `test_service_layout.py` **7/0/0/0**, `validate_contracts.py` **PASS** (184/23/3), `test_contract_checksums` **3/0/0/0**, `test_contract_policy` **9/0/0/0**, `test_contract_stubs` **3/0/0/0**, `test_p02_compose` **14/0/0/0**, `trip-service/test-local.py --transport` **85/0/0/0** (`CatalogAdapterTests` 3, `RoutingAdapterTests` 6, `DayRouteOptimizerTests` 3, `ScheduleEvaluatorTests` 5, `TripDatabaseTests` 38, `BrokerDatabaseTests` 12). Thêm 1 dòng Extension mục 9 (`🟡`); hoãn test live Geoapify (`Gate U-2`), `verify-template-places.mjs` cloud sau Phase 5 import, P02 Gateway thật, Figma & CI | Nhánh `feature/trip-template-optimize`, `fa5f189`, `ac16a03`, `70fcba6` |
 | 25/12/2026 03:55 | Hoàn tất local **Phase 3 Trip Routing & Schedule** (`feature/trip-routing-schedule`, baseline `faa5448`): migration `V9__trip_routing_and_schedule.sql` (2 bước `default_transport_mode` giữ `DRIVE` cũ / `MOTORBIKE` mới, check `MOTORBIKE`, `start_time`, `planned_start`, `activity_type`, `trip.routing_daily_quota`), `check-local.py` V1–V9, `RoutingAdapter` (`geoapify|http`, TTL 15p, làm phẳng `MultiLineString`/decimate `>10000`, hạn mức ngày nguyên tử, bảo mật `apiKey`), `DayTravelService` (lazy retention & cooldown 6h không thêm `@Scheduled`), `ScheduleEvaluator` + `GET .../days/{day}/schedule`, mở `note` `""` trên `PATCH`, nối env/secret `GEOAPIFY_API_KEY` (`deploy_b1.py`, `deploy-b1.yml`, `docker-compose*.yml`, `.env.example`, `test_p02_compose.py`). Kiểm local (Windows, Java 21.0.10, PG 16 + RabbitMQ 4.1 Docker thật): `test_service_layout.py` **7/0/0/0**, `validate_contracts.py` **PASS** (184/23/3), `test_contract_checksums` **3/0/0/0**, `test_contract_policy` **9/0/0/0**, `test_contract_stubs` **3/0/0/0**, `test_p02_compose` **14/0/0/0**, `trip-service/test-local.py --transport` **77/0/0/0** (`RoutingAdapterTests` 4, `ScheduleEvaluatorTests` 5, `TripDatabaseTests` 36, `BrokerDatabaseTests` 12). Thêm 1 dòng Extension mục 9 (`🟡`); hoãn test live Geoapify (`Gate U-2`), `check-local.py` image smoke, P02 Gateway thật, Figma & CI | Nhánh `feature/trip-routing-schedule`, `bc1d14a`, `bc21c8c` |
