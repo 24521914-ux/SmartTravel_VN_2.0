@@ -24,6 +24,6 @@ Frontend: trip list/editor/day tabs, drag/drop, note/locked/budget, map nhiều 
 - [ ] Hai reorder cùng version: một 409; transaction không mất item hoặc trùng sort_order.
 - [ ] Catalog lỗi vẫn đọc snapshot theo quyền; thêm place mới khi không validate được trả lỗi rõ.
 - [ ] Route timeout không tự bịa duration; fallback chim bay có nhãn; locked item không bị gợi ý ghi đè.
-- [ ] F09/F10 pass độc lập tại P01-TR với Catalog/map stub; E2E thật kiểm tại P03. Currency/đơn vị chi phí rõ; private trip không vào cache dùng chung. Không có tối ưu tuyến sâu.
+- [ ] F09/F10 pass độc lập tại P01-TR với Catalog/map stub; E2E thật kiểm tại P03. Currency/đơn vị chi phí rõ; private trip không vào cache dùng chung. Hỗ trợ tối ưu lộ trình đề xuất theo yêu cầu cho 1 ngày (tối đa 20 điểm, tôn trọng điểm khóa, giờ mở cửa và khung giờ ăn; không tự ghi đè lịch trình khi người dùng chưa xác nhận).
 
 Đầu ra: migrations/API/events, provider adapter, UI và ownership/concurrency/fallback tests. Rollback binary tương thích schema, refresh snapshot lỗi bằng thao tác có audit; không xóa itinerary để chữa source mismatch.

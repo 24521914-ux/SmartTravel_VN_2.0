@@ -336,8 +336,10 @@
     color: var(--color-heading);
   }
   .leaflet-container .leaflet-bar a.leaflet-disabled { color: var(--disabled-fg); }
-  .st-trip-route { stroke: var(--brand-navy); }
+  .st-trip-route { stroke: var(--brand-navy); stroke-dasharray: none; }
+  .st-trip-route-fallback { stroke: var(--color-text-secondary); stroke-dasharray: 6 6; }
   [data-theme="dark"] .st-trip-route { stroke: var(--color-link); }
+  [data-theme="dark"] .st-trip-route-fallback { stroke: var(--color-text-secondary); }
   [data-theme="dark"] .leaflet-tile-pane {
     filter: invert(1) hue-rotate(180deg) brightness(0.9) contrast(0.85);
   }

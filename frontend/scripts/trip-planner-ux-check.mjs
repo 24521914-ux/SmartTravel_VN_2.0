@@ -54,27 +54,153 @@ function enumerateDates(startIso, endIso) {
   return out;
 }
 
+// The app classifies trips by the current day in Vietnam, so "ongoing" fixtures must move with it.
+const TODAY = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' });
+
 function addDays(iso, delta) {
   const [y, m, d] = iso.split('-').map(Number);
   const dt = new Date(Date.UTC(y, m - 1, d + delta));
   return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`;
 }
 
-function rebuildLegs(state, dayId) {
+function rebuildLegs(state, dayId, defaultMode = 'MOTORBIKE') {
   const curr = state.itemsByDay.get(dayId) ?? [];
+  const prevLegs = state.legsByDay.get(dayId) ?? [];
   const legs = [];
   for (let i = 0; i < curr.length - 1; i++) {
+    const existing = prevLegs.find(
+      l => l.from_item_id === curr[i].item_id && l.to_item_id === curr[i + 1].item_id,
+    );
+    const mode = existing?.mode ?? defaultMode;
+    const isSelfManaged = mode === 'SELF_MANAGED';
+    const isRealRoad = !isSelfManaged && i === 0;
+    const snapA = curr[i].snapshot ?? MOCK_PLACES[0];
+    const snapB = curr[i + 1].snapshot ?? MOCK_PLACES[1];
     legs.push({
-      leg_id: `leg-${dayId}-${i + 1}`,
+      leg_id: existing?.leg_id ?? `leg-${dayId}-${i + 1}`,
       from_item_id: curr[i].item_id,
       to_item_id: curr[i + 1].item_id,
-      distance_m: 1500 + i * 400,
-      mode: 'DRIVE',
-      fallback: true,
-      status: 'DONE',
+      distance_m: isSelfManaged ? null : 1500 + i * 400,
+      duration_seconds: isSelfManaged ? null : (isRealRoad ? 600 : null),
+      mode,
+      fallback: isSelfManaged ? false : !isRealRoad,
+      status: isSelfManaged ? 'SELF_MANAGED' : (isRealRoad ? 'READY' : 'FALLBACK'),
+      geometry: isRealRoad
+        ? {
+            type: 'LineString',
+            coordinates: [
+              [snapA.longitude, snapA.latitude],
+              [(snapA.longitude + snapB.longitude) / 2, (snapA.latitude + snapB.latitude) / 2 + 0.002],
+              [snapB.longitude, snapB.latitude],
+            ],
+          }
+        : null,
     });
   }
   state.legsByDay.set(dayId, legs);
+}
+
+function parseMin(hhmm, fallback = 480) {
+  if (typeof hhmm !== 'string' || !/^\d{2}:\d{2}/.test(hhmm)) return fallback;
+  const [h, m] = hhmm.slice(0, 5).split(':').map(Number);
+  return h * 60 + m;
+}
+
+function fmtMin(total) {
+  const w = ((total % 1440) + 1440) % 1440;
+  return `${String(Math.floor(w / 60)).padStart(2, '0')}:${String(w % 60).padStart(2, '0')}`;
+}
+
+function computeMockSchedule(day, items, legs) {
+  const dayStart = day.start_time ?? '08:00';
+  const startMin = parseMin(dayStart, 480);
+  const mealWindows = {
+    BREAKFAST: [360, 600, 450],
+    LUNCH: [660, 840, 690],
+    DINNER: [1020, 1260, 1080],
+  };
+  let prevEnd = null;
+  let prevUnknown = false;
+  let warningCount = 0;
+  let totalWait = 0;
+  const out = [];
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    const dur = Number(it.duration_minutes ?? 60);
+    const planned = it.planned_start ? String(it.planned_start).slice(0, 5) : null;
+    const pMin = planned ? parseMin(planned, -1) : null;
+    const act = String(it.activity_type ?? 'VISIT').toUpperCase();
+    let arr = null;
+    let unknown = false;
+    let wait = 0;
+    const warnings = [];
+    const notes = ['HOURS_UNKNOWN'];
+    if (i === 0) {
+      arr = pMin !== null && pMin >= 0 ? pMin : startMin;
+      if (pMin !== null && pMin > startMin) wait = pMin - startMin;
+    } else {
+      const leg = legs.find(l => l.from_item_id === items[i - 1].item_id && l.to_item_id === it.item_id);
+      const tMin = leg && leg.duration_seconds != null ? Math.round(Number(leg.duration_seconds) / 60) : null;
+      if (pMin !== null && pMin >= 0) {
+        if (!prevUnknown && prevEnd !== null && tMin !== null && prevEnd + tMin > pMin) {
+          arr = prevEnd + tMin;
+          warnings.push({
+            code: 'ARRIVE_LATE',
+            message: 'Arrives late',
+            suggested_start: fmtMin(arr),
+            travel_minutes: tMin,
+            available_minutes: pMin - prevEnd,
+          });
+        } else {
+          arr = pMin;
+        }
+      } else if (prevUnknown || prevEnd === null || tMin === null) {
+        unknown = true;
+      } else {
+        arr = prevEnd + tMin;
+      }
+    }
+    const end = !unknown && arr !== null ? arr + dur : null;
+    const mw = mealWindows[act];
+    if (mw && !unknown && arr !== null && end !== null && (arr < mw[0] || end > mw[1])) {
+      warnings.push({
+        code: 'OUTSIDE_MEAL_WINDOW',
+        message: 'Outside meal window',
+        suggested_start: fmtMin(mw[2]),
+      });
+    }
+    warningCount += warnings.length;
+    totalWait += wait;
+    out.push({
+      item_id: it.item_id,
+      rank: i,
+      planned_start: planned,
+      activity_type: act,
+      estimated_arrival: unknown || arr === null ? null : fmtMin(arr),
+      estimated_end: unknown || end === null ? null : fmtMin(end),
+      wait_minutes: wait,
+      time_unknown: unknown,
+      warnings,
+      notes,
+      suggested_start: warnings.find(w => w.suggested_start)?.suggested_start ?? null,
+    });
+    prevEnd = end;
+    prevUnknown = unknown;
+  }
+  const hasDist = legs.some(l => l.distance_m != null);
+  const allDur = legs.length > 0 && legs.every(l => l.duration_seconds != null);
+  return {
+    day_id: day.day_id,
+    date: day.date,
+    start_time: dayStart,
+    total_distance_m: hasDist ? legs.reduce((s, l) => s + Number(l.distance_m ?? 0), 0) : null,
+    total_duration_seconds: allDur ? legs.reduce((s, l) => s + Number(l.duration_seconds ?? 0), 0) : null,
+    has_fallback_legs: legs.some(l => Boolean(l.fallback)),
+    warning_count: warningCount,
+    total_wait_minutes: totalWait,
+    items: out,
+    version: 1,
+  };
 }
 
 const authInit = () => {
@@ -107,6 +233,8 @@ function makeState(initialTrips = []) {
     activeInflightSummaries: 0,
     maxInflightSummaries: 0,
     tripPostCount: 0,
+    optimizeMode: 'improve',
+    optimizeCalls: [],
     daySeq: 1,
     itemSeq: 1,
   };
@@ -121,7 +249,7 @@ function ensureAutoDays(state, trip) {
   for (const date of dates) {
     if (!byDate.has(date)) {
       const did = `day-${state.daySeq++}`;
-      existing.push({ day_id: did, id: did, date });
+      existing.push({ day_id: did, id: did, date, start_time: '08:00' });
       state.itemsByDay.set(did, []);
       state.legsByDay.set(did, []);
       added = true;
@@ -166,7 +294,14 @@ async function mountMockApi(page, state) {
           return route.fulfill({ status: 422, json: { code: 'TRIP_DURATION_EXCEEDED', message: 'TRIP_DURATION_EXCEEDED', fieldErrors: [] } });
         }
         const id = `trip-created-${state.tripPostCount}`;
-        const created = { trip_id: id, id, ...body, state: 'DRAFT', version: 1 };
+        const created = {
+          trip_id: id,
+          id,
+          default_transport_mode: body.default_transport_mode ?? 'MOTORBIKE',
+          ...body,
+          state: 'DRAFT',
+          version: 1,
+        };
         state.trips.unshift(created);
         state.daysByTrip.set(id, []);
         ensureAutoDays(state, created);
@@ -441,24 +576,108 @@ async function mountMockApi(page, state) {
           place_name: place.name,
           snapshot: place,
           duration_minutes: 60,
-          note: '',
+          planned_start: body.planned_start ?? null,
+          activity_type: body.activity_type ?? 'VISIT',
+          note: body.note ?? '',
           locked: false,
         };
         curr.push(created);
         state.itemsByDay.set(did, curr);
-        rebuildLegs(state, did);
+        rebuildLegs(state, did, trip?.default_transport_mode ?? 'MOTORBIKE');
         if (trip) trip.version = Number(trip.version ?? 1) + 1;
         return route.fulfill({ status: 201, json: created });
       }
     }
 
+    const dayPatch = path.match(/\/trips\/([^/]+)\/days\/([^/]+)$/);
+    if (dayPatch && method === 'PATCH') {
+      const tid = decodeURIComponent(dayPatch[1]);
+      const did = decodeURIComponent(dayPatch[2]);
+      const trip = state.trips.find(t => (t.trip_id ?? t.id) === tid);
+      const dayList = state.daysByTrip.get(tid) ?? [];
+      const day = dayList.find(d => d.day_id === did);
+      if (!day) return route.fulfill({ status: 404, json: { code: 'NOT_FOUND', message: 'Day missing' } });
+      Object.assign(day, req.postDataJSON());
+      if (trip) trip.version = Number(trip.version ?? 1) + 1;
+      return route.fulfill({ json: day });
+    }
+
+    const scheduleMatch = path.match(/\/trips\/([^/]+)\/days\/([^/]+)\/schedule$/);
+    if (scheduleMatch && method === 'GET') {
+      const tid = decodeURIComponent(scheduleMatch[1]);
+      const did = decodeURIComponent(scheduleMatch[2]);
+      const day = (state.daysByTrip.get(tid) ?? []).find(d => d.day_id === did);
+      if (!day) return route.fulfill({ status: 404, json: { code: 'NOT_FOUND', message: 'Day missing' } });
+      return route.fulfill({
+        json: computeMockSchedule(day, state.itemsByDay.get(did) ?? [], state.legsByDay.get(did) ?? []),
+      });
+    }
+
+    const optimizeMatch = path.match(/\/trips\/([^/]+)\/days\/([^/]+)\/optimize$/);
+    if (optimizeMatch && method === 'POST') {
+      const tid = decodeURIComponent(optimizeMatch[1]);
+      const did = decodeURIComponent(optimizeMatch[2]);
+      const body = req.postDataJSON() ?? {};
+      state.optimizeCalls.push({ tid, did, body });
+      if (state.optimizeMode === 'error503') {
+        return route.fulfill({ status: 503, json: { code: 'ROUTING_UNAVAILABLE', message: 'ROUTING_UNAVAILABLE' } });
+      }
+      const curr = state.itemsByDay.get(did) ?? [];
+      const ids = curr.map(it => it.item_id ?? it.id);
+      if (state.optimizeMode === 'no-improve' || ids.length < 2) {
+        return route.fulfill({
+          json: {
+            improved: false,
+            algorithm: 'EXACT',
+            before: { total_distance_m: 4200, total_duration_seconds: 600, total_wait_minutes: 0, warning_count: 0 },
+            after: { total_distance_m: 4200, total_duration_seconds: 600, total_wait_minutes: 0, warning_count: 0 },
+            proposed_item_ids: ids,
+            credits_used: 0,
+          },
+        });
+      }
+      const proposed = [ids[0], ...ids.slice(1).reverse()];
+      if (!body.keep_first && ids.length >= 2) {
+        proposed.splice(0, proposed.length, ...[...ids].reverse());
+      }
+      const isHeuristic = state.optimizeMode === 'heuristic';
+      return route.fulfill({
+        json: {
+          improved: true,
+          algorithm: isHeuristic ? 'HEURISTIC' : 'EXACT',
+          before: { total_distance_m: 8400, total_duration_seconds: 1200, total_wait_minutes: 10, warning_count: 1 },
+          after: { total_distance_m: 3100, total_duration_seconds: 480, total_wait_minutes: 0, warning_count: 0 },
+          proposed_item_ids: proposed,
+          credits_used: 9,
+        },
+      });
+    }
+
     const legPatch = path.match(/\/trips\/([^/]+)\/days\/([^/]+)\/travel-legs\/([^/]+)$/);
     if (legPatch && method === 'PATCH') {
+      const tid = decodeURIComponent(legPatch[1]);
       const did = decodeURIComponent(legPatch[2]);
       const lid = decodeURIComponent(legPatch[3]);
+      const trip = state.trips.find(t => (t.trip_id ?? t.id) === tid);
       const legs = state.legsByDay.get(did) ?? [];
       const target = legs.find(l => l.leg_id === lid);
-      if (target) Object.assign(target, req.postDataJSON());
+      if (target) {
+        const patch = req.postDataJSON();
+        target.mode = patch.mode;
+        if (patch.mode === 'SELF_MANAGED') {
+          target.status = 'SELF_MANAGED';
+          target.distance_m = null;
+          target.duration_seconds = null;
+          target.fallback = false;
+          target.geometry = null;
+        } else {
+          target.status = 'READY';
+          target.distance_m = 1500;
+          target.duration_seconds = 600;
+          target.fallback = false;
+        }
+      }
+      if (trip) trip.version = Number(trip.version ?? 1) + 1;
       return route.fulfill({ json: target ?? {} });
     }
 
@@ -482,7 +701,7 @@ try {
   {
     const state = makeState([
       { trip_id: 't-future', name: 'Planned Future', start_date: '2027-06-01', end_date: '2027-06-03', state: 'PLANNED', version: 1 },
-      { trip_id: 't-ongoing', name: 'Ongoing Now', start_date: '2026-12-23', end_date: '2026-12-26', state: 'PLANNED', version: 1 },
+      { trip_id: 't-ongoing', name: 'Ongoing Now', start_date: addDays(TODAY, -1), end_date: addDays(TODAY, 2), state: 'PLANNED', version: 1 },
       { trip_id: 't-draft-old', name: 'Overdue Draft', start_date: '2025-01-01', end_date: '2025-01-03', state: 'DRAFT', version: 1 },
       { trip_id: 't-ended', name: 'Planned Ended', start_date: '2025-05-01', end_date: '2025-05-03', state: 'PLANNED', version: 1 },
       { trip_id: 't-done', name: 'Completed Trip', start_date: '2025-08-01', end_date: '2025-08-02', state: 'COMPLETED', version: 1 },
@@ -497,6 +716,7 @@ try {
     await mountMockApi(page, state);
     await page.goto(`${BASE}/chuyen-di`, { waitUntil: 'networkidle' });
 
+    await page.locator('[data-testid="trip-list-card"]').first().waitFor();
     const upcomingTitles = await page.locator('[data-testid="trip-list-card"] h3').allInnerTexts();
     assert.deepEqual(upcomingTitles, ['Ongoing Now', 'Planned Future'], `Bad upcoming order: ${JSON.stringify(upcomingTitles)}`);
     pass('tier1-upcoming-tab-ongoing-first');
@@ -559,12 +779,60 @@ try {
     assert.equal(await page.getByTestId('trip-settings-button').isVisible(), true, 'Settings button must be visible next to title');
     pass('itinerary-warnings-banner-and-settings-button', `maxInflight=${state.maxInflightSummaries}`);
 
-    // Verify 0 fake 08:00 times and 2 straight-line travel legs
+    // Verify Phase 3 real schedule times, MOTORBIKE default, solid+dashed polylines, duration, and HOURS_UNKNOWN note excluded from badge
     const timelineText = await itinerary.innerText();
-    assert.equal(timelineText.includes('08:00'), false, 'Must not show fake 08:00 times');
+    assert.ok(timelineText.includes('08:00–09:00'), `Expected computed arrival 08:00–09:00, got: ${timelineText}`);
+    assert.ok(timelineText.includes('Chưa rõ giờ mở cửa'), 'Expected muted HOURS_UNKNOWN note');
+    assert.equal(await page.getByTestId('day-warning-badge').count(), 0, 'HOURS_UNKNOWN must NOT increment warning badge');
     assert.equal(await page.getByTestId('travel-leg').count(), 2);
-    assert.ok(timelineText.includes('đường chim bay'));
-    pass('no-fake-0800-and-straight-line-legs');
+    assert.ok(timelineText.includes('Xe máy'), 'Default leg mode must be MOTORBIKE (Xe máy)');
+    assert.ok(timelineText.includes('10p'), 'Ready leg must show duration');
+    assert.ok(timelineText.includes('đường chim bay'), 'Fallback leg must show straight-line label');
+    const mapSummary = await page.getByTestId('trip-map-summary').innerText();
+    assert.ok(mapSummary.includes('km') && mapSummary.includes('10p') && mapSummary.includes('một phần'), `Unexpected map summary: ${mapSummary}`);
+    const solidRouteCount = await page.locator('.st-trip-route').count();
+    const fallbackRouteCount = await page.locator('.st-trip-route-fallback').count();
+    assert.equal(solidRouteCount, 1, `Expected 1 solid road polyline, got ${solidRouteCount}`);
+    assert.equal(fallbackRouteCount, 1, `Expected 1 dashed fallback polyline, got ${fallbackRouteCount}`);
+    pass('schedule-motorbike-solid-dashed-map-and-duration');
+
+    // Change leg 2 to SELF_MANAGED -> must NOT show "đường chim bay"
+    const leg2 = page.getByTestId('travel-leg').nth(1);
+    await leg2.getByRole('combobox', { name: 'Phương tiện di chuyển' }).click();
+    await page.getByRole('option', { name: 'Tự túc', exact: true }).click();
+    await page.waitForTimeout(200);
+    const leg2Text = await leg2.innerText();
+    assert.ok(leg2Text.includes('Tự túc di chuyển') && !leg2Text.includes('đường chim bay'), `Unexpected SELF_MANAGED leg: ${leg2Text}`);
+    assert.equal(await page.locator('.st-trip-route-fallback').count(), 0, 'SELF_MANAGED must not draw fallback polyline');
+    pass('self-managed-leg-no-straight-line-label');
+
+    // Change day start_time to 09:30 -> Stop 1 arrival updates to 09:30–10:30
+    const startInput = page.getByTestId('day-start-time-input');
+    await startInput.fill('09:30');
+    await startInput.press('Enter');
+    await page.waitForTimeout(200);
+    assert.ok((await page.getByTestId('stop-schedule-time').first().innerText()).includes('09:30–10:30'));
+    pass('day-start-time-recomputes-schedule');
+
+    // Stop 1: LUNCH at 14:30 -> OUTSIDE_MEAL_WINDOW warning + badge 1 -> 1-click fix to 11:30 clears badge + clear note to ""
+    await page.getByTestId('trip-timeline-item').first().getByRole('button', { name: /^Chi tiết / }).click();
+    await page.getByRole('combobox', { name: 'Loại hoạt động' }).click();
+    await page.getByRole('option', { name: 'Bữa trưa', exact: true }).click();
+    await page.getByLabel('Giờ cố định (tùy chọn)').fill('14:30');
+    await page.getByLabel('Ghi chú điểm dừng').fill('');
+    await page.getByRole('button', { name: 'Lưu thay đổi', exact: true }).click();
+    await page.waitForTimeout(250);
+    await page.keyboard.press('Escape');
+    const savedItem1 = state.itemsByDay.get([...state.itemsByDay.keys()][0])[0];
+    assert.equal(savedItem1.note, '', 'Clearing note must persist empty string ""');
+    await page.getByTestId('stop-warning-OUTSIDE_MEAL_WINDOW').waitFor();
+    assert.equal((await page.getByTestId('day-warning-badge').innerText()).trim(), '1');
+    await page.getByTestId('stop-warning-apply-fix').click();
+    await page.waitForTimeout(250);
+    assert.equal(await page.getByTestId('stop-warning-OUTSIDE_MEAL_WINDOW').count(), 0);
+    assert.equal(await page.getByTestId('day-warning-badge').count(), 0);
+    assert.ok((await page.getByTestId('stop-schedule-time').first().innerText()).includes('11:30–12:30'));
+    pass('lunch-1430-warning-one-click-fix-and-clear-note');
 
     // Day tablist arrow-key navigation
     await dayTabs.nth(0).focus();
@@ -747,11 +1015,92 @@ try {
     await page.waitForTimeout(200);
     assert.equal(await items.count(), 0);
     assert.equal(await dayTabs.count(), 3, 'Day tab remains after clearing items');
+    assert.equal(await page.getByTestId('trip-optimize-btn').isDisabled(), true, 'Optimize disabled with < 2 stops');
     // Check Day 3 now holds moved stop from Day 4
     await dayTabs.nth(2).click();
     await page.waitForTimeout(200);
     assert.equal(await items.count(), 1, 'Day 3 received the stop moved from shortened Day 4');
     pass('clear-day-items-keeps-day-row');
+
+    // Phase 4 Optimize Dialog: > 20 stops disabled + hint, HEURISTIC badge, !improved, 503 message, Apply + Undo
+    const activeTripId = state.trips[0].trip_id;
+    const day3Obj = state.daysByTrip.get(activeTripId)[2];
+    const day3Id = day3Obj.day_id;
+    const baseItemsDay3 = [...state.itemsByDay.get(day3Id)];
+    const extra20 = Array.from({ length: 20 }, (_, i) => ({
+      item_id: `opt-extra-${i + 1}`,
+      place_id: MOCK_PLACES[i % MOCK_PLACES.length].place_id,
+      place_name: `Extra ${i + 1}`,
+      snapshot: MOCK_PLACES[i % MOCK_PLACES.length],
+      duration_minutes: 30,
+      locked: false,
+    }));
+    state.itemsByDay.set(day3Id, [...baseItemsDay3, ...extra20]);
+    await dayTabs.nth(0).click();
+    await page.waitForTimeout(100);
+    await dayTabs.nth(2).click();
+    await page.waitForTimeout(150);
+    assert.equal(await page.getByTestId('trip-optimize-btn').isDisabled(), true, 'Optimize disabled with > 20 stops');
+    assert.ok((await page.getByTestId('trip-optimize-hint').innerText()).includes('20'));
+
+    // Restore to 3 stops for dialog flows
+    state.itemsByDay.set(day3Id, [...baseItemsDay3, extra20[0], extra20[1]]);
+    await dayTabs.nth(0).click();
+    await page.waitForTimeout(100);
+    await dayTabs.nth(2).click();
+    await page.waitForTimeout(150);
+    const origOrder = await items.evaluateAll(els => els.map(e => e.getAttribute('data-item-id')));
+    assert.equal(origOrder.length, 3);
+    assert.equal(await page.getByTestId('trip-optimize-btn').isDisabled(), false);
+
+    // 503 error state preserves itinerary unchanged
+    state.optimizeMode = 'error503';
+    await page.getByTestId('trip-optimize-btn').click();
+    await page.getByTestId('trip-optimize-dialog').waitFor();
+    await page.getByTestId('optimize-run-btn').click();
+    await page.getByTestId('optimize-error').waitFor();
+    assert.ok(
+      (await page.getByTestId('optimize-error').innerText()).includes('Chưa tối ưu được lúc này, lịch trình của bạn vẫn được giữ nguyên.'),
+      'Expected exact 503 message',
+    );
+    await page.getByTestId('optimize-keep-btn').click();
+    await page.getByTestId('trip-optimize-dialog').waitFor({ state: 'hidden' });
+    assert.deepEqual(await items.evaluateAll(els => els.map(e => e.getAttribute('data-item-id'))), origOrder);
+
+    // !improved state
+    state.optimizeMode = 'no-improve';
+    await page.getByTestId('trip-optimize-btn').click();
+    await page.getByTestId('optimize-run-btn').click();
+    await page.getByTestId('optimize-no-improvement').waitFor();
+    assert.equal(await page.getByTestId('optimize-apply-btn').count(), 0);
+    await page.getByTestId('optimize-keep-btn').click();
+    await page.getByTestId('trip-optimize-dialog').waitFor({ state: 'hidden' });
+
+    // HEURISTIC badge + Before/After comparison + Apply + Undo restores original order
+    state.optimizeMode = 'heuristic';
+    await page.getByTestId('trip-optimize-btn').click();
+    await page.getByLabel('Giữ điểm đầu').click();
+    await page.getByTestId('optimize-run-btn').click();
+    await page.getByTestId('optimize-comparison').waitFor();
+    assert.ok((await page.getByTestId('optimize-heuristic-badge').innerText()).includes('Đề xuất tốt'));
+    assert.ok((await page.getByTestId('optimize-comparison').innerText()).includes('8,4 km'));
+    assert.ok((await page.getByTestId('optimize-comparison').innerText()).includes('3,1 km'));
+    await page.getByTestId('optimize-apply-btn').click();
+    await page.getByTestId('trip-optimize-dialog').waitFor({ state: 'hidden' });
+    await page.waitForTimeout(200);
+    const appliedOrder = await items.evaluateAll(els => els.map(e => e.getAttribute('data-item-id')));
+    assert.deepEqual(appliedOrder, [origOrder[0], origOrder[2], origOrder[1]]);
+    // An earlier move toast may still be on screen with its own undo button.
+    await page.getByRole('status').filter({ hasText: 'Đã áp dụng lộ trình tối ưu.' }).getByRole('button', { name: 'Hoàn tác', exact: true }).click();
+    await page.waitForTimeout(200);
+    assert.deepEqual(await items.evaluateAll(els => els.map(e => e.getAttribute('data-item-id'))), origOrder);
+    // Reset Day 3 back to 1 stop so mobile-390x844 check sees clean state
+    state.itemsByDay.set(day3Id, baseItemsDay3);
+    await dayTabs.nth(0).click();
+    await page.waitForTimeout(100);
+    await dayTabs.nth(2).click();
+    await page.waitForTimeout(150);
+    pass('optimize-dialog-503-no-improve-heuristic-apply-undo');
 
     // Mobile 390x844 + 5 breakpoints Light/Dark/EN
     await page.setViewportSize({ width: 390, height: 844 });

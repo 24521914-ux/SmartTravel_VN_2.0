@@ -45,6 +45,44 @@ export function parseOutOfRangeDays(error: unknown): OutOfRangeDayInfo[] {
 }
 
 export type TripListTab = 'upcoming' | 'draft' | 'past';
+export type TransportMode = 'MOTORBIKE' | 'DRIVE' | 'BICYCLE' | 'WALK' | 'SELF_MANAGED';
+export type ActivityType = 'VISIT' | 'BREAKFAST' | 'LUNCH' | 'DINNER' | 'CAFE' | 'STAY';
+
+export interface ScheduleWarning {
+  code: 'CLOSED_ON_DAY' | 'CLOSED_AT_TIME' | 'OUTSIDE_MEAL_WINDOW' | 'ARRIVE_LATE';
+  message: string;
+  suggested_start: string | null;
+  travel_minutes?: number;
+  available_minutes?: number;
+}
+
+export interface DayScheduleItem {
+  item_id: string;
+  rank: number;
+  planned_start: string | null;
+  activity_type: ActivityType;
+  estimated_arrival: string | null;
+  estimated_end: string | null;
+  wait_minutes: number;
+  time_unknown: boolean;
+  warnings: ScheduleWarning[];
+  notes: string[];
+  suggested_start: string | null;
+}
+
+export interface DaySchedule {
+  day_id: string;
+  date: string;
+  start_time: string;
+  total_distance_m: number | null;
+  total_duration_seconds: number | null;
+  has_fallback_legs: boolean;
+  warning_count: number;
+  total_wait_minutes: number;
+  items: DayScheduleItem[];
+  version?: number;
+}
+
 export type TripWarningCode =
   | 'BUDGET_EXCEEDED'
   | 'PRICE_UNKNOWN'

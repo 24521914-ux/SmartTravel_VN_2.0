@@ -37,7 +37,7 @@ public class TripStore {
         var rows=db.queryForList("SELECT payload::text FROM trip.outbox_events WHERE event_type='trip.item.added.v1' AND occurred_at>=now()-interval '90 days' ORDER BY event_id");
         return vn.smarttravel.trip.shared.web.SnapshotPages.page(rows.stream().map(row->decode(row.get("payload"))).toList());
     }
-    public Map<String,Object> tripResponse(Map<String,Object> t) {return map("trip_id",t.get("trip_id"),"owner_id",t.get("user_id"),"name",t.get("title"),"start_date",t.get("start_date").toString(),"end_date",t.get("end_date").toString(),"timezone",t.get("timezone"),"currency",t.get("currency").toString().strip(),"budget",t.get("budget")==null?0:t.get("budget"),"state",t.get("status"),"version",t.get("version"));}
+    public Map<String,Object> tripResponse(Map<String,Object> t) {return map("trip_id",t.get("trip_id"),"owner_id",t.get("user_id"),"name",t.get("title"),"start_date",t.get("start_date").toString(),"end_date",t.get("end_date").toString(),"timezone",t.get("timezone"),"currency",t.get("currency").toString().strip(),"budget",t.get("budget")==null?0:t.get("budget"),"default_transport_mode",Objects.toString(t.get("default_transport_mode"),"DRIVE"),"state",t.get("status"),"version",t.get("version"));}
     public Map<String,Object> page(List<?> items,long version) { return map("items",items,"next_cursor",null,"as_of",Instant.now().toString(),"watermark",Math.max(1,version)); }
     public List<Map<String,Object>> queryForList(String sql,Object...args){return db.queryForList(sql,args);}
     public <T>List<T> queryForList(String sql,Class<T>type,Object...args){return db.queryForList(sql,type,args);}
@@ -57,10 +57,32 @@ public class TripStore {
     public Map<String,Object> paginate(Map<String,Object>page,int limit,String cursor){require(limit>=1&&limit<=100,400,"INVALID_LIMIT");int offset=0;long version=number(page.get("watermark"));if(cursor!=null){require(cursor.matches("[1-9][0-9]*:[0-9]+"),400,"INVALID_CURSOR");String[]parts=cursor.split(":");require(number(parts[0])==version,409,"CURSOR_VERSION_CONFLICT");long parsed=number(parts[1]);require(parsed<=Integer.MAX_VALUE,400,"INVALID_CURSOR");offset=(int)parsed;}var rows=(List<?>)page.get("items");require(offset<=rows.size(),400,"INVALID_CURSOR");page.put("items",rows.subList(offset,Math.min(rows.size(),offset+limit)));page.put("next_cursor",offset+limit<rows.size()?version+":"+(offset+limit):null);return page;}
 
     // Persistence for derived day travel legs; callers retain transaction ownership.
+    public String tripDefaultTransportMode(UUID trip) {
+        var rows = queryForList(SqlStatements.SELECT_TRIP_DEFAULT_TRANSPORT_MODE, trip);
+        return rows.isEmpty() ? "MOTORBIKE" : Objects.toString(rows.getFirst().get("default_transport_mode"), "MOTORBIKE");
+    }
+    public Optional<Integer> consumeDailyQuota(String scope, String actorKey, int amount, int limit) {
+        if (amount <= 0 || amount > limit) return Optional.empty();
+        var rows = db.queryForList(SqlStatements.CONSUME_DAILY_QUOTA, scope, actorKey, amount, limit);
+        if (rows.isEmpty()) return Optional.empty();
+        return Optional.of(((Number) rows.getFirst().get("used_count")).intValue());
+    }
+    public int currentDailyQuota(String scope, String actorKey) {
+        var rows = db.queryForList(SqlStatements.SELECT_DAILY_QUOTA, scope, actorKey);
+        return rows.isEmpty() ? 0 : ((Number) rows.getFirst().get("used_count")).intValue();
+    }
+    public int resetExpiredGeoapifyLegs(UUID trip, UUID day, int retentionDays, int batchLimit) {
+        if (retentionDays <= 0 || batchLimit <= 0) return 0;
+        return update(SqlStatements.RESET_EXPIRED_GEOAPIFY_LEGS, trip, day, retentionDays, batchLimit);
+    }
+    public int resetExpiredFallbackLegs(UUID trip, UUID day, int cooldownHours, int batchLimit) {
+        if (cooldownHours <= 0 || batchLimit <= 0) return 0;
+        return update(SqlStatements.RESET_EXPIRED_FALLBACK_LEGS, trip, day, cooldownHours, batchLimit);
+    }
     public List<Map<String,Object>> travelDays(Object... args) { return queryForList("SELECT day_id FROM trip.trip_days WHERE trip_id=?",args); }
     public List<Map<String,Object>> travelItems(Object... args) { return queryForList("SELECT i.item_id,p.latitude,p.longitude FROM trip.itinerary_items i JOIN trip.place_snapshots p USING(trip_id,place_id) WHERE i.trip_id=? AND i.day_id=? ORDER BY i.sort_order",args); }
     public List<Map<String,Object>> travelLegs(Object... args) { return queryForList("SELECT * FROM trip.day_travel_legs WHERE trip_id=? AND day_id=?",args); }
-    public int insertTravelLeg(Object... args) { return update("INSERT INTO trip.day_travel_legs(leg_id,trip_id,day_id,from_item_id,to_item_id,coordinates_key,route_token) VALUES (?,?,?,?,?,?,?)",args); }
+    public int insertTravelLeg(Object... args) { return update("INSERT INTO trip.day_travel_legs(leg_id,trip_id,day_id,from_item_id,to_item_id,transport_mode,status,coordinates_key,route_token) VALUES (?,?,?,?,?,?,?,?,?)",args); }
     public int deleteTravelLeg(Object... args) { return update("DELETE FROM trip.day_travel_legs WHERE leg_id=?",args); }
     public int invalidateTravelLeg(Object... args) { return update("UPDATE trip.day_travel_legs SET transport_mode=?,coordinates_key=?,route_token=?,status=?,claimed_at=NULL,distance_m=NULL,duration_seconds=NULL,fallback=false,route_payload='{}',updated_at=now() WHERE leg_id=?",args); }
     public Map<String,Object> requireTravelDay(Object... args) { return one("SELECT day_id FROM trip.trip_days WHERE trip_id=? AND day_id=?",args); }

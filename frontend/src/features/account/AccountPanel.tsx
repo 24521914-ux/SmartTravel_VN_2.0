@@ -49,6 +49,7 @@ import {
   type AccountType,
 } from '../../shared/validation/businessKycAndMaps';
 import { GoogleSignInDialog } from './GoogleSignInDialog';
+import { PENDING_TRIP_TEMPLATE_KEY } from '../trips/TripSuggestionsSection';
 import {
   getFacebookAppId,
   getGoogleClientId,
@@ -58,7 +59,11 @@ import {
 
 type GuestMode = 'login' | 'register' | 'verify-email' | 'resend-verification' | 'forgot-password' | 'reset-password';
 
-export function AccountPanel() {
+export interface AccountPanelProps {
+  onNavigate?: (section: string) => void;
+}
+
+export function AccountPanel({ onNavigate }: AccountPanelProps = {}) {
   const {
     user,
     accountType: currentAccountType,
@@ -263,6 +268,16 @@ export function AccountPanel() {
     );
   }
 
+  function returnToPendingTemplateIfAny() {
+    try {
+      if (sessionStorage.getItem(PENDING_TRIP_TEMPLATE_KEY)) {
+        onNavigate?.('Chuyến đi');
+      }
+    } catch {
+      // Ignore restricted storage errors
+    }
+  }
+
   async function completeSocialLogin(provider: 'google' | 'facebook', token: string) {
     const label = provider === 'google' ? 'Google' : 'Facebook';
     setBusy(true);
@@ -272,6 +287,7 @@ export function AccountPanel() {
       await socialLogin(provider, token);
       setGoogleDialogOpen(false);
       showToast(text(`Đăng nhập ${label} thành công!`, `Signed in with ${label}!`), 'success');
+      returnToPendingTemplateIfAny();
     } catch (err) {
       handleSocialError(err, label);
     } finally {
@@ -307,6 +323,7 @@ export function AccountPanel() {
       const accessToken = await requestFacebookAccessToken(facebookAppId);
       await socialLogin('facebook', accessToken);
       showToast(text('Đăng nhập Facebook thành công!', 'Signed in with Facebook!'), 'success');
+      returnToPendingTemplateIfAny();
     } catch (err) {
       handleSocialError(err, 'Facebook');
     } finally {
@@ -730,6 +747,7 @@ export function AccountPanel() {
                     if (mode === 'login') {
                       await login(fieldValue(data, 'email'), String(data.get('password')));
                       showToast(text('Đăng nhập thành công!', 'Signed in successfully!'), 'success');
+                      returnToPendingTemplateIfAny();
                       return;
                     }
                     if (mode === 'register') {
